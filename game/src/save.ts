@@ -35,7 +35,16 @@ export interface ModeSave {
   /** The first-run coach has been seen. */
   coachDone: boolean;
   last?: { time: number; level: number; kills: number; victory: boolean; starter: SkillId | null };
+  /**
+   * The mode's own records, owned and validated by that mode (Boss Rush keeps
+   * its per-boss records and its saved run here). Any JSON object up to
+   * EXTRA_MAX characters; absent for modes that have none.
+   */
+  extra?: Record<string, unknown>;
 }
+
+/** Largest mode-owned record kept (characters of JSON). */
+export const EXTRA_MAX = 64 * 1024;
 
 export interface SaveData {
   v: 2;
@@ -112,6 +121,19 @@ function cleanSettings(v: unknown): Settings {
   return out;
 }
 
+/** A mode-owned record: a plain JSON object no larger than EXTRA_MAX, or nothing. */
+function cleanExtra(v: unknown): Record<string, unknown> | undefined {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+  try {
+    const raw = JSON.stringify(v);
+    if (!raw || raw.length > EXTRA_MAX) return undefined;
+    const out = JSON.parse(raw) as unknown;
+    return out && typeof out === 'object' && !Array.isArray(out) ? (out as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Field-by-field repair, so an older or damaged record can never break boot. */
 function cleanMode(v: unknown): ModeSave {
   const d = defaultModeSave();
@@ -131,6 +153,8 @@ function cleanMode(v: unknown): ModeSave {
       if (typeof n === 'number' && Number.isFinite(n) && n > 0) d.starterWins[k] = n;
     }
   }
+  const extra = cleanExtra(p.extra);
+  if (extra) d.extra = extra;
   const last = p.last as ModeSave['last'] | undefined;
   if (last && typeof last === 'object' && typeof last.time === 'number' && typeof last.level === 'number') {
     d.last = { time: last.time, level: last.level, kills: Number(last.kills) || 0, victory: last.victory === true, starter: typeof last.starter === 'string' ? last.starter : null };

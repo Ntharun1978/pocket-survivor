@@ -1,0 +1,19 @@
+{
+ "v": 2,
+ "settings": { "music": 0.45, "sfx": 0.9, "shake": false, "reducedFlashes": false, "reducedEffects": true, "showFps": false, "haptics": true },
+ "lastMode": "rimepass",
+ "modes": {
+  "gloamfen": {
+   "runs": 14, "victories": 3, "bestTime": 641.2, "bestLevel": 34, "bestKills": 5480, "fastestWin": 612.4, "eliteKills": 21, "midBosses": 0, "finalBosses": 3,
+   "evolutions": ["storm", "wick"], "secrets": ["shatter", "flashfire"], "starterWins": { "storm": 2, "wick": 1 },
+   "achievements": ["dawn", "evo_storm", "evo_wick", "shatter"], "unlocks": ["second_thoughts"], "coachDone": true,
+   "last": { "time": 233.5, "level": 17, "kills": 1460, "victory": false, "starter": "moths" }
+  },
+  "rimepass": {
+   "runs": 6, "victories": 1, "bestTime": 1188.3, "bestLevel": 31, "bestKills": 2210, "fastestWin": 1188.3, "eliteKills": 9, "midBosses": 5, "finalBosses": 1,
+   "evolutions": ["emberleash"], "secrets": ["shock"], "starterWins": { "emberleash": 1 },
+   "achievements": ["summit", "tarn", "cairn", "evo_emberleash", "shock"], "unlocks": ["kindled_start"], "coachDone": true,
+   "last": { "time": 1188.3, "level": 31, "kills": 2210, "victory": true, "starter": "emberleash" }
+  }
+ }
+}

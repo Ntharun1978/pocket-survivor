@@ -177,19 +177,7 @@ export class Renderer {
   /** Releases the loaded mode's textures, scenery and pooled sprites. */
   unloadMode(): void {
     if (!this.mv && !this.atlas.mode) return;
-    // pooled views are sized by the busiest moment of the mode that used them: none of them outlive it
-    this.fx.purge();
-    for (const [map, free] of this.pools()) {
-      for (const v of map.values()) v.destroy();
-      for (const v of free) v.destroy();
-      map.clear();
-      free.length = 0;
-    }
-    for (const v of [...this.mothViews, ...this.wispViews]) v.destroy();
-    this.mothViews.length = 0;
-    this.wispViews.length = 0;
-    this.tele.clear();
-    this.bars.clear();
+    this.releasePooled();
     this.rim.clear();
     this.mv?.destroy();
     this.mv = null;
@@ -203,6 +191,51 @@ export class Renderer {
     this.groundTex = this.vignetteTex = null;
     this.atlas.mode?.destroy();
     this.atlas.mode = null;
+  }
+
+  /** Pooled views are sized by the busiest moment of the mode that used them: none of them outlive it. */
+  private releasePooled(): void {
+    this.fx.purge();
+    for (const [map, free] of this.pools()) {
+      for (const v of map.values()) v.destroy();
+      for (const v of free) v.destroy();
+      map.clear();
+      free.length = 0;
+    }
+    for (const v of [...this.mothViews, ...this.wispViews]) v.destroy();
+    this.mothViews.length = 0;
+    this.wispViews.length = 0;
+    this.tele.clear();
+    this.bars.clear();
+  }
+
+  /**
+   * Replaces the loaded mode's sprites (and, when given, its ground, light
+   * and background) while its view lives on: a mode made of separate
+   * encounters keeps only the one being played in memory. Pooled sprites go
+   * first, since they may show textures of the old atlas. The mode's view
+   * must drop its own sprites of the old atlas before calling this.
+   */
+  swapModeArt(art: { sprites: Record<string, SpriteDef>; groundTile?: HTMLCanvasElement; vignette?: HTMLCanvasElement; background?: number }): void {
+    this.releasePooled();
+    this.atlas.mode?.destroy();
+    this.atlas.mode = buildAtlas(art.sprites);
+    if (art.groundTile) {
+      const old = this.groundTex;
+      this.groundTex = new Texture({ source: new CanvasSource({ resource: art.groundTile, resolution: 2, addressMode: 'repeat' }) });
+      this.ground.texture = this.groundTex;
+      this.ground.tint = 0xffffff;
+      this.ground.visible = true;
+      old?.destroy(true);
+    }
+    if (art.vignette) {
+      const old = this.vignetteTex;
+      this.vignetteTex = new Texture({ source: new CanvasSource({ resource: art.vignette }) });
+      this.vignette.texture = this.vignetteTex;
+      this.vignette.visible = true;
+      old?.destroy(true);
+    }
+    if (art.background !== undefined) this.app.renderer.background.color = art.background;
   }
 
   private pools(): [Map<number, V>, V[]][] {

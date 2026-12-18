@@ -11,13 +11,13 @@ import type { ModeDef } from './modes/types';
 import { modeSave, recordRun, storeSave, type ModeSave, type RunRecord, type SaveData } from './save';
 import { botInput, greedyPolicy } from './sim/bot';
 import { MAX_PASSIVE, MAX_TIER, PASSIVES, SKILLS } from './sim/data';
-import { Sim, type RunSummary } from './sim/sim';
+import { Sim, type RunSummary, type SimOptions } from './sim/sim';
 import type { Card, Input, SimEvent, SkillId } from './sim/types';
 import { SoundMap } from './sound';
 import { $, button, cardEl, el, fmtNum, fmtTime, pips, slider, toggle, uiSound } from './ui/dom';
 
 /** 'hub' is the mode selection screen: the only screen where no mode is loaded. */
-type Screen = 'hub' | 'starter' | 'run' | 'cards' | 'paused' | 'settings' | 'journal' | 'results';
+type Screen = 'hub' | 'prerun' | 'starter' | 'run' | 'cards' | 'interlude' | 'paused' | 'settings' | 'journal' | 'results';
 
 interface DevHooks {
   game: Game;
@@ -75,6 +75,9 @@ class Game {
   private bossKind = '';
   private lastRecord: RunRecord | null = null;
   private lastSummary: RunSummary | null = null;
+  /** Extra options the current run was started with (a mode's pre-run screen), and those a replay uses. */
+  private startOpts: Partial<SimOptions> = {};
+  private replayOpts: Partial<SimOptions> = {};
 
   // HUD nodes and the values they currently show
   private hudXp!: HTMLElement;
@@ -313,13 +316,22 @@ class Game {
     body.append(diff);
 
     const stats = el('div', 'mode-stats');
-    stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
-    const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
-    boss.append(
-      el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
-      el('div', 'stat-l', ui.bossShort),
-    );
-    stats.append(boss);
+    if (ui.cardStats) {
+      // a mode that keeps other records shows those
+      for (const c of ui.cardStats(m)) {
+        const t = el('div', 'stat' + (c.won ? ' mode-boss won' : ''));
+        t.append(el('div', 'stat-v', c.value), el('div', 'stat-l', c.label));
+        stats.append(t);
+      }
+    } else {
+      stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
+      const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
+      boss.append(
+        el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
+        el('div', 'stat-l', ui.bossShort),
+      );
+      stats.append(boss);
+    }
     body.append(stats);
 
     // achievements: one small medal each, lit when earned; the row opens the mode's journal
@@ -349,7 +361,7 @@ class Game {
       this.mode = mode;
       // let the button repaint before the world is drawn into its atlas
       setTimeout(() => {
-        if (this.screen === 'hub') this.showStarter();
+        if (this.screen === 'hub') this.play();
       }, 30);
     });
     body.append(play);
@@ -418,8 +430,39 @@ class Game {
 
   // ----------------------------------------------------------------- starter
 
-  private showStarter(): void {
+  /** Play: the mode's own pre-run screen if it has one, else the starter choice. */
+  private play(): void {
+    if (this.mode.ui.preRun) this.showPreRun();
+    else this.showStarter();
+  }
+
+  /** A mode's own screen before the run (a level select). */
+  private showPreRun(): void {
+    const pre = this.mode.ui.preRun;
+    if (!pre) return;
     this.enterMode(this.mode);
+    this.screen = 'prerun';
+    this.hud.classList.add('hidden');
+    this.hideCoach();
+    this.banner.className = '';
+    this.joy.setEnabled(false);
+    this.audio.setMusic('title');
+    const nodes = pre.build({
+      save: this.ms,
+      start: (opts, replay) => {
+        if (this.screen !== 'prerun') return;
+        this.showStarter(opts, replay);
+      },
+      back: () => this.showHub(),
+      store: () => storeSave(this.save),
+    });
+    this.open('dim scroll prerun', ...nodes);
+  }
+
+  private showStarter(extra: Partial<SimOptions> = {}, replay: Partial<SimOptions> = extra): void {
+    this.enterMode(this.mode);
+    this.startOpts = extra;
+    this.replayOpts = replay;
     const ui = this.mode.ui;
     const ms = this.ms;
     this.screen = 'starter';
@@ -430,6 +473,7 @@ class Game {
       seed: (__DEVHOOKS__ && this.hooks?.seed) || (Date.now() & 0x7fffffff) || 1,
       tutorial: !ms.coachDone,
       ...ui.simOptions(ms),
+      ...extra,
     });
     const v = this.renderer.viewHalf();
     this.sim.viewHW = v.hw;
@@ -440,6 +484,12 @@ class Game {
     this.bossKind = '';
     this.endT = -1;
     this.audio.setMusic('title');
+    // a mode may begin the run itself (a saved run carried on): no starter to choose
+    if (this.sim.phase !== 'starter') {
+      this.screen = 'starter';
+      this.beginRun();
+      return;
+    }
 
     const wrap = el('div', 'cards');
     const els: HTMLButtonElement[] = [];
@@ -458,13 +508,17 @@ class Game {
       els.push(c);
       wrap.append(c);
     });
-    this.open('dim', el('h2', 'title-md', ui.starterTitle), el('p', 'sub', ui.starterSub), wrap, button('Back', 'btn ghost small', () => this.showHub(), true));
+    this.open('dim', el('h2', 'title-md', ui.starterTitle), el('p', 'sub', ui.starterSub), wrap, button('Back', 'btn ghost small', () => (this.mode.ui.preRun ? this.showPreRun() : this.showHub()), true));
     this.audio.play('card_show');
   }
 
   private startRun(starter: SkillId): void {
     if (this.screen !== 'starter') return;
     this.sim.chooseStarter(starter);
+    this.beginRun();
+  }
+
+  private beginRun(): void {
     this.close();
     this.hud.classList.remove('hidden');
     this.shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1, build: '', boss: -2 };
@@ -619,11 +673,24 @@ class Game {
         return true;
       case 'cards':
         return true; // a choice is owed; Back must not skip it
+      case 'interlude':
+        // the mode has saved the run here: Back leaves, and the run waits for the next launch
+        this.audio.play('ui_back');
+        this.showHub();
+        return true;
+      case 'prerun':
+        this.audio.play('ui_back');
+        this.showHub();
+        return true;
       case 'settings':
         this.audio.play('ui_back');
         this.leaveSettings();
         return true;
       case 'starter':
+        this.audio.play('ui_back');
+        if (this.mode.ui.preRun) this.showPreRun();
+        else this.showHub();
+        return true;
       case 'journal':
       case 'results':
         this.audio.play('ui_back');
@@ -854,13 +921,50 @@ class Game {
     if (this.tutStep >= 0 && this.tutStep <= 3) this.tutorial(4);
   }
 
+  // --------------------------------------------------------------- interlude
+
+  /** A mode's own screen between encounters. The run is saved before it shows. */
+  private showInterlude(): void {
+    const il = this.mode.ui.interlude;
+    if (!il) return;
+    this.screen = 'interlude';
+    this.joy.release();
+    this.joy.setEnabled(false);
+    this.hideCoach();
+    this.banner.classList.add('out');
+    const sim = this.sim;
+    if (il.checkpoint) {
+      il.checkpoint(sim, this.ms);
+      storeSave(this.save);
+    }
+    const go = () => {
+      if (this.screen !== 'interlude') return;
+      il.go(sim);
+      this.close();
+      this.screen = 'run';
+      this.joy.setEnabled(true);
+      this.last = 0;
+    };
+    if (__DEVHOOKS__ && this.hooks?.autoCards) {
+      go();
+      return;
+    }
+    this.open('dim scroll interlude', ...il.build(sim, { go, leave: () => this.showHub() }));
+  }
+
   // ----------------------------------------------------------------- results
 
   private finishRun(): void {
     const sum = this.sim.summary();
     const ui = this.mode.ui;
     this.lastSummary = sum;
-    this.lastRecord = recordRun(this.save, sum, runRules(ui, sum));
+    // a mode may keep its own records, and keep a practice run out of the shared ones
+    const shared = ui.recordRun ? ui.recordRun(this.ms, sum, this.sim) : true;
+    if (shared) this.lastRecord = recordRun(this.save, sum, runRules(ui, sum));
+    else {
+      storeSave(this.save);
+      this.lastRecord = { newBestTime: false, newBestLevel: false, newBestKills: false, fastestWin: false, firstVictory: false, newEvolutions: [], newSecrets: [], newAchievements: [], newUnlocks: [] };
+    }
     this.showResults(sum, this.lastRecord);
   }
 
@@ -919,7 +1023,7 @@ class Game {
     const row = el('div', 'btn-row');
     row.append(
       button('Modes', 'btn ghost', () => this.showHub(), true),
-      button(s.victory ? w.replayWin : w.replayLoss, 'btn', () => this.showStarter()),
+      button(s.victory ? w.replayWin : w.replayLoss, 'btn', () => this.showStarter(this.replayOpts)),
     );
     nodes.push(row);
     this.open('dim scroll results' + (s.victory ? ' win' : ''), ...nodes);
@@ -1124,6 +1228,7 @@ class Game {
           if (__DEVHOOKS__ && hooks?.bot) botInput(sim, this.input);
           else this.joy.read(this.input);
           let left = dt * (__DEVHOOKS__ && hooks ? hooks.speed : 1);
+          const il = this.mode.ui.interlude;
           while (left > 1e-5) {
             const d = Math.min(left, 1 / 50);
             sim.step(d, this.input);
@@ -1131,6 +1236,7 @@ class Game {
             simDt += d;
             if (__DEVHOOKS__ && hooks?.bot && sim.tick % 4 === 0) botInput(sim, this.input);
             if (sim.phase !== 'playing') break;
+            if (il && il.waiting(sim)) break;
           }
         }
         this.drainEvents(simDt);
@@ -1144,7 +1250,9 @@ class Game {
           this.audio.setMusic(this.mode.audio.music(sim));
           this.audio.setIntensity(this.mode.audio.intensity(sim));
         }
-        if (sim.phase === 'levelup') {
+        const il = this.mode.ui.interlude;
+        if (il && sim.phase === 'playing' && il.waiting(sim)) this.showInterlude();
+        else if (sim.phase === 'levelup') {
           this.showCards();
           if (__DEVHOOKS__ && hooks?.autoCards) {
             this.sim.chooseCard(greedyPolicy(sim.cards, sim));
@@ -1175,6 +1283,7 @@ class Game {
         }
         break;
       case 'paused':
+      case 'interlude':
         break;
       case 'settings':
       case 'journal':
