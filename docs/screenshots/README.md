@@ -1,5 +1,7 @@
 # Wickwarden — screenshots and recording
 
+**v2.0.0, Mode 2 (the Rimepass), and Mode 1 beside Mode 2: see [v2/](v2/README.md).** Earlier Phase 2 sets: [baseline-v1/](baseline-v1/), [shell-v1.1.0/](shell-v1.1.0/), [slice-v1.2.0/](slice-v1.2.0/), [full-v1.3.0/](full-v1.3.0/). The rest of this page is the v1.0.0 set (Mode 1).
+
 **Platform for everything in this folder: headless Chromium on the cloud build machine (software WebGL), running the same game bundle that is packed into the APK, at phone viewport sizes. None of these are Android captures.** The game has not been run on an Android device yet.
 
 Each numbered set is one ordinary night played start to finish by the automated player (it only steers and picks cards; no cheats), captured by `game/tools/screenshots.mjs`.
