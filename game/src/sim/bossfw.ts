@@ -46,6 +46,16 @@ export interface BossSpec<S> {
   /** Seconds between attacks: [shortest, longest]; the brain shortens it a little each phase. */
   rest: [number, number];
   attacks: BossAttack<S>[];
+  /**
+   * A learnable rhythm: for each phase (index 0 = phase 1) the attack ids in
+   * the order the boss uses them, looping. When set for the current phase the
+   * brain follows it instead of drawing by weight, skipping an entry whose
+   * `ready` test fails. `vary` (0..1) is the chance that two neighbouring
+   * entries swap on a pass, so the pattern is learnable but not rote.
+   * Bosses without it behave exactly as before.
+   */
+  rhythm?: string[][];
+  vary?: number;
   /** Attacks forced once each, when health first falls to a fraction. */
   specials?: { at: number; id: string }[];
   state(sim: Sim, e: Enemy): S;
@@ -73,6 +83,9 @@ export class BossBrain<S> {
   private cds: Record<string, number> = {};
   private forced: string[] = [];
   private specialsDone = 0;
+  private beat = 0;
+  private order: string[] | null = null;
+  private orderPhase = 0;
   private ctx: BossCtx<S>;
 
   constructor(
@@ -169,6 +182,33 @@ export class BossBrain<S> {
       const id = this.forced.shift()!;
       const a = all.find((x) => x.id === id);
       if (a) return a;
+    }
+    const rh = this.spec.rhythm?.[this.phase - 1];
+    if (rh && rh.length) {
+      if (this.orderPhase !== this.phase || !this.order) {
+        this.orderPhase = this.phase;
+        this.order = rh.slice();
+        this.beat = 0;
+      }
+      for (let tries = 0; tries < rh.length; tries++) {
+        if (this.beat >= this.order.length) {
+          this.beat = 0;
+          this.order = rh.slice();
+          const v = this.spec.vary ?? 0;
+          for (let i = 0; i + 1 < this.order.length; i++) {
+            if (c.sim.rng.next() < v) {
+              const t = this.order[i];
+              this.order[i] = this.order[i + 1];
+              this.order[i + 1] = t;
+              i++;
+            }
+          }
+        }
+        const id = this.order[this.beat++];
+        const a = all.find((x) => x.id === id);
+        if (a && (!a.ready || a.ready(c))) return a;
+      }
+      return null;
     }
     let total = 0;
     const open: BossAttack<S>[] = [];
