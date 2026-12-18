@@ -1,0 +1,6 @@
+node_modules/
+game/dist/
+game/dist-dev/
+android/build/
+*.idsig
+.DS_Store

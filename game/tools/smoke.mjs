@@ -1,0 +1,51 @@
+// Smoke test of the production bundle, loaded from file:// exactly like the APK does,
+// driven only by real touch events (no test hooks exist in this build).
+// Platform: headless Chromium on the cloud machine (not Android).
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)('playwright');
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const out = process.argv[2] || path.join(here, '../../docs/screenshots/_smoke');
+const wantCards = Number(process.argv[3] || 2);
+const url = 'file://' + path.resolve(here, '../dist/index.html');
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(String(e)));
+page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await page.goto(url);
+await page.waitForSelector('.btn');
+await page.waitForTimeout(300);
+await page.screenshot({ path: out + '-1-title.png' });
+await page.tap('.btn');
+const cdp = await ctx.newCDPSession(page);
+const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+const hudTime = () => page.evaluate(() => document.querySelector('.hud-time')?.textContent ?? '');
+await touch('touchStart', 206, 720);
+let cards = 0;
+let firstCardAt = '';
+let a = 0;
+for (let i = 0; i < 4000; i++) {
+  if (i % 40 === 0) a += 1.9; // wander: new heading every second or so
+  await touch('touchMove', 206 + Math.cos(a) * 50, 720 + Math.sin(a) * 50);
+  await page.waitForTimeout(25);
+  if (i === 400) await page.screenshot({ path: out + '-2-combat.png' });
+  if (await page.$('.card:not(.locked)')) {
+    if (!firstCardAt) firstCardAt = await hudTime();
+    await page.screenshot({ path: out + `-3-cards${cards}.png` });
+    await touch('touchEnd', 0, 0);
+    await page.tap('.card:not(.locked)');
+    await page.waitForTimeout(450);
+    await page.screenshot({ path: out + `-4-resumed${cards}.png` });
+    await touch('touchStart', 206, 720);
+    if (++cards >= wantCards) break;
+  }
+  if (await page.$('#overlay.open .btn')) break; // defeated
+}
+await touch('touchEnd', 0, 0);
+console.log(JSON.stringify({ cards, firstCardAt, endedAt: await hudTime(), errors }));
+await browser.close();
+process.exit(errors.length || cards === 0 ? 1 : 0);

@@ -1,0 +1,49 @@
+name: Android APK
+
+# Backup delivery route: every push to a game branch builds, verifies and
+# uploads the signed test APK as an artifact.
+on:
+  push:
+    branches:
+      - 'claude/**'
+      - 'game/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: game/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Test and bundle the game
+        working-directory: game
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Package and sign the APK
+        run: OUT_APK="$PWD/out/wickwarden.apk" android/build.sh
+      - name: Verify the APK
+        run: |
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$BT/apksigner" verify --verbose --print-certs out/wickwarden.apk
+          "$BT/aapt2" dump badging out/wickwarden.apk | head -n 12
+          unzip -l out/wickwarden.apk
+          test "$(stat -c %s out/wickwarden.apk)" -lt 104857600
+          sha256sum out/wickwarden.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wickwarden-apk
+          path: out/wickwarden.apk
+          if-no-files-found: error

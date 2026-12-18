@@ -1,0 +1,628 @@
+import {
+  ARENA_R,
+  ENEMIES,
+  HERO_BASE_HP,
+  HERO_BASE_PICKUP,
+  HERO_BASE_SPEED,
+  MAX_TIER,
+  PASSIVES,
+  SKILLS,
+  xpForLevel,
+} from './data';
+import { Director } from './director';
+import { updateEnemy, onEnemyDeath } from './enemies';
+import { Rng } from './rng';
+import { updateSkills, updateStrikes, updateShots, updatePools } from './skills';
+import type {
+  Card,
+  DamageSource,
+  Enemy,
+  EnemyKind,
+  EnemyShot,
+  Gem,
+  Hazard,
+  Hero,
+  Input,
+  Moth,
+  OwnedSkill,
+  PassiveId,
+  Phase,
+  Pool,
+  RunStats,
+  Shot,
+  SimEvent,
+  SkillId,
+  Strike,
+  Wisp,
+} from './types';
+import { applyCard, rollCards } from './upgrades';
+
+export const HERO_R = 12;
+const GRID_CELL = 72;
+const GRID_HALF = 1800;
+const GRID_N = Math.ceil((GRID_HALF * 2) / GRID_CELL);
+const MAX_GEMS = 260;
+
+export interface SimOptions {
+  seed?: number;
+  /** One free card reroll per run (unlocked by a first victory). */
+  rerolls?: number;
+  /** Gentler opening while the controls are being taught. */
+  tutorial?: boolean;
+}
+
+export class Sim {
+  rng: Rng;
+  seed: number;
+  phase: Phase = 'starter';
+  /** Survival clock in seconds. Only advances while combat is live. */
+  time = 0;
+  tick = 0;
+  hero: Hero;
+  enemies: Enemy[] = [];
+  gems: Gem[] = [];
+  shots: Shot[] = [];
+  eshots: EnemyShot[] = [];
+  hazards: Hazard[] = [];
+  pools: Pool[] = [];
+  strikes: Strike[] = [];
+  moths: Moth[] = [];
+  wisps: Wisp[] = [];
+  events: SimEvent[] = [];
+  cards: Card[] = [];
+  pendingLevels = 0;
+  resumeGrace = 0;
+  stats: RunStats;
+  director: Director;
+  boss: Enemy | null = null;
+  bossPhase = 0;
+  tutorial: boolean;
+  /** Half extents of what the player can see, so spawns appear just off-screen. */
+  viewHW = 215;
+  viewHH = 440;
+  private nextId = 1;
+  private grid: Enemy[][] = [];
+  private scratch: Enemy[] = [];
+
+  constructor(opts: SimOptions = {}) {
+    this.seed = opts.seed ?? 1;
+    this.rng = new Rng(this.seed);
+    this.tutorial = !!opts.tutorial;
+    for (let i = 0; i < GRID_N * GRID_N; i++) this.grid.push([]);
+    this.hero = {
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      face: 1,
+      aimX: 1,
+      aimY: 0,
+      hp: HERO_BASE_HP,
+      maxHp: HERO_BASE_HP,
+      level: 1,
+      xp: 0,
+      xpNeed: xpForLevel(1),
+      iframes: 0,
+      hurtT: 0,
+      castT: 0,
+      moving: false,
+      skills: [],
+      passives: {},
+      dmgMul: 1,
+      cdMul: 1,
+      areaMul: 1,
+      speed: HERO_BASE_SPEED,
+      pickupR: HERO_BASE_PICKUP,
+      xpMul: 1,
+      regen: 0,
+      rerolls: opts.rerolls ?? 0,
+    };
+    this.stats = {
+      kills: 0,
+      eliteKills: 0,
+      damageBy: {},
+      damageTaken: 0,
+      gems: 0,
+      bolts: 0,
+      flashfires: 0,
+      shatters: 0,
+      evolutions: [],
+      bossDefeated: false,
+      starter: null,
+    };
+    this.director = new Director(this);
+  }
+
+  id(): number {
+    return this.nextId++;
+  }
+
+  emit(e: SimEvent): void {
+    // A stalled consumer must never grow this without bound.
+    if (this.events.length < 600) this.events.push(e);
+  }
+
+  // ---------------------------------------------------------------- run flow
+
+  chooseStarter(id: SkillId): void {
+    if (this.phase !== 'starter') return;
+    this.addSkill(id);
+    this.stats.starter = id;
+    this.phase = 'playing';
+    this.resumeGrace = 1.2;
+  }
+
+  addSkill(id: SkillId): OwnedSkill {
+    const s: OwnedSkill = { id, tier: 1, evolved: false, cd: 0.6, beat: 0, a: 0, t: 0 };
+    this.hero.skills.push(s);
+    return s;
+  }
+
+  skill(id: SkillId): OwnedSkill | undefined {
+    for (const s of this.hero.skills) if (s.id === id) return s;
+    return undefined;
+  }
+
+  passive(id: PassiveId): number {
+    return this.hero.passives[id] ?? 0;
+  }
+
+  recomputeMods(): void {
+    const h = this.hero;
+    const p = (id: PassiveId) => h.passives[id] ?? 0;
+    h.dmgMul = 1 + 0.1 * p('bright') + this.kindle * 0.04;
+    h.cdMul = Math.max(0.4, 1 - 0.07 * p('quick'));
+    h.areaMul = 1 + 0.09 * p('wide');
+    h.speed = HERO_BASE_SPEED * (1 + 0.07 * p('fleet'));
+    const newMax = HERO_BASE_HP + 20 * p('hearth');
+    if (newMax > h.maxHp) h.hp += newMax - h.maxHp;
+    h.maxHp = newMax;
+    h.regen = 0.4 * p('hearth');
+    h.pickupR = HERO_BASE_PICKUP * (1 + 0.25 * p('charm'));
+    h.xpMul = 1 + 0.06 * p('charm');
+  }
+  /** Stacks of the repeatable "Kindle" boon. */
+  kindle = 0;
+
+  chooseCard(index: number): void {
+    if (this.phase !== 'levelup') return;
+    const card = this.cards[index];
+    if (!card) return;
+    applyCard(this, card);
+    this.pendingLevels--;
+    if (this.pendingLevels > 0) {
+      this.cards = rollCards(this);
+      this.emit({ t: 'levelup', level: this.hero.level - this.pendingLevels + 1 });
+    } else {
+      this.cards = [];
+      this.phase = 'playing';
+      this.resumeGrace = 0.7;
+    }
+  }
+
+  reroll(): boolean {
+    if (this.phase !== 'levelup' || this.hero.rerolls <= 0) return false;
+    this.hero.rerolls--;
+    this.cards = rollCards(this);
+    return true;
+  }
+
+  // ------------------------------------------------------------------- step
+
+  step(dt: number, input: Input): void {
+    if (this.phase !== 'playing') return;
+    this.tick++;
+    this.time += dt;
+    const h = this.hero;
+
+    // hero movement
+    let mx = input.mx;
+    let my = input.my;
+    const ml = Math.hypot(mx, my);
+    if (ml > 1) {
+      mx /= ml;
+      my /= ml;
+    }
+    h.moving = ml > 0.08;
+    h.vx = mx * h.speed;
+    h.vy = my * h.speed;
+    h.x += h.vx * dt;
+    h.y += h.vy * dt;
+    const hd = Math.hypot(h.x, h.y);
+    const lim = ARENA_R - 24;
+    if (hd > lim) {
+      h.x *= lim / hd;
+      h.y *= lim / hd;
+    }
+    if (h.moving) {
+      if (Math.abs(mx) > 0.15) h.face = mx > 0 ? 1 : -1;
+      h.aimX = mx / (ml > 1 ? 1 : ml || 1);
+      h.aimY = my / (ml > 1 ? 1 : ml || 1);
+    }
+    if (h.iframes > 0) h.iframes -= dt;
+    if (h.hurtT > 0) h.hurtT -= dt;
+    if (h.castT > 0) h.castT -= dt;
+    if (this.resumeGrace > 0) this.resumeGrace -= dt;
+    if (h.regen > 0 && h.hp < h.maxHp) h.hp = Math.min(h.maxHp, h.hp + h.regen * dt);
+
+    this.director.update(dt);
+    this.rebuildGrid();
+
+    // enemies
+    const es = this.enemies;
+    for (let i = 0; i < es.length; i++) {
+      const e = es[i];
+      if (e.dead) continue;
+      updateEnemy(this, e, dt, i);
+    }
+
+    updateSkills(this, dt);
+    updateStrikes(this, dt);
+    updateShots(this, dt);
+    updatePools(this, dt);
+    this.updateHazards(dt);
+    this.updateEnemyShots(dt);
+    this.updateGems(dt);
+
+    // sweep the dead
+    for (let i = es.length - 1; i >= 0; i--) {
+      if (es[i].dead) {
+        es[i] = es[es.length - 1];
+        es.pop();
+      }
+    }
+
+    if (h.hp <= 0) {
+      h.hp = 0;
+      this.phase = 'defeat';
+      this.emit({ t: 'heroDown' });
+      this.emit({ t: 'defeat' });
+      return;
+    }
+    if (this.pendingLevels > 0 && this.phase === 'playing') {
+      this.phase = 'levelup';
+      this.cards = rollCards(this);
+      this.emit({ t: 'levelup', level: h.level - this.pendingLevels + 1 });
+    }
+  }
+
+  // ------------------------------------------------------------ spatial grid
+
+  private cellIndex(x: number, y: number): number {
+    let cx = Math.floor((x + GRID_HALF) / GRID_CELL);
+    let cy = Math.floor((y + GRID_HALF) / GRID_CELL);
+    if (cx < 0) cx = 0;
+    else if (cx >= GRID_N) cx = GRID_N - 1;
+    if (cy < 0) cy = 0;
+    else if (cy >= GRID_N) cy = GRID_N - 1;
+    return cy * GRID_N + cx;
+  }
+
+  rebuildGrid(): void {
+    const g = this.grid;
+    for (let i = 0; i < g.length; i++) if (g[i].length) g[i].length = 0;
+    for (const e of this.enemies) if (!e.dead) g[this.cellIndex(e.x, e.y)].push(e);
+  }
+
+  /** Living enemies whose centre is within r (+ their own radius) of the point. */
+  query(x: number, y: number, r: number, out: Enemy[] = this.scratch): Enemy[] {
+    out.length = 0;
+    const pad = r + 60;
+    let x0 = Math.floor((x - pad + GRID_HALF) / GRID_CELL);
+    let x1 = Math.floor((x + pad + GRID_HALF) / GRID_CELL);
+    let y0 = Math.floor((y - pad + GRID_HALF) / GRID_CELL);
+    let y1 = Math.floor((y + pad + GRID_HALF) / GRID_CELL);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= GRID_N) x1 = GRID_N - 1;
+    if (y1 >= GRID_N) y1 = GRID_N - 1;
+    for (let cy = y0; cy <= y1; cy++) {
+      for (let cx = x0; cx <= x1; cx++) {
+        const cell = this.grid[cy * GRID_N + cx];
+        for (let i = 0; i < cell.length; i++) {
+          const e = cell[i];
+          if (e.dead) continue;
+          const dx = e.x - x;
+          const dy = e.y - y;
+          const rr = r + e.r;
+          if (dx * dx + dy * dy <= rr * rr) out.push(e);
+        }
+      }
+    }
+    return out;
+  }
+
+  nearest(x: number, y: number, range: number): Enemy | null {
+    const list = this.query(x, y, range);
+    let best: Enemy | null = null;
+    let bd = Infinity;
+    for (const e of list) {
+      const d = (e.x - x) * (e.x - x) + (e.y - y) * (e.y - y);
+      if (d < bd) {
+        bd = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  enemyById(id: number): Enemy | null {
+    for (const e of this.enemies) if (e.id === id && !e.dead) return e;
+    return null;
+  }
+
+  // ------------------------------------------------------------------ combat
+
+  spawnEnemy(kind: EnemyKind, x: number, y: number, hpMul = 1): Enemy {
+    const d = ENEMIES[kind];
+    const e: Enemy = {
+      id: this.id(),
+      kind,
+      x,
+      y,
+      kx: 0,
+      ky: 0,
+      hp: d.hp * hpMul,
+      maxHp: d.hp * hpMul,
+      r: d.r,
+      speed: d.speed,
+      dmg: d.dmg,
+      xp: d.xp,
+      touchCd: 0,
+      chillT: 0,
+      freezeT: 0,
+      burnT: 0,
+      burnDps: 0,
+      flash: 0,
+      state: 0,
+      t: 0,
+      t2: 0,
+      ax: 0,
+      ay: 0,
+      face: 1,
+      seed: this.rng.next(),
+      age: 0,
+      elite: kind === 'snuffer',
+      boss: kind === 'moon',
+      dead: false,
+      mothCd: 0,
+      poolCd: 0,
+      glaiveCd: 0,
+    };
+    this.enemies.push(e);
+    return e;
+  }
+
+  /** Applies damage (already including hero modifiers) and returns what was dealt. */
+  damage(e: Enemy, amount: number, src: DamageSource, big = false): number {
+    if (e.dead || amount <= 0) return 0;
+    if (e.freezeT > 0 && this.brittle > 0) amount *= 1 + this.brittle;
+    const dealt = Math.min(e.hp, amount);
+    e.hp -= amount;
+    e.flash = 0.12;
+    this.stats.damageBy[src] = (this.stats.damageBy[src] ?? 0) + dealt;
+    const kill = e.hp <= 0;
+    this.emit({ t: 'hit', x: e.x, y: e.y - e.r, dmg: amount, src, kill, big });
+    if (kill) this.kill(e);
+    return dealt;
+  }
+  /** Bonus damage against frozen enemies (Hush Bell tier 5). */
+  brittle = 0;
+
+  kill(e: Enemy): void {
+    if (e.dead) return;
+    e.dead = true;
+    this.stats.kills++;
+    if (e.elite) this.stats.eliteKills++;
+    this.emit({ t: 'death', x: e.x, y: e.y, kind: e.kind, r: e.r });
+    if (e.xp > 0) this.dropGem(e.x, e.y, e.xp);
+    onEnemyDeath(this, e);
+  }
+
+  knock(e: Enemy, fromX: number, fromY: number, force: number): void {
+    const mass = ENEMIES[e.kind].mass;
+    if (mass >= 10) return;
+    const dx = e.x - fromX;
+    const dy = e.y - fromY;
+    const d = Math.hypot(dx, dy) || 1;
+    e.kx += (dx / d) * force / mass;
+    e.ky += (dy / d) * force / mass;
+  }
+
+  hurtHero(dmg: number, x: number, y: number): boolean {
+    const h = this.hero;
+    if (h.iframes > 0 || this.resumeGrace > 0 || this.phase !== 'playing') return false;
+    h.hp -= dmg;
+    h.iframes = 0.4;
+    h.hurtT = 0.35;
+    this.stats.damageTaken += dmg;
+    this.emit({ t: 'heroHurt', dmg, x, y });
+    return true;
+  }
+
+  heal(amount: number): void {
+    const h = this.hero;
+    h.hp = Math.min(h.maxHp, h.hp + amount);
+  }
+
+  // -------------------------------------------------------------------- gems
+
+  dropGem(x: number, y: number, value: number): void {
+    if (this.gems.length >= MAX_GEMS) {
+      // Fold the value into the oldest crystal instead of losing it.
+      let oldest = this.gems[0];
+      for (const g of this.gems) if (g.age > oldest.age) oldest = g;
+      oldest.value += value;
+      return;
+    }
+    const a = this.rng.angle();
+    const sp = this.rng.range(20, 70);
+    this.gems.push({
+      id: this.id(),
+      x,
+      y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      value,
+      pulled: false,
+      age: 0,
+    });
+  }
+
+  gainXp(value: number): void {
+    const h = this.hero;
+    h.xp += value * h.xpMul;
+    while (h.xp >= h.xpNeed) {
+      h.xp -= h.xpNeed;
+      h.level++;
+      h.xpNeed = xpForLevel(h.level);
+      this.pendingLevels++;
+    }
+  }
+
+  /** Pulls every crystal on the field to the hero (elite reward, boon). */
+  vacuum(): void {
+    for (const g of this.gems) g.pulled = true;
+  }
+
+  private updateGems(dt: number): void {
+    const h = this.hero;
+    const gs = this.gems;
+    const pr2 = h.pickupR * h.pickupR;
+    for (let i = gs.length - 1; i >= 0; i--) {
+      const g = gs[i];
+      g.age += dt;
+      const dx = h.x - g.x;
+      const dy = h.y - g.y;
+      const d2 = dx * dx + dy * dy;
+      if (!g.pulled && d2 < pr2 && g.age > 0.25) g.pulled = true;
+      if (g.pulled) {
+        const d = Math.sqrt(d2) || 1;
+        // accelerate in: slow start, then a snap
+        const sp = Math.min(900, 220 + g.age * 0 + (1 - Math.min(1, d / 300)) * 520 + h.speed);
+        g.vx = (dx / d) * sp;
+        g.vy = (dy / d) * sp;
+        if (d < 16) {
+          this.stats.gems++;
+          this.emit({ t: 'gem', x: g.x, y: g.y, value: g.value });
+          this.gainXp(g.value);
+          gs[i] = gs[gs.length - 1];
+          gs.pop();
+          continue;
+        }
+      } else {
+        g.vx *= Math.max(0, 1 - 5 * dt);
+        g.vy *= Math.max(0, 1 - 5 * dt);
+      }
+      g.x += g.vx * dt;
+      g.y += g.vy * dt;
+    }
+  }
+
+  // ----------------------------------------------------------------- hazards
+
+  addHazard(p: Partial<Hazard> & { shape: Hazard['shape']; x: number; y: number; r: number; warn: number; dmg: number }): Hazard {
+    const hz: Hazard = {
+      id: this.id(),
+      x2: p.x,
+      y2: p.y,
+      ringW: 0,
+      t: 0,
+      hurtsEnemies: 0,
+      kind: 0,
+      ...p,
+    };
+    this.hazards.push(hz);
+    this.emit({ t: 'hazardWarn', id: hz.id });
+    return hz;
+  }
+
+  private updateHazards(dt: number): void {
+    const hs = this.hazards;
+    const h = this.hero;
+    for (let i = hs.length - 1; i >= 0; i--) {
+      const z = hs[i];
+      z.t += dt;
+      if (z.t < z.warn) continue;
+      let hit = false;
+      if (z.shape === 'circle') {
+        hit = Math.hypot(h.x - z.x, h.y - z.y) < z.r + HERO_R * 0.6;
+      } else if (z.shape === 'ring') {
+        const d = Math.hypot(h.x - z.x, h.y - z.y);
+        hit = Math.abs(d - z.r) < z.ringW * 0.5 + HERO_R * 0.6;
+      } else {
+        hit = distToSegment(h.x, h.y, z.x, z.y, z.x2, z.y2) < z.r + HERO_R * 0.6;
+      }
+      if (hit) this.hurtHero(z.dmg, z.x, z.y);
+      if (z.hurtsEnemies > 0 && z.shape === 'circle') {
+        const list = this.query(z.x, z.y, z.r, []);
+        for (const e of list) this.damage(e, z.hurtsEnemies, 'other');
+      }
+      this.emit({ t: 'hazardHit', x: z.x, y: z.y, r: z.r, shape: z.shape, x2: z.x2, y2: z.y2, kind: z.kind });
+      hs[i] = hs[hs.length - 1];
+      hs.pop();
+    }
+  }
+
+  private updateEnemyShots(dt: number): void {
+    const ss = this.eshots;
+    const h = this.hero;
+    for (let i = ss.length - 1; i >= 0; i--) {
+      const s = ss[i];
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.life -= dt;
+      let gone = s.life <= 0;
+      if (!gone && Math.hypot(h.x - s.x, h.y - s.y) < s.r + HERO_R * 0.7) {
+        this.hurtHero(s.dmg, s.x, s.y);
+        gone = true;
+      }
+      if (gone) {
+        ss[i] = ss[ss.length - 1];
+        ss.pop();
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- summary
+
+  /** Plain-data summary used by the results screen and by saves. */
+  summary() {
+    const h = this.hero;
+    return {
+      time: this.time,
+      level: h.level,
+      victory: this.phase === 'victory',
+      kills: this.stats.kills,
+      eliteKills: this.stats.eliteKills,
+      damageBy: { ...this.stats.damageBy },
+      damageTaken: Math.round(this.stats.damageTaken),
+      gems: this.stats.gems,
+      bolts: this.stats.bolts,
+      flashfires: this.stats.flashfires,
+      shatters: this.stats.shatters,
+      evolutions: [...this.stats.evolutions],
+      starter: this.stats.starter,
+      skills: h.skills.map((s) => ({
+        id: s.id,
+        tier: s.tier,
+        evolved: s.evolved,
+        name: s.evolved ? SKILLS[s.id].evoName : SKILLS[s.id].name,
+      })),
+      passives: Object.entries(h.passives).map(([id, lv]) => ({ id, lv, name: PASSIVES[id as PassiveId].name })),
+    };
+  }
+}
+
+export type RunSummary = ReturnType<Sim['summary']>;
+
+export function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const l2 = dx * dx + dy * dy;
+  let t = l2 > 0 ? ((px - x1) * dx + (py - y1) * dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(px - (x1 + dx * t), py - (y1 + dy * t));
+}
+
+export { MAX_TIER };
