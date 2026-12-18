@@ -20,6 +20,10 @@ const entry = `
 import { spriteToCanvas } from ${JSON.stringify(path.join(root, 'src/art/atlas.ts'))};
 import { mossjawSprites, drawWaterTile, arenaLayout, POSES, MP } from ${JSON.stringify(path.join(lv, 'art.ts'))};
 import { MJ, padsFor } from ${JSON.stringify(path.join(lv, 'data.ts'))};
+import { AUDIO } from ${JSON.stringify(path.join(lv, 'audio.ts'))};
+import { registerSfx, buildSfx, SPECS } from ${JSON.stringify(path.join(root, 'src/audio/sfx.ts'))};
+import { registerSongs, TrackPlayer } from ${JSON.stringify(path.join(root, 'src/audio/music.ts'))};
+import { makeRng } from ${JSON.stringify(path.join(root, 'src/audio/synth.ts'))};
 
 const defs = mossjawSprites();
 const cache = {};
@@ -146,7 +150,67 @@ c.restore();
 // 4. lily tile
 label(c, 'water tile', 20, 1500);
 c.drawImage(drawWaterTile(512), 20, 1510, 300, 300);
-window.__ready = true;
+// 5. audio: render every effect and the song offline, measure, draw the waveforms
+registerSfx(AUDIO.sfx);
+registerSongs(AUDIO.songs);
+function stats(buf) {
+  const d = buf.getChannelData(0);
+  let peak = 0, sum = 0, last = 0;
+  for (let i = 0; i < d.length; i++) {
+    const a = Math.abs(d[i]);
+    if (a > peak) peak = a;
+    sum += d[i] * d[i];
+    if (a > 0.002) last = i;
+  }
+  return { peak: +peak.toFixed(3), rms: +Math.sqrt(sum / d.length).toFixed(4), len: +(last / buf.sampleRate).toFixed(2), nan: Number.isNaN(sum) };
+}
+function wave(buf, x, y, w, h, name, st) {
+  const d = buf.getChannelData(0);
+  c.fillStyle = '#0b1712';
+  c.fillRect(x, y, w, h);
+  c.strokeStyle = '#ffc34d';
+  c.beginPath();
+  for (let i = 0; i < w; i++) {
+    let m = 0;
+    const a = Math.floor((i / w) * d.length), b = Math.floor(((i + 1) / w) * d.length);
+    for (let j = a; j < b; j++) m = Math.max(m, Math.abs(d[j]));
+    c.moveTo(x + i, y + h / 2 - m * h / 2);
+    c.lineTo(x + i, y + h / 2 + m * h / 2);
+  }
+  c.stroke();
+  c.fillStyle = '#cfe8c0';
+  c.font = '11px sans-serif';
+  c.fillText(name + '  peak ' + st.peak + '  rms ' + st.rms + '  len ' + st.len + 's', x + 4, y + 12);
+}
+(async () => {
+  const out = {};
+  let row = 0;
+  label(c, 'audio (offline render)', 400, 1500);
+  for (const name of Object.keys(AUDIO.sfx)) {
+    const spec = SPECS[name];
+    const oac = new OfflineAudioContext(1, Math.ceil(44100 * (spec.len + 0.4)), 44100);
+    buildSfx(oac, oac.destination, 0.01, name, { p: 1, rnd: makeRng(name.length * 977), step: 0 }, spec.gain, 0);
+    const buf = await oac.startRendering();
+    const st = stats(buf);
+    st.specLen = spec.len;
+    out[name] = st;
+    wave(buf, 400 + (row % 2) * 540, 1510 + Math.floor(row / 2) * 52, 520, 46, name.replace('br_mossjaw_', ''), st);
+    row++;
+  }
+  for (const inten of [0.15, 0.9]) {
+    const secs = 14;
+    const oac = new OfflineAudioContext(1, 44100 * secs, 44100);
+    const p = new TrackPlayer(oac, oac.destination, AUDIO.music, 0, 12345, inten);
+    p.scheduleUntil(secs, inten, false);
+    const buf = await oac.startRendering();
+    const st = stats(buf);
+    out['song@' + inten] = st;
+    wave(buf, 400, 1510 + Math.ceil(row / 2) * 52, 1060, 46, 'br_mossjaw @ intensity ' + inten, st);
+    row += 2;
+  }
+  window.__audio = out;
+  window.__ready = true;
+})().catch((e) => { console.error(String(e && e.stack || e)); window.__ready = true; });
 `;
 writeFileSync(path.join(tmp, 'entry.ts'), entry);
 const { build } = await import('vite');
@@ -166,6 +230,7 @@ await page.addScriptTag({ content: readFileSync(path.join(tmp, 'dist', 'sheet.js
 await page.waitForFunction(() => window.__ready, null, { timeout: 20000 }).catch(() => {});
 mkdirSync(path.dirname(out), { recursive: true });
 await page.screenshot({ path: out, fullPage: true });
+console.log(JSON.stringify(await page.evaluate(() => window.__audio), null, 1));
 await browser.close();
 rmSync(tmp, { recursive: true, force: true });
 if (errors.length) {

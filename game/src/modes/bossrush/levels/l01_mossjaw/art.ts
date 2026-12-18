@@ -150,6 +150,16 @@ function hindLeg(c: Ctx, side: number, legs: Pose['legs'], sq: number): void {
   c.fill();
   for (const a of [-0.2, 0.35, 0.9]) toe(s > 0 ? a : Math.PI - a, 16);
   c.restore();
+  // the shin, so the foot belongs to the leg
+  c.beginPath();
+  c.moveTo(hx + s * rx * 0.35, hy + ry * 0.5);
+  c.quadraticCurveTo(fx + s * 2, (hy + fy) / 2 + 6, fx - s * 4, fy - 2);
+  c.lineWidth = 13;
+  c.strokeStyle = MP.out;
+  c.stroke();
+  c.lineWidth = 8.5;
+  c.strokeStyle = MP.skin1;
+  c.stroke();
   // haunch
   ellipse(c, hx, hy, rx, ry, s * -0.35);
   c.fillStyle = radial(c, hx - 8, hy - 10, 2, rx * 1.3, [
