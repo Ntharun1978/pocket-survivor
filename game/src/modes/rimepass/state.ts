@@ -206,6 +206,8 @@ export interface CoilState {
   beamDir: number;
   /** Radians the beam has still to turn. */
   beamLeft: number;
+  /** Run clock when the body last bruised Wick. */
+  touchAt: number;
   /** 0..1 while the spines charge. */
   glow: number;
   under: boolean;

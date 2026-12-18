@@ -322,18 +322,52 @@ describe('the upper pass', () => {
     expect(hp1 - ally.hp).toBeCloseTo(100, 3);
   });
 
-  it('a Galewing marks its lane before it dives, and its wake throws Wick along it', () => {
+  it('a Hailcaller hails the way home when Wick is out in the cold', () => {
     const sim = lab();
     const st = rs(sim);
+    park(sim);
+    const h = sim.hero;
+    h.maxHp = h.hp = 1000;
+    h.x = st.wain.x + st.wain.ring + 140;
+    h.y = st.wain.y;
+    const e = tough(sim.spawnEnemy('caller', h.x + 330, h.y));
+    e.t = 0.05;
+    const seen: Seen = { events: [], hazards: [] };
+    run(sim, 0.3, STILL, seen);
+    const hail = seen.hazards.find((z) => z.kind === HZ.hail)!;
+    expect(hail).toBeTruthy();
+    // inside the ring, on the line between the fire and Wick, and not on the wain itself
+    const fromWain = Math.hypot(hail.x - st.wain.x, hail.y - st.wain.y);
+    expect(fromWain).toBeLessThan(st.wain.ring);
+    expect(fromWain).toBeGreaterThan(60);
+    expect(hail.x).toBeGreaterThan(st.wain.x);
+    expect(Math.abs(hail.y - st.wain.y)).toBeLessThan(5);
+    expect(Math.hypot(hail.x - h.x, hail.y - h.y)).toBeGreaterThan(hail.r);
+  });
+
+  it('a Galewing comes in over the fire, marks its lane, and its wake throws Wick out of the warmth', () => {
+    const sim = lab();
+    const st = rs(sim);
+    park(sim);
     const h = sim.hero;
     sim.hero.maxHp = sim.hero.hp = 1000;
+    h.x = st.wain.x + 70;
+    h.y = st.wain.y;
+    // spawned on the cold side: it has to fly round to the fire side before it may dive
     const e = tough(sim.spawnEnemy('wing', h.x + 200, h.y));
     e.t = 0.05;
     const seen: Seen = { events: [], hazards: [] };
     const hx = h.x;
     const hy = h.y;
-    run(sim, 0.3, STILL, seen);
+    run(sim, 1.2, STILL, seen);
+    expect(seen.hazards.find((z) => z.kind === HZ.swoop)).toBeUndefined();
+    run(sim, 3.2, STILL, seen);
     const lane = seen.hazards.find((z) => z.kind === HZ.swoop)!;
+    expect(lane).toBeTruthy();
+    // the lane runs from the fire side outward through Wick
+    const out = (lane.x2! - lane.x) * (hx - st.wain.x) + (lane.y2! - lane.y) * (hy - st.wain.y);
+    expect(out).toBeGreaterThan(0);
+    expect(Math.hypot(lane.x - st.wain.x, lane.y - st.wain.y)).toBeLessThan(Math.hypot(lane.x - hx, lane.y - hy) + 80);
     expect(lane.shape).toBe('line');
     expect(lane.dmg).toBe(0);
     expect(lane.warn).toBeGreaterThanOrEqual(0.9);
@@ -342,6 +376,7 @@ describe('the upper pass', () => {
     expect(mev(seen.events, 'wingHit').length).toBe(1);
     expect(sim.stats.takenBy.wing).toBeGreaterThan(0);
     expect(Math.hypot(h.x - hx, h.y - hy)).toBeGreaterThan(30);
+    expect(Math.hypot(h.x - st.wain.x, h.y - st.wain.y)).toBeGreaterThan(Math.hypot(hx - st.wain.x, hy - st.wain.y) + 30);
     expect(st.pushX).toBeDefined();
   });
 });

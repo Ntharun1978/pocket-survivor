@@ -44,7 +44,7 @@ export const WAIN = {
   /** Heat burned per second while it walks. */
   burn: 0.7,
   /** Health mended per second inside the ring while the fire burns. */
-  mend: 0.5,
+  mend: 0.6,
   coal: 10,
   ringBase: 120,
   ringPerHeat: 1.3,
@@ -282,6 +282,8 @@ export const CAIRN = {
 };
 
 export const COIL = {
+  /** The body can bruise Wick this often at most. */
+  touchEvery: 1.2,
   /** The plateau: its centre above the last stop of the wain, and its radius. */
   ahead: 450,
   r: 400,

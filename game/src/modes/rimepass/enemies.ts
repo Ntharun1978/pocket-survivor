@@ -117,7 +117,18 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
         e.t = CALLER.every + sim.rng.range(-0.4, 0.6);
         e.state = 1;
         e.t2 = 0.7;
-        callHail(sim, st, e, h.x + h.vx * 0.3, h.y + h.vy * 0.3);
+        let tx = h.x + h.vx * 0.3;
+        let ty = h.y + h.vy * 0.3;
+        const wx = h.x - st.wain.x;
+        const wy = h.y - st.wain.y;
+        const wd = Math.hypot(wx, wy);
+        if (wd > st.wain.ring + 60) {
+          // Wick is out in the cold: the hail falls on his way back to the fire
+          const k = Math.max(0, st.wain.ring - CALLER.r * 0.5) / wd;
+          tx = st.wain.x + wx * k;
+          ty = st.wain.y + wy * k;
+        }
+        callHail(sim, st, e, tx, ty);
       }
       break;
     }
@@ -260,10 +271,15 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
       contact = 0;
       if (e.state === 0) {
         const side = e.seed > 0.5 ? 1 : -1;
-        const a = Math.atan2(-dy, -dx) + side * 0.5;
+        // it comes in over the fire, so that its dive throws Wick out of the warmth
+        const wx = st.wain.x - h.x;
+        const wy = st.wain.y - h.y;
+        const wd = Math.hypot(wx, wy);
+        const a = (wd > 24 ? Math.atan2(wy, wx) : Math.atan2(-dy, -dx)) + side * 0.4;
         moveToward(e, h.x + Math.cos(a) * WING.orbit, h.y + Math.sin(a) * WING.orbit, e.speed, dt);
         if (!frozen) e.t -= dt;
-        if (e.t <= 0 && d < 340) {
+        const placed = wd <= 24 || (-dx * wx - dy * wy) / (d * wd || 1) > 0.6;
+        if (e.t <= 0 && d < 340 && (placed || e.t < -1.6)) {
           e.ax = dx / d;
           e.ay = dy / d;
           e.state = 1;
@@ -428,7 +444,10 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
     case 'coilseg':
       // a length of the Winter Coil: the head moves it
       e.nosep = true;
-      return st.coil && !st.coil.under ? e.dmg : 0;
+      if (!st.coil || st.coil.under || sim.time - st.coil.touchAt < COIL.touchEvery) return 0;
+      // the wall bruises once, then Wick has time to step away from it
+      if (d < e.r + HERO_R + 1) st.coil.touchAt = sim.time;
+      return e.dmg;
 
     case 'coilegg': {
       hold(e, dt);

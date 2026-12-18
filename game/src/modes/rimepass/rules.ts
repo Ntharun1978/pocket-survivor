@@ -403,6 +403,8 @@ function botScore(sim: Sim, px: number, py: number): number {
     score -= Math.abs(rd - (w.ring + 26)) * 0.3;
   } else if (!errand) {
     if (out > 0) score -= out * (0.25 + st.rime * 0.012);
+    // a pot is warm, but the road is only climbed from inside the wain's own ring
+    if (!st.fight) score -= Math.max(0, d - w.ring * 0.9) * 0.1;
     // a little ahead of the wain is the best place to meet what comes down the road
     score -= Math.abs(px - w.x) * 0.01 + Math.max(0, py - w.y - 20) * 0.03;
   } else if (st.rime > 30) score -= Math.max(0, d - w.ring) * 0.004 * st.rime;

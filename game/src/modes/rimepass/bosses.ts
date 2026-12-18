@@ -895,7 +895,7 @@ export function spawnBoss(sim: Sim, kind: string): Enemy {
   // a boss's health is its own: the fight is the same length whenever the wain arrives
   const e = sim.spawnEnemy(kind, x, y, 1);
   if (kind === 'vhaldrim') {
-    st.coil = { cx: roadX(ROAD.total), cy: -(ROAD.total + COIL.ahead), head: e.id, beam: 0, beamA: 0, beamDir: 1, beamLeft: 0, glow: 0, under: false, still: 0, spent: 0 };
+    st.coil = { cx: roadX(ROAD.total), cy: -(ROAD.total + COIL.ahead), head: e.id, beam: 0, beamA: 0, beamDir: 1, beamLeft: 0, touchAt: -9, glow: 0, under: false, still: 0, spent: 0 };
     st.summit = true;
     // the lesser Rime does not follow onto the summit: what is left on the road breaks as the Coil wakes
     for (const o of sim.enemies) if (o !== e && !o.dead) sim.damage(o, 1e9, 'other');
