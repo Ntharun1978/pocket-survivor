@@ -1,11 +1,34 @@
 # Wickwarden — progress
 
-- **Branch:** `claude/tender-davinci-pvap9r` (the session's working branch; the game lives only here)
-- **Current milestone:** 5 — final rebuild and handover (done)
-- **Current working build:** `dist/wickwarden.apk` — v1.0.0 (versionCode 5), 471906 bytes, sha256 `43426d9183e16a3d812a60b3d085078858925332ea9ed79a81ac0df4093c4594`
+- **Branch:** `claude/tender-davinci-pvap9r` (the game lives only here; `release/v1.0.0` is the frozen v1 checkpoint, never committed to again)
+- **Phase:** 2 — mode selection and a second world (brief: `PHASE2_BRIEF.md`; `GAME_BRIEF.md` still applies)
+- **Current milestone:** Phase 2, milestone 2 — multi-mode shell (v1.1.0). Milestone 1 (analysis and baseline) is done.
+- **Current working build:** `dist/wickwarden.apk` — still v1.0.0 (versionCode 5), 471906 bytes, sha256 `43426d9183e16a3d812a60b3d085078858925332ea9ed79a81ac0df4093c4594`. A copy is kept at `dist/archive/wickwarden-v1.0.0.apk`.
   - Link: https://github.com/Ntharun1978/pocket-survivor/blob/claude/tender-davinci-pvap9r/dist/wickwarden.apk
-  - Backup route: Actions run for the v1.0.0 build commit `768a5b7` succeeded — https://github.com/Ntharun1978/pocket-survivor/actions/runs/50213233259 (artifact `wickwarden-apk`, a zip holding `wickwarden.apk`). Every push on this branch since milestone 1 has a green run.
-- **Next concrete action:** install on a real phone and report back (fresh install, offline play, touch feel, sound, the Show FPS numbers). Then pick from the follow-up list below.
+- **Next concrete action:** refactor the engine into a mode registry (sim rules, view, audio, UI strings per mode), add the mode selection screen and the v1 → v2 save migration, ship as v1.1.0 with Mode 1 matching `game/tests/fixtures/mode1-baseline.json`.
+
+## Phase 2 log
+
+### Milestone 1 — analysis and baseline (done)
+
+- Read both briefs, PROGRESS.md, DESIGN.md, the README, all of `game/src`, the tests and tools. No source file of the game was changed in this milestone.
+- **v1 checkpoint:** branch `release/v1.0.0` pushed at commit `1fd9af5`; APK copied to `dist/archive/wickwarden-v1.0.0.apk`.
+- **Build toolchain in this session:** `dl.google.com` is blocked again, so the SDK was copied out of `cimg/android:2026.11.4` exactly as in v1. A rebuild of the untouched v1 source is signed by the same certificate (SHA-256 `2291ab1a…566bfb07`) as the shipped APK, so later builds install over v1.0.0.
+- **Mode 1 baseline** (*Node, cloud machine*): `game/tests/fixtures/mode1-baseline.json`, recorded from the untouched v1.0.0 source by `game/tests/baseline/mode1.ts`. Nine seeded nights: six played by the bot (two per starter) and three steered by a fixed formula so a bot change cannot hide a game change. Each trace holds every level-up time, kills, elite kills, crystals, bolts, lamps, damage per power, damage taken, Noctua's arrival / phase 2 / phase 3 / fall times, the final build and a snapshot every 30 s (hero position, health, level, enemy and crystal counts, kills). `game/tests/baseline.test.ts` replays them and requires exact equality.
+- **Real v1.0.0 saves** (*headless Chromium, cloud machine*): `game/tests/fixtures/save-v1.0.0.json` was written by the v1.0.0 dev bundle after three bot-played nights (3 victories, 3 evolutions, a secret, settings changed through the real settings screen); `save-v1.0.0-first-night.json` was written by the production page taken out of the shipped v1.0.0 APK after one touch-driven first night.
+- **Reference screenshots** (*headless Chromium, cloud machine, v1.0.0 dev bundle, 412×915, seed 11*): `docs/screenshots/baseline-v1/` — title, the night at 20 / 150 / 330 / 500 s, the three boss phases, results. `game/tools/baseline-v1.mjs` made them.
+
+### Mode 1 changes and bug fixes in Phase 2
+
+None yet.
+
+### Phase 2 cuts
+
+None yet.
+
+---
+
+## Phase 1 record (v1.0.0, kept for reference)
 
 ## Key decisions
 
