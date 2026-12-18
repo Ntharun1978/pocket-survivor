@@ -47,9 +47,9 @@ Hero: 120 HP, speed 152, pickup reach 72. XP to next level: `floor(4 + 3·L + 0.
 |---|---|---|---|---|---|---|---|
 | **Stormcall** | Lightning | 1 bolt / 1.5 s, 24 dmg, r36 | 2 bolts, separate targets | 3 bolts, 28 dmg | bolts arc to 3 more foes (60%; a lone target takes a 35% ground arc instead) | storm: every 4th cast = 4-bolt drum-roll + Thunderclap (×2.8 dmg, r96) | **Tempest Crown** (Quick Hands): 4 bolts / 0.95 s, 5 arcs, every 3rd cast a 5-bolt roll and twin Thunderclaps that leave charged ground (34 dps, 2.6 s) |
 | **Ember Moths** | Close guard | 2 orbiting moths, 13 dmg | 3 moths | wider, 16 dmg, shove | 4 moths, faster | 6 moths, two counter-rings | **Pyre Halo** (Wide Glow): firebirds, burn DoT, flame nova (r190, 60 dmg) every 5 s |
-| **Wickshot** | Long range | 1 dart / 0.95 s, 20 dmg | 2 darts | 26 dmg, pierce 1 | 3 darts, 0.8 s | pierce 2, burst on end | **Dawnpiercer** (Bright Wick): infinite-pierce lances, 42 dmg, every 3rd volley a 7-fan |
+| **Wickshot** | Long range | 1 dart / 0.95 s, 20 dmg | 2 darts | 26 dmg, pierce 1 | 3 darts, 0.8 s | pierce 2, burst on end | **Dawnpiercer** (Bright Wick): infinite-pierce lances, 52 dmg, every 3rd volley a 7-fan |
 | **Hush Bell** | Crowd control | ring r150: 10 dmg, chill 2.5 s, shove | r190, chill 3.5 s | freezes 0.8 s | tolls twice | r260, frozen foes brittle (+25% dmg taken) | — |
-| **Will-o'-Wisps** | Summon | 1 wisp, 14 dmg / 0.8 s | 2 wisps | hits splash | 3 wisps, faster | 4 wisps, fetch crystals | — |
+| **Will-o'-Wisps** | Summon | 1 wisp, 14 dmg / 0.8 s | 2 wisps | hits splash | 3 wisps, faster | 4 wisps; between strikes they fly out and fetch stray crystals | — |
 | **Sunlance** | Burst | charged beam 90 dmg / 7 s | 130 dmg / 6.5 s | wider + scorch trail | second beam | 220 dmg / 5.5 s, wide | — |
 | **Cinder Flask** | Area denial | burning pool r52, 14 dps, 4 s | 2 flasks | r68, 19 dps | 6 s, slows | 3 flasks, r78 | — |
 | **Moonglaive** | Sweep | out-and-back blade, 20 dmg | bigger, faster, 28 | 2 blades | return cut ×2 | 3 blades | — |

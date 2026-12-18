@@ -474,6 +474,7 @@ function updateWisps(sim: Sim, s: OwnedSkill, dt: number): void {
     }
     let tx: number;
     let ty: number;
+    let fetching = false;
     if (target && w.cd <= 0) {
       tx = target.x;
       ty = target.y - target.r * 0.5;
@@ -481,11 +482,26 @@ function updateWisps(sim: Sim, s: OwnedSkill, dt: number): void {
       // idle: bob around the lantern
       tx = h.x + Math.cos(w.a + k * 2.1) * 44;
       ty = h.y - 26 + Math.sin(w.a * 1.3 + k) * 22;
+      if (WISPS.collect[i] && !target) {
+        // tier 5: between strikes a wisp goes out to fetch the nearest stray crystal
+        let bd = WISPS.leash * WISPS.leash;
+        for (const g of sim.gems) {
+          if (g.pulled || g.kind !== 0) continue;
+          const gd = (g.x - h.x) * (g.x - h.x) + (g.y - h.y) * (g.y - h.y);
+          const wd = (g.x - w.x) * (g.x - w.x) + (g.y - w.y) * (g.y - w.y);
+          if (gd < WISPS.leash * WISPS.leash && wd < bd) {
+            bd = wd;
+            tx = g.x;
+            ty = g.y;
+            fetching = true;
+          }
+        }
+      }
     }
     const dx = tx - w.x;
     const dy = ty - w.y;
     const d = Math.hypot(dx, dy) || 1;
-    const sp = target && w.cd <= 0 ? WISPS.speed : Math.min(WISPS.speed, d * 5 + 40);
+    const sp = (target && w.cd <= 0) || fetching ? WISPS.speed : Math.min(WISPS.speed, d * 5 + 40);
     const acc = Math.min(1, dt * 9);
     w.vx += ((dx / d) * sp - w.vx) * acc;
     w.vy += ((dy / d) * sp - w.vy) * acc;

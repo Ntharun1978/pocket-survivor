@@ -40,6 +40,14 @@ export async function launch({ width = 412, height = 915, dsf = 1, save = null }
       }
     },
     wait: (ms) => page.waitForTimeout(ms),
+    /** Runs until `delay` s after the count-th event of `type`, freezes that exact frame, shoots it, resumes. */
+    catch: async (file, type, count = 1, delay = 0.05, big = false, timeout = 20000) => {
+      await page.evaluate((w) => { window.__ww.freeze = false; window.__ww.freezeIn = -1; window.__ww.watch = w; }, { type, count, delay, big });
+      try { await page.waitForFunction(() => window.__ww.freeze, null, { timeout }); } catch { /* shoot whatever is there */ }
+      await page.waitForTimeout(60);
+      await page.screenshot({ path: file });
+      await page.evaluate(() => { window.__ww.freeze = false; window.__ww.watch = null; window.__ww.freezeIn = -1; });
+    },
   };
   return api;
 }

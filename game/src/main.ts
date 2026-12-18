@@ -21,6 +21,11 @@ interface DevHooks {
   autoCards: boolean;
   speed: number;
   seed: number;
+  /** Stops the loop dead (nothing steps, nothing redraws) so a screenshot can catch an exact frame. */
+  freeze: boolean;
+  /** Freeze `delay` seconds after the `count`-th event of `type` (optionally only big bolts). */
+  watch: { type: string; count: number; delay: number; big?: boolean } | null;
+  freezeIn: number;
   appIcon: (px: number) => { bg: string; fg: string; preview: string };
   atlasPages: () => string[];
 }
@@ -116,6 +121,9 @@ class Game {
         autoCards: false,
         speed: 1,
         seed: 0,
+        freeze: false,
+        watch: null,
+        freezeIn: -1,
         appIcon: (px: number) => ({
           bg: drawIconBackground(px).toDataURL('image/png'),
           fg: drawIconForeground(px).toDataURL('image/png'),
@@ -795,6 +803,14 @@ class Game {
   private drainEvents(simDt: number): void {
     const sim = this.sim;
     const evs = sim.events;
+    if (__DEVHOOKS__ && this.hooks?.watch) {
+      const w = this.hooks.watch;
+      for (const ev of evs) if (ev.t === w.type && (!w.big || (ev.t === 'bolt' && ev.big > 0))) w.count--;
+      if (w.count <= 0) {
+        this.hooks.freezeIn = w.delay;
+        this.hooks.watch = null;
+      }
+    }
     if (evs.length) {
       this.renderer.handleEvents(evs, sim);
       this.sound.handle(evs, sim);
@@ -841,6 +857,10 @@ class Game {
 
   private loop(ts: number): void {
     requestAnimationFrame((t) => this.loop(t));
+    if (__DEVHOOKS__ && this.hooks?.freeze) {
+      this.last = ts;
+      return;
+    }
     if (this.last === 0) this.last = ts;
     const raw = (ts - this.last) / 1000;
     this.last = ts;
@@ -910,6 +930,10 @@ class Game {
         this.renderer.frame(sim, dt);
     }
 
+    if (__DEVHOOKS__ && this.hooks && this.hooks.freezeIn >= 0) {
+      this.hooks.freezeIn -= dt;
+      if (this.hooks.freezeIn < 0) this.hooks.freeze = true;
+    }
     if (this.save.settings.showFps) {
       this.fAcc += raw;
       this.fN++;

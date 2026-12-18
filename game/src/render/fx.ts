@@ -82,6 +82,7 @@ export class Fx {
   private parts: Part[] = [];
   private freeAdd: Sprite[] = [];
   private freeMid: Sprite[] = [];
+  private freeGround: Sprite[] = [];
   private tweens: Tween[] = [];
   private bolts: BoltG[] = [];
   private freeBolts: Graphics[] = [];
@@ -90,6 +91,7 @@ export class Fx {
   private boltLayer = new Container();
   private partLayer = new Container();
   private midLayer = new Container();
+  private groundLayer = new Container();
   private flashS: Sprite;
   private flashA = 0;
   maxParts = 560;
@@ -102,7 +104,7 @@ export class Fx {
 
   constructor(
     private atlas: Atlas,
-    _ground: Container,
+    ground: Container,
     add: Container,
     mid: Container,
   ) {
@@ -113,6 +115,7 @@ export class Fx {
     this.tStar = atlas.get('star');
     this.flames = ['flame_a', 'flame_b', 'flame_c'].map((n) => atlas.get(n));
     mid.addChild(this.midLayer);
+    ground.addChild(this.groundLayer);
     add.addChild(this.partLayer, this.boltLayer);
     this.flashS = new Sprite(this.tGlow);
     this.flashS.anchor.set(0.5);
@@ -139,13 +142,17 @@ export class Fx {
     this.flashS.visible = false;
   }
 
-  private sprite(tex: Texture, tint: number, additive = true): Sprite {
-    const free = additive ? this.freeAdd : this.freeMid;
-    const s = free.pop() ?? (additive ? this.partLayer : this.midLayer).addChild(new Sprite());
+  /**
+   * `where`: true = additive, above everything; false = normal blend among the shots;
+   * 'ground' = additive bloom underneath the characters, so silhouettes stay readable.
+   */
+  private sprite(tex: Texture, tint: number, where: boolean | 'ground' = true): Sprite {
+    const free = where === 'ground' ? this.freeGround : where ? this.freeAdd : this.freeMid;
+    const s = free.pop() ?? (where === 'ground' ? this.groundLayer : where ? this.partLayer : this.midLayer).addChild(new Sprite());
     s.texture = tex;
     s.anchor.copyFrom(tex.defaultAnchor ?? { x: 0.5, y: 0.5 });
-    s.blendMode = additive ? 'add' : 'normal';
-    (s as Sprite & { _add?: boolean })._add = additive;
+    s.blendMode = where ? 'add' : 'normal';
+    (s as Sprite & { _w?: boolean | 'ground' })._w = where;
     s.tint = tint;
     s.visible = true;
     s.rotation = 0;
@@ -155,7 +162,8 @@ export class Fx {
 
   private release(s: Sprite): void {
     s.visible = false;
-    ((s as Sprite & { _add?: boolean })._add ? this.freeAdd : this.freeMid).push(s);
+    const w = (s as Sprite & { _w?: boolean | 'ground' })._w;
+    (w === 'ground' ? this.freeGround : w ? this.freeAdd : this.freeMid).push(s);
   }
 
   part(
@@ -182,7 +190,7 @@ export class Fx {
     this.parts.push({ s, vx, vy, life, max: life, drag, grav, s0, s1, stretch, spin });
   }
 
-  tween(tex: Texture, x: number, y: number, life: number, tint: number, s0: number, s1: number, a0: number, a1: number, ry = 1, additive = true): Sprite {
+  tween(tex: Texture, x: number, y: number, life: number, tint: number, s0: number, s1: number, a0: number, a1: number, ry = 1, additive: boolean | 'ground' = true): Sprite {
     const s = this.sprite(tex, tint, additive);
     s.position.set(x, y);
     s.scale.set(s0, s0 * ry);
@@ -277,8 +285,11 @@ export class Fx {
     }
     // impact: flash, ground ring, sparks
     const sc = r / 26;
-    this.tween(this.tGlow, x, y - 4, big ? 0.34 : 0.2, core, sc * 1.9, sc * 0.5, 1, 0);
-    this.tween(this.tGlow, x, y - 4, big ? 0.5 : 0.3, mid, sc * 2.6, sc * 3.4, 0.55, 0);
+    // big bolts get a wider bloom, but never one that hides who is standing in it
+    const gs = big ? 2.3 : sc;
+    this.tween(this.tGlow, x, y, big ? 0.34 : 0.22, core, gs * 1.7, gs * 0.5, 1, 0, 1, 'ground');
+    this.tween(this.tGlow, x, y, big ? 0.5 : 0.3, mid, gs * 2.4, gs * 3.2, 0.5, 0, 1, 'ground');
+    this.tween(this.tGlow, x, y - 6, 0.12, 0xffffff, big ? 1.1 : 0.7, 0.2, 0.9, 0); // the point of contact itself
     this.tween(this.tRing, x, y, big ? 0.45 : 0.28, mid, 0.15, r / 52, 1, 0, 0.55);
     const n = low ? (big ? 8 : 3) : big ? 26 : 9;
     for (let i = 0; i < n; i++) {
@@ -334,7 +345,7 @@ export class Fx {
   bellRing(x: number, y: number, r: number): void {
     this.tween(this.tRing, x, y, 0.5, C_FROST, 0.2, r / 57, 1, 0, 1);
     this.tween(this.tRing, x, y, 0.62, C_STORM2, 0.1, (r * 0.82) / 57, 0.7, 0, 1);
-    this.tween(this.tGlow, x, y, 0.4, C_FROST, r / 60, r / 26, 0.35, 0);
+    this.tween(this.tGlow, x, y, 0.4, C_FROST, r / 60, r / 26, 0.4, 0, 1, 'ground');
     if (this.atlas.has('bell')) this.tween(this.atlas.get('bell'), x, y - 62, 0.6, 0xffffff, 0.7, 1.15, 1, 0, 1, false);
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
@@ -344,7 +355,7 @@ export class Fx {
 
   ring(x: number, y: number, r: number, tint: number, life = 0.4): void {
     this.tween(this.tRing, x, y, life, tint, 0.15, r / 57, 1, 0, 1);
-    this.tween(this.tGlow, x, y, life * 0.75, tint, r / 40, r / 18, 0.6, 0);
+    this.tween(this.tGlow, x, y, life * 0.75, tint, r / 40, r / 18, 0.65, 0, 1, 'ground');
     this.burst(x, y, 16, tint, r * 2.2, life, 1.3);
   }
 
@@ -359,9 +370,9 @@ export class Fx {
   beamFire(x1: number, y1: number, x2: number, y2: number, w: number, low: boolean): void {
     const g = this.boltG(0.34, false);
     g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: w * 1.7, color: C_EMBER, alpha: 0.22, cap: 'round' });
-    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: w, color: C_AMBER, alpha: 0.75, cap: 'round' });
-    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: w * 0.45, color: 0xffffff, alpha: 1, cap: 'round' });
-    this.tween(this.tGlow, x1, y1, 0.3, C_HOT, w / 9, w / 22, 1, 0);
+    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: w * 0.85, color: C_AMBER, alpha: 0.6, cap: 'round' });
+    g.moveTo(x1, y1).lineTo(x2, y2).stroke({ width: w * 0.3, color: 0xffffff, alpha: 0.95, cap: 'round' });
+    this.tween(this.tGlow, x1, y1, 0.26, C_HOT, w / 12, w / 26, 0.9, 0, 1, 'ground');
     const n = low ? 6 : 18;
     const dx = x2 - x1;
     const dy = y2 - y1;
@@ -379,7 +390,7 @@ export class Fx {
   }
 
   private flaskBreak(x: number, y: number, r: number): void {
-    this.tween(this.tGlow, x, y, 0.3, C_AMBER, r / 28, r / 12, 0.9, 0);
+    this.tween(this.tGlow, x, y, 0.3, C_AMBER, r / 28, r / 12, 0.9, 0, 1, 'ground');
     this.tween(this.tRing, x, y, 0.3, C_EMBER, 0.1, r / 57, 1, 0, 1);
     for (let i = 0; i < 8; i++) this.flame(x, y, r * 0.8);
     this.burst(x, y, 8, C_HOT, 200, 0.35, 1, 200);
@@ -398,8 +409,8 @@ export class Fx {
   }
 
   flashfire(x: number, y: number, r: number, low: boolean): void {
-    this.tween(this.tGlow, x, y, 0.35, 0xffffff, r / 22, r / 10, 1, 0);
-    this.tween(this.tGlow, x, y, 0.55, C_STORM1, r / 16, r / 9, 0.8, 0);
+    this.tween(this.tGlow, x, y, 0.35, 0xffffff, r / 22, r / 10, 1, 0, 1, 'ground');
+    this.tween(this.tGlow, x, y, 0.55, C_STORM1, r / 16, r / 9, 0.8, 0, 1, 'ground');
     this.tween(this.tRing, x, y, 0.45, C_STORM2, 0.2, r / 54, 1, 0, 1);
     this.tween(this.tRing, x, y, 0.6, C_STORM1, 0.1, (r * 1.15) / 54, 0.6, 0, 1);
     const n = low ? 10 : 30;
@@ -460,7 +471,7 @@ export class Fx {
 
   levelUp(x: number, y: number): void {
     this.tween(this.tRing, x, y, 0.6, C_GOLD, 0.2, 3.2, 1, 0, 0.6);
-    this.tween(this.tGlow, x, y - 20, 0.5, C_GOLD, 2.5, 6, 0.9, 0);
+    this.tween(this.tGlow, x, y - 6, 0.5, C_GOLD, 2.5, 6, 0.9, 0, 1, 'ground');
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2;
       this.part(this.tStar, x + Math.cos(a) * 14, y - 20 + Math.sin(a) * 8, Math.cos(a) * 60, -90 - Math.random() * 60, 0.7 + Math.random() * 0.4, C_HOT, 1, 0, 1.2, 60);
@@ -473,7 +484,7 @@ export class Fx {
         this.tween(this.tRing, x, y, 0.7, k === 1 ? 0xffffff : C_GOLD, 0.2, 4.2 + k, 1, 0, 0.6);
       });
     }
-    this.tween(this.tGlow, x, y - 20, 0.9, C_HOT, 3, 11, 1, 0);
+    this.tween(this.tGlow, x, y - 6, 0.9, C_HOT, 3, 11, 1, 0, 1, 'ground');
     for (let i = 0; i < 30; i++) {
       const a = Math.random() * Math.PI * 2;
       const sp = 80 + Math.random() * 220;
@@ -498,7 +509,7 @@ export class Fx {
       return;
     }
     const tint = kind === 3 ? hex(P.violet) : C_RIM;
-    this.tween(this.tGlow, x, y, 0.3, kind === 1 ? C_RIM : C_DANGER_HOT, r / 24, r / 12, 0.9, 0);
+    this.tween(this.tGlow, x, y, 0.3, kind === 1 ? C_RIM : C_DANGER_HOT, r / 24, r / 12, 0.9, 0, 1, 'ground');
     this.tween(this.tRing, x, y, 0.35, tint, 0.2, r / 56, 1, 0, 1);
     const n = low ? 6 : kind >= 3 ? 20 : 10;
     for (let i = 0; i < n; i++) {

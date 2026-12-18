@@ -604,8 +604,10 @@ export class Renderer {
       const p = Math.min(1, z.t / z.warn);
       const late = p > 0.7;
       if (z.shape === 'circle') {
-        g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: 0.13 + p * 0.1 });
-        g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.2 + (late ? 0.12 * pulse : 0) });
+        // fills stay thin so whoever stands inside is still easy to see; the rim carries the warning
+        g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: 0.08 + p * 0.05 });
+        g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: C_DANGER, alpha: 0.1 + (late ? 0.07 * pulse : 0) });
+        g.circle(z.x, z.y, Math.max(1, z.r * p)).stroke({ width: 1.5, color: C_DANGER_HOT, alpha: 0.5 });
         g.circle(z.x, z.y, z.r).stroke({ width: late ? 3.5 : 2.5, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.75 + 0.25 * pulse });
         // incoming object: a lobbed glob or a falling moon shard
         if (z.kind === 1 || z.kind === 5) {
@@ -635,8 +637,8 @@ export class Renderer {
         const nx = (-dy / len) * z.r;
         const ny = (dx / len) * z.r;
         const quad = (f: number) => [z.x + nx, z.y + ny, z.x + dx * f + nx, z.y + dy * f + ny, z.x + dx * f - nx, z.y + dy * f - ny, z.x - nx, z.y - ny];
-        g.poly(quad(1)).fill({ color: C_DANGER, alpha: 0.12 + p * 0.1 });
-        g.poly(quad(p)).fill({ color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.2 + (late ? 0.12 * pulse : 0) });
+        g.poly(quad(1)).fill({ color: C_DANGER, alpha: 0.08 + p * 0.05 });
+        g.poly(quad(p)).fill({ color: C_DANGER, alpha: 0.12 + (late ? 0.08 * pulse : 0) });
         g.poly(quad(1)).stroke({ width: late ? 3 : 2, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.7 + 0.3 * pulse });
         // chevrons pointing the way the attack will travel
         const ux = dx / len;

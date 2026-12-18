@@ -1,10 +1,10 @@
 # Wickwarden — progress
 
 - **Branch:** `claude/tender-davinci-pvap9r` (the session's working branch; the game lives only here)
-- **Current milestone:** 2 — a complete run (done; gate passed) → 3 — full content verification, then 4 — polish
-- **Current working build:** `dist/wickwarden.apk` — v0.2.0 (versionCode 2), 459383 bytes, sha256 `368e9c61ea03ad99e20def748ff1d265d0cdae6db999e3313275f291313ba00b`
+- **Current milestone:** 3 — full content (done; gate passed) → 4 — polish
+- **Current working build:** `dist/wickwarden.apk` — v0.3.0 (versionCode 3), 459383 bytes, sha256 `6fbc3926f66a00793d94268eba24b46c07893f3c5db3663be87d162c88663f68`
   - Link: https://github.com/Ntharun1978/pocket-survivor/blob/claude/tender-davinci-pvap9r/dist/wickwarden.apk
-- **Next concrete action:** milestone 3 gate (browser run through all content incl. boss + victory), then polish: world landmarks, two rounds of visual review with screenshots in `docs/screenshots/`, performance and reduced-effects checks.
+- **Next concrete action:** polish — world landmarks and rim dressing, title scene, two rounds of visual review with screenshots committed to `docs/screenshots/` (two aspect ratios), performance stress test and reduced-effects check, then the final rebuild.
 
 ## Key decisions
 
@@ -18,10 +18,11 @@
 
 ## Test results (label = platform)
 
-- *Node (vitest), cloud machine:* 25 tests pass — lightning strike counts for tiers 1–5 and the evolution, bolt = damage on the same tick, lone-target stacking, signature interactions, frozen combat during level-up, XP overflow and queued level-ups, card eligibility down to repeatable boons, evolution guarantee, boss arrival / phases at 65% and 30% / victory, defeat, deterministic restart, all three starters viable alone for 150 s, save round-trip and damaged-save recovery.
+- *Node (vitest), cloud machine:* 47 tests pass — every one of the 8 skills deals damage alone at tier 1 and clearly more at tier 5; the 3 evolutions out-damage tier 5; Hush Bell chill/freeze/brittle; wisps fetch crystals; Bog Eye, Thornback, Mire Bloat and Snuffer attacks are marked for 0.5–1.1 s before they land; Tangle splits in three; early waves leave an escape gap; lightning strike counts for tiers 1–5 and the evolution, bolt = damage on the same tick, lone-target stacking, signature interactions, frozen combat during level-up, XP overflow and queued level-ups, card eligibility down to repeatable boons, evolution guarantee, boss arrival / phases at 65% and 30% / victory, defeat, deterministic restart, all three starters viable alone for 150 s, save round-trip and damaged-save recovery.
 - *Node, automated player (bot), cloud machine:* 18 full runs (3 starters × 6 seeds): 15 victories in 642–769 s; first level-up 10–33 s; evolution reached in every winning run (133–502 s).
 - *Headless Chromium, cloud machine, production bundle via file://, real touch events:* title → starter choice → joystick → two level-ups → card pick → resume, no console errors.
 - *Headless Chromium, cloud machine, dev bundle with bot:* full flow to a defeat at 4:37 incl. the Snuffer, results screen, save written.
+- *Headless Chromium, cloud machine, dev bundle, staged scenes:* every skill at tier 5 and each evolution, every enemy telegraph, the whole boss fight (arrival, shards, shot rings, dive, roar, moonbeams, spiral) and the victory screen were captured frame-exact and reviewed; no console errors.
 - *Audio, headless Chromium, cloud machine:* all 46 effects and 5 music tracks render without clipping, silence or NaN; 600-call stress test stays at the 28-voice cap. Not listened to by a person.
 - *APK static checks, cloud machine:* `apksigner verify` OK (v2+v3), package `com.wickwarden.game`, versionCode 2, minSdk 26, targetSdk 36, no native code (ABI-independent, runs on ARM64), no permissions.
 - *Android device:* **not tested** — install, offline play, touch feel, audio on a real speaker and frame rate are unverified until reported.
