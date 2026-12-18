@@ -4,7 +4,7 @@
 import { distToSegment, HERO_R, type Sim } from '../../sim/sim';
 import { registerRules, type ModeRuntime } from '../../sim/mode';
 import type { Card, Enemy, Gem } from '../../sim/types';
-import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, STAG, TARN, WAIN } from './data';
+import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, LEASH, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, STAG, TARN, WAIN } from './data';
 import { behave, onEnemyDeath } from './enemies';
 import { giftCards, Journey } from './journey';
 import './skills';
@@ -325,13 +325,15 @@ function botScore(sim: Sim, px: number, py: number): number {
   // an errand outside the ring is worth it while Rime is low
   let errand = false;
   if (w.heat < 78 && st.rime < 45) {
+    // with the fire nearly out, coal is worth a long walk
+    const far = w.heat < 12 ? 700 : 380;
     let best = Infinity;
     let bx = 0;
     let by = 0;
     for (const c of st.caches) {
       if (c.open || c.ice) continue;
       const cd = Math.hypot(c.x - h.x, c.y - h.y);
-      if (cd < 380 && cd < best && Math.abs(c.u - w.u) < 330) {
+      if (cd < far && cd < best && Math.abs(c.u - w.u) < far - 50) {
         best = cd;
         bx = c.x;
         by = c.y;
@@ -404,7 +406,7 @@ function botScore(sim: Sim, px: number, py: number): number {
   } else if (!errand) {
     if (out > 0) score -= out * (0.25 + st.rime * 0.012);
     // a pot is warm, but the road is only climbed from inside the wain's own ring
-    if (!st.fight) score -= Math.max(0, d - w.ring * 0.9) * 0.1;
+    if (!st.fight) score -= Math.max(0, d - w.ring * 0.9) * (w.heat < 12 ? 0.3 : 0.1);
     // a little ahead of the wain is the best place to meet what comes down the road
     score -= Math.abs(px - w.x) * 0.01 + Math.max(0, py - w.y - 20) * 0.03;
   } else if (st.rime > 30) score -= Math.max(0, d - w.ring) * 0.004 * st.rime;
@@ -415,11 +417,21 @@ function botScore(sim: Sim, px: number, py: number): number {
     const ed = Math.hypot(px - e.x, py - e.y);
     if (ed < e.r + 54) score -= 30 + (e.r + 54 - ed) * 1.2;
   }
+  if (st.fight === 'tarn' && sim.boss && !errand) {
+    // she comes up under whoever stands on the ice: meet her there, not from the shore
+    const ld = Math.hypot(px - roadX(TARN.at + TARN.ahead), py + TARN.at + TARN.ahead);
+    score -= Math.max(0, ld - (TARN.r - 80)) * 0.09;
+  }
   // the pick has to be carried to a gatekeeper while it can be hurt
   const big = sim.boss;
   if (big && big.armor >= 1 && (sim.skill('rimepick')?.tier ?? 0) >= 3 && h.hp > h.maxHp * 0.45) {
     const bd = Math.hypot(px - big.x, py - big.y);
     score -= Math.max(0, bd - (big.r + 62)) * 0.12;
+  }
+  const leash = sim.skill('emberleash');
+  if (leash && big && !errand && Math.hypot(big.x - w.x, big.y - w.y) < LEASH.len[leash.tier] + 40) {
+    // the chain burns what stands between Wick and the fire: put the gatekeeper there
+    score -= Math.min(140, distToSegment(big.x, big.y, px, py, w.x, w.y)) * 0.1;
   }
   if (!errand && sim.skill('emberleash') && d > 40) {
     // walk around the hearth so the chain sweeps the ring

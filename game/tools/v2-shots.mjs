@@ -60,6 +60,7 @@ const STAGES = [
   { n: '31-winter-coil-phase2-eggs', when: (s) => s.bossKind === 'vhaldrim' && s.boss < 0.655 && s.boss > 0.42, ev: 'm:coilEgg', d: 1.2, max: 25000 },
   { n: '32-winter-coil-phase3-stillwinter-warning', when: (s) => s.bossKind === 'vhaldrim' && s.boss < 0.37, ev: 'm:stillWarn', d: 3.1, max: 60000 },
   { n: '33-winter-coil-phase3-burrow', when: (s) => s.bossKind === 'vhaldrim' && s.boss < 0.3, ev: 'm:coilEruptMark', count: 2, d: 0.6, max: 60000 },
+  { n: '34-victory-the-skyhearth-lit', when: (s) => s.bossKind === 'vhaldrim' && s.boss < 0.12, ev: 'm:coilDown', d: 4.6, max: 90000 },
   { n: 'evolved-sunwheel', when: (s) => s.evolved.includes('emberleash') && s.enemies >= 6 && !s.fight, ev: 'm:flare', d: 0.15, max: 9000 },
   { n: 'evolved-geyser-heart', when: (s) => s.evolved.includes('thawburst') && s.enemies >= 5, ev: 'm:geyser', d: 0.25, max: 40000 },
   { n: 'skill-rimepick-smash', when: (s) => (s.tiers.rimepick ?? 0) >= 3 && s.enemies >= 4, ev: 'm:swing', count: 3, d: 0.08, max: 9000 },
@@ -94,7 +95,6 @@ async function climb(seed) {
     if (s.screen === 'results') break;
     if (s.phase === 'victory' || s.phase === 'defeat') {
       await setSpeed(1);
-      if (s.phase === 'victory' && wanted('34-victory-the-skyhearth-lit')) { await g.wait(4200); await g.shot(f('34-victory-the-skyhearth-lit')); }
       if (s.phase === 'defeat' && wanted('36-defeat')) { await g.wait(700); await g.shot(f('36-defeat')); }
       await g.wait(300);
       continue;
