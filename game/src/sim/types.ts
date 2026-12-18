@@ -28,6 +28,7 @@ export interface OwnedSkill {
   cd: number; // seconds until next cast
   beat: number; // cast counter (storm rhythm, wick volleys...)
   a: number; // generic angle / phase accumulator
+  a2?: number;
   t: number; // generic timer
 }
 
@@ -77,8 +78,11 @@ export interface Enemy {
   touchCd: number;
   chillT: number;
   freezeT: number;
+  slowT: number; // wading through a cinder pool
   burnT: number;
   burnDps: number;
+  burnTick: number;
+  beat: number; // attack-pattern counter
   flash: number;
   state: number;
   t: number; // state timer
@@ -103,6 +107,8 @@ export interface Gem {
   vx: number;
   vy: number;
   value: number;
+  /** 0 = XP crystal, 1 = heart ember (heals), 2 = moth call (pulls every crystal) */
+  kind: number;
   pulled: boolean;
   age: number;
 }
@@ -209,7 +215,7 @@ export type SimEvent =
   | { t: 'stormRoll' }
   | { t: 'hit'; x: number; y: number; dmg: number; src: DamageSource; kill: boolean; big: boolean }
   | { t: 'death'; x: number; y: number; kind: EnemyKind; r: number }
-  | { t: 'gem'; x: number; y: number; value: number }
+  | { t: 'gem'; x: number; y: number; value: number; kind: number }
   | { t: 'levelup'; level: number }
   | { t: 'heroHurt'; dmg: number; x: number; y: number }
   | { t: 'heroDown' }
@@ -217,9 +223,10 @@ export type SimEvent =
   | { t: 'shotEnd'; x: number; y: number; kind: string; r: number }
   | { t: 'ring'; x: number; y: number; r: number; kind: string }
   | { t: 'beam'; x1: number; y1: number; x2: number; y2: number; w: number; charge: number }
+  | { t: 'flask'; x1: number; y1: number; x2: number; y2: number; r: number; delay: number }
+  | { t: 'wispHit'; x: number; y: number }
   | { t: 'flashfire'; x: number; y: number; r: number }
   | { t: 'shatter'; x: number; y: number }
-  | { t: 'hazardWarn'; id: number }
   | { t: 'hazardHit'; x: number; y: number; r: number; shape: string; x2: number; y2: number; kind: number }
   | { t: 'enemyShot'; x: number; y: number }
   | { t: 'spawn'; kind: EnemyKind; x: number; y: number }
@@ -249,6 +256,7 @@ export interface RunStats {
   eliteKills: number;
   damageBy: Partial<Record<DamageSource, number>>;
   damageTaken: number;
+  takenBy: Record<string, number>;
   gems: number;
   bolts: number;
   flashfires: number;

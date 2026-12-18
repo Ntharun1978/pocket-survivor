@@ -8,7 +8,7 @@ export const MAX_PASSIVE_SLOTS = 4;
 export const BOSS_TIME = 600; // seconds on the survival clock
 export const HERO_BASE_SPEED = 152;
 export const HERO_BASE_HP = 100;
-export const HERO_BASE_PICKUP = 62;
+export const HERO_BASE_PICKUP = 72;
 
 export interface SkillDef {
   id: SkillId;
@@ -23,7 +23,7 @@ export interface SkillDef {
 
 /** Per-tier numbers. Index 0..4 = tiers 1..5, index 5 = evolved form. */
 export const STORM = {
-  cd: [1.5, 1.45, 1.4, 1.35, 1.15, 0.85],
+  cd: [1.5, 1.45, 1.4, 1.35, 1.15, 0.95],
   strikes: [1, 2, 3, 3, 3, 4],
   dmg: [24, 24, 28, 30, 32, 36],
   radius: [36, 36, 38, 40, 42, 46],
@@ -34,7 +34,8 @@ export const STORM = {
   clapEvery: [0, 0, 0, 0, 4, 3],
   clapRoll: [0, 0, 0, 0, 4, 5], // quick strikes in the drum-roll
   clapBig: [0, 0, 0, 0, 1, 2], // heavy bolts that end the roll
-  clapDmgMul: 3.2,
+  clapDmgMul: 2.8,
+  groundMul: 0.35, // arc with nowhere to jump: bonus on the same target
   clapRadius: 96,
   strikeDelay: 0.16, // charge-up before a bolt lands
 };
@@ -255,7 +256,7 @@ export const SKILLS: Record<SkillId, SkillDef> = {
 };
 
 /** Skills whose behaviour is implemented and may be offered. */
-export const ACTIVE_POOL: SkillId[] = ['storm', 'moths', 'wick'];
+export const ACTIVE_POOL: SkillId[] = ['storm', 'moths', 'wick', 'bell', 'wisps', 'lance', 'flask', 'glaive'];
 export const STARTERS: SkillId[] = ['storm', 'moths', 'wick'];
 
 export interface PassiveDef {
@@ -332,10 +333,10 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   tangle: { kind: 'tangle', name: 'Tangle', hp: 80, speed: 42, dmg: 12, r: 18, xp: 4, mass: 2 },
   tanglet: { kind: 'tanglet', name: 'Tanglet', hp: 18, speed: 74, dmg: 6, r: 9, xp: 1, mass: 0.6 },
   snuffer: { kind: 'snuffer', name: 'The Snuffer', hp: 1500, speed: 46, dmg: 22, r: 34, xp: 60, mass: 12 },
-  moon: { kind: 'moon', name: 'Noctua, the Hollow Moon', hp: 16000, speed: 40, dmg: 26, r: 58, xp: 0, mass: 40 },
+  moon: { kind: 'moon', name: 'Noctua, the Hollow Moon', hp: 48000, speed: 40, dmg: 26, r: 58, xp: 0, mass: 40 },
 };
 
 export function xpForLevel(level: number): number {
   // XP needed to go from `level` to `level + 1`.
-  return Math.floor(5 + level * 3.2 + level * level * 0.42);
+  return Math.floor(4 + level * 3 + level * level * 0.55);
 }

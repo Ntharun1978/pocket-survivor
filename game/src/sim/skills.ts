@@ -1,5 +1,5 @@
-import { FLASK, MOTHS, STORM, WICK } from './data';
-import type { Sim } from './sim';
+import { BELL, FLASK, GLAIVE, LANCE, MOTHS, STORM, WICK, WISPS } from './data';
+import { distToSegment, type Sim } from './sim';
 import type { Enemy, OwnedSkill, Pool, Shot } from './types';
 
 const tmpA: Enemy[] = [];
@@ -21,11 +21,27 @@ export function updateSkills(sim: Sim, dt: number): void {
         s.cd -= dt;
         if (s.cd <= 0) castWick(sim, s);
         break;
+      case 'bell':
+        updateBell(sim, s, dt);
+        break;
+      case 'wisps':
+        updateWisps(sim, s, dt);
+        break;
+      case 'lance':
+        updateLance(sim, s, dt);
+        break;
+      case 'flask':
+        s.cd -= dt;
+        if (s.cd <= 0) castFlask(sim, s);
+        break;
+      case 'glaive':
+        s.cd -= dt;
+        if (s.cd <= 0) castGlaive(sim, s);
+        break;
       default:
         break;
     }
   }
-  if (!sim.skill('moths') && sim.moths.length) sim.moths.length = 0;
 }
 
 // ------------------------------------------------------------------ Stormcall
@@ -172,7 +188,7 @@ export function updateStrikes(sim: Sim, dt: number): void {
       if (jumped === 0 && target && !target.dead) {
         // nowhere to arc: the charge grounds back through the lone target
         sim.emit({ t: 'arc', x1: st.x, y1: st.y, x2: st.x, y2: st.y, ground: true });
-        sim.damage(target, st.dmg * st.chainMul, 'storm');
+        sim.damage(target, st.dmg * STORM.groundMul, 'storm');
       }
     }
     // signature interaction: lightning detonates burning oil
@@ -325,6 +341,13 @@ export function updateShots(sim: Sim, dt: number): void {
   const ss = sim.shots;
   for (let i = ss.length - 1; i >= 0; i--) {
     const s = ss[i];
+    if (s.kind === 'glaive') {
+      if (updateGlaive(sim, s, dt)) {
+        ss[i] = ss[ss.length - 1];
+        ss.pop();
+      }
+      continue;
+    }
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     s.life -= dt;
@@ -369,11 +392,350 @@ export function updatePools(sim: Sim, dt: number): void {
       ps.pop();
       continue;
     }
+    if (p.t < 0) continue; // flask still in the air
     p.tick -= dt;
     if (p.tick <= 0) {
       p.tick = 0.4;
       const list = sim.query(p.x, p.y, p.r * 0.92, tmpA).slice();
-      for (const e of list) sim.damage(e, p.dps * 0.4, p.src);
+      for (const e of list) {
+        if (p.slow > 0) e.slowT = 0.6;
+        sim.damage(e, p.dps * 0.4, p.src);
+      }
     }
   }
+}
+
+// ------------------------------------------------------------------ Hush Bell
+
+function toll(sim: Sim, s: OwnedSkill): void {
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const r = BELL.radius[i] * h.areaMul;
+  sim.emit({ t: 'ring', x: h.x, y: h.y, r, kind: 'bell' });
+  const list = sim.query(h.x, h.y, r, tmpA).slice();
+  for (const e of list) {
+    e.chillT = Math.max(e.chillT, BELL.chill[i]);
+    if (BELL.freeze[i] > 0 && !e.boss) e.freezeT = Math.max(e.freezeT, BELL.freeze[i] * (e.elite ? 0.5 : 1));
+    sim.knock(e, h.x, h.y, BELL.knock[i]);
+    sim.damage(e, BELL.dmg[i] * h.dmgMul, 'bell');
+  }
+}
+
+function updateBell(sim: Sim, s: OwnedSkill, dt: number): void {
+  const i = s.tier - 1;
+  sim.brittle = BELL.brittle[i];
+  if (s.beat > 0) {
+    // second toll of a double ring
+    s.t -= dt;
+    if (s.t <= 0) {
+      s.beat--;
+      s.t = 0.5;
+      toll(sim, s);
+    }
+  }
+  s.cd -= dt;
+  if (s.cd > 0) return;
+  // ring only when something is close enough to hear it
+  if (sim.query(sim.hero.x, sim.hero.y, BELL.radius[i] * sim.hero.areaMul * 0.85, tmpA).length === 0) {
+    s.cd = 0.25;
+    return;
+  }
+  s.cd = BELL.cd[i] * sim.hero.cdMul;
+  sim.hero.castT = 0.3;
+  sim.emit({ t: 'cast', skill: 'bell', x: sim.hero.x, y: sim.hero.y, a: 0, n: BELL.tolls[i] });
+  toll(sim, s);
+  s.beat = BELL.tolls[i] - 1;
+  s.t = 0.5;
+}
+
+// -------------------------------------------------------------- Will-o'-Wisps
+
+function updateWisps(sim: Sim, s: OwnedSkill, dt: number): void {
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const n = WISPS.count[i];
+  const ws = sim.wisps;
+  while (ws.length < n) ws.push({ x: h.x, y: h.y - 20, vx: 0, vy: 0, targetId: 0, cd: 0.3 * ws.length, a: ws.length * 2.1 });
+  s.a += dt;
+  for (let k = 0; k < n; k++) {
+    const w = ws[k];
+    w.a += dt * 2.4;
+    if (w.cd > 0) w.cd -= dt;
+    let target = w.targetId ? sim.enemyById(w.targetId) : null;
+    if (target && Math.hypot(target.x - h.x, target.y - h.y) > WISPS.leash * 1.25) target = null;
+    if (!target && w.cd <= 0) {
+      const list = sim.query(h.x, h.y, WISPS.leash, tmpA);
+      if (list.length) {
+        // each wisp takes a different one of the nearest few
+        list.sort((a, b) => (a.x - w.x) ** 2 + (a.y - w.y) ** 2 - ((b.x - w.x) ** 2 + (b.y - w.y) ** 2));
+        target = list[Math.min(list.length - 1, k % 3)];
+        w.targetId = target.id;
+      }
+    }
+    let tx: number;
+    let ty: number;
+    if (target && w.cd <= 0) {
+      tx = target.x;
+      ty = target.y - target.r * 0.5;
+    } else {
+      // idle: bob around the lantern
+      tx = h.x + Math.cos(w.a + k * 2.1) * 44;
+      ty = h.y - 26 + Math.sin(w.a * 1.3 + k) * 22;
+    }
+    const dx = tx - w.x;
+    const dy = ty - w.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const sp = target && w.cd <= 0 ? WISPS.speed : Math.min(WISPS.speed, d * 5 + 40);
+    const acc = Math.min(1, dt * 9);
+    w.vx += ((dx / d) * sp - w.vx) * acc;
+    w.vy += ((dy / d) * sp - w.vy) * acc;
+    w.x += w.vx * dt;
+    w.y += w.vy * dt;
+    if (target && w.cd <= 0 && d < target.r + 12) {
+      w.cd = WISPS.cd[i] * h.cdMul;
+      w.targetId = 0;
+      sim.emit({ t: 'wispHit', x: target.x, y: target.y - target.r * 0.5 });
+      const splash = WISPS.splash[i] * h.areaMul;
+      if (splash > 0) {
+        const near = sim.query(target.x, target.y, splash, tmpB).slice();
+        for (const e of near) if (e !== target) sim.damage(e, WISPS.dmg[i] * 0.6 * h.dmgMul, 'wisps');
+      }
+      sim.damage(target, WISPS.dmg[i] * h.dmgMul, 'wisps');
+      // rebound
+      w.vx = -w.vx * 0.6 + (sim.rng.next() - 0.5) * 160;
+      w.vy = -w.vy * 0.6 + (sim.rng.next() - 0.5) * 160;
+    }
+    if (WISPS.collect[i]) {
+      for (const g of sim.gems) {
+        if (!g.pulled && Math.abs(g.x - w.x) < 30 && Math.abs(g.y - w.y) < 30) g.pulled = true;
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------- Sunlance
+
+function beamScore(sim: Sim, a: number, len: number, halfW: number): number {
+  const h = sim.hero;
+  const x2 = h.x + Math.cos(a) * len;
+  const y2 = h.y + Math.sin(a) * len;
+  let score = 0;
+  for (const e of sim.enemies) {
+    if (e.dead) continue;
+    if (distToSegment(e.x, e.y, h.x, h.y, x2, y2) < halfW + e.r) score += e.boss ? 12 : e.elite ? 8 : 1 + e.hp / 200;
+  }
+  return score;
+}
+
+function updateLance(sim: Sim, s: OwnedSkill, dt: number): void {
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const len = LANCE.length;
+  const w = LANCE.width[i] * h.areaMul;
+  if (s.beat > 0) {
+    // charging: the beam direction is locked and shown
+    s.t -= dt;
+    if (s.t > 0) return;
+    s.beat = 0;
+    const angles = [s.a];
+    if (LANCE.beams[i] > 1) angles.push(s.a2 ?? s.a + Math.PI);
+    for (const a of angles) {
+      const x2 = h.x + Math.cos(a) * len;
+      const y2 = h.y + Math.sin(a) * len;
+      sim.emit({ t: 'beam', x1: h.x, y1: h.y - 8, x2, y2: y2 - 8, w, charge: 0 });
+      const list: Enemy[] = [];
+      for (const e of sim.enemies) if (!e.dead && distToSegment(e.x, e.y, h.x, h.y, x2, y2) < w / 2 + e.r) list.push(e);
+      for (const e of list) {
+        sim.knock(e, h.x, h.y, 90);
+        sim.damage(e, LANCE.dmg[i] * h.dmgMul, 'lance', true);
+      }
+      if (LANCE.scorch[i]) {
+        for (let k = 1; k <= 4; k++) {
+          sim.pools.push({
+            id: sim.id(),
+            kind: 'scorch',
+            x: h.x + Math.cos(a) * len * (k / 4.6),
+            y: h.y + Math.sin(a) * len * (k / 4.6),
+            r: w * 0.95,
+            t: 0,
+            dur: 2.4,
+            dps: 18 * h.dmgMul,
+            slow: 0,
+            tick: 0.1 * k,
+            src: 'lance',
+          });
+        }
+      }
+    }
+    return;
+  }
+  s.cd -= dt;
+  if (s.cd > 0) return;
+  const near = sim.query(h.x, h.y, len * 0.9, tmpA);
+  if (near.length === 0) {
+    s.cd = 0.3;
+    return;
+  }
+  // aim through the thickest crowd: try a line through several candidates
+  let best = 0;
+  let bestScore = -1;
+  let second = 0;
+  let secondScore = -1;
+  const tries = Math.min(near.length, 10);
+  const cands: number[] = [];
+  for (let k = 0; k < tries; k++) {
+    const e = near[sim.rng.int(near.length)];
+    cands.push(Math.atan2(e.y - h.y, e.x - h.x));
+  }
+  for (const a of cands) {
+    const sc = beamScore(sim, a, len, w / 2);
+    if (sc > bestScore) {
+      bestScore = sc;
+      best = a;
+    }
+  }
+  for (const a of cands) {
+    let da = Math.abs(a - best) % (Math.PI * 2);
+    if (da > Math.PI) da = Math.PI * 2 - da;
+    if (da < 0.6) continue;
+    const sc = beamScore(sim, a, len, w / 2);
+    if (sc > secondScore) {
+      secondScore = sc;
+      second = a;
+    }
+  }
+  s.a = best;
+  s.a2 = secondScore > 0 ? second : best + Math.PI;
+  s.beat = 1;
+  s.t = LANCE.charge;
+  s.cd = LANCE.cd[i] * h.cdMul;
+  h.castT = LANCE.charge + 0.15;
+  sim.emit({ t: 'cast', skill: 'lance', x: h.x, y: h.y, a: best, n: LANCE.beams[i] });
+  sim.emit({ t: 'beam', x1: h.x, y1: h.y - 8, x2: h.x + Math.cos(best) * len, y2: h.y - 8 + Math.sin(best) * len, w, charge: LANCE.charge });
+  if (LANCE.beams[i] > 1) {
+    const a = s.a2;
+    sim.emit({ t: 'beam', x1: h.x, y1: h.y - 8, x2: h.x + Math.cos(a) * len, y2: h.y - 8 + Math.sin(a) * len, w, charge: LANCE.charge });
+  }
+}
+
+// --------------------------------------------------------------- Cinder Flask
+
+function castFlask(sim: Sim, s: OwnedSkill): void {
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const targets = sim.query(h.x, h.y, FLASK.range, tmpA);
+  if (targets.length === 0) {
+    s.cd = 0.3;
+    return;
+  }
+  sim.rng.shuffle(targets);
+  s.cd = FLASK.cd[i] * h.cdMul;
+  h.castT = 0.3;
+  const n = FLASK.flasks[i];
+  sim.emit({ t: 'cast', skill: 'flask', x: h.x, y: h.y, a: 0, n });
+  for (let k = 0; k < n; k++) {
+    const e = targets[k % targets.length];
+    const spread = k >= targets.length ? 46 : 8;
+    const x = e.x + sim.rng.range(-spread, spread);
+    const y = e.y + sim.rng.range(-spread, spread);
+    const delay = 0.42 + k * 0.08;
+    const r = FLASK.radius[i] * h.areaMul;
+    sim.emit({ t: 'flask', x1: h.x, y1: h.y - 20, x2: x, y2: y, r, delay });
+    sim.pools.push({
+      id: sim.id(),
+      kind: 'cinder',
+      x,
+      y,
+      r,
+      t: -delay,
+      dur: FLASK.dur[i],
+      dps: FLASK.dps[i] * h.dmgMul,
+      slow: FLASK.slow[i],
+      tick: 0,
+      src: 'flask',
+    });
+  }
+}
+
+// ------------------------------------------------------------------ Moonglaive
+
+function castGlaive(sim: Sim, s: OwnedSkill): void {
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const near = sim.nearest(h.x, h.y, GLAIVE.reach[i] + 60);
+  if (!near) {
+    s.cd = 0.25;
+    return;
+  }
+  s.cd = GLAIVE.cd[i] * h.cdMul;
+  h.castT = 0.25;
+  const n = GLAIVE.count[i];
+  const base = Math.atan2(near.y - h.y, near.x - h.x);
+  sim.emit({ t: 'cast', skill: 'glaive', x: h.x, y: h.y, a: base, n });
+  for (let k = 0; k < n; k++) {
+    const a = base + (k / n) * Math.PI * 2;
+    const sp = GLAIVE.speed[i];
+    const shot: Shot = {
+      id: sim.id(),
+      kind: 'glaive',
+      x: h.x,
+      y: h.y - 8,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      r: GLAIVE.radius[i] * h.areaMul,
+      dmg: GLAIVE.dmg[i] * h.dmgMul,
+      pierce: 9999,
+      life: 6,
+      src: 'glaive',
+      hit: [],
+      burst: GLAIVE.returnMul[i],
+      state: 0,
+      t: 0,
+      ox: GLAIVE.reach[i],
+      oy: sp,
+    };
+    sim.shots.push(shot);
+  }
+}
+
+/** Returns true when the blade is back in hand. */
+function updateGlaive(sim: Sim, s: Shot, dt: number): boolean {
+  const h = sim.hero;
+  s.t += dt;
+  s.life -= dt;
+  const reach = s.ox;
+  const sp0 = s.oy;
+  if (s.state === 0) {
+    // slows as it nears full reach, hangs, then turns for home
+    const travelled = Math.hypot(s.x - h.x, s.y - (h.y - 8));
+    const k = Math.max(0.12, 1 - travelled / reach);
+    const sp = Math.hypot(s.vx, s.vy) || 1;
+    const want = sp0 * (0.25 + 0.75 * k);
+    s.vx = (s.vx / sp) * want;
+    s.vy = (s.vy / sp) * want;
+    if (travelled >= reach * 0.97 || s.t > 1.4) {
+      s.state = 1;
+      s.t = 0;
+      s.hit.length = 0;
+    }
+  } else {
+    const dx = h.x - s.x;
+    const dy = h.y - 8 - s.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const want = Math.min(sp0 * 1.35, sp0 * (0.35 + s.t * 2.2));
+    s.vx = (dx / d) * want;
+    s.vy = (dy / d) * want;
+    if (d < 20 || s.life <= 0) return true;
+  }
+  s.x += s.vx * dt;
+  s.y += s.vy * dt;
+  const list = sim.query(s.x, s.y, s.r, tmpA);
+  for (let j = 0; j < list.length; j++) {
+    const e = list[j];
+    if (s.hit.indexOf(e.id) >= 0) continue;
+    s.hit.push(e.id);
+    sim.knock(e, s.x - s.vx * 0.02, s.y - s.vy * 0.02, 70);
+    sim.damage(e, s.dmg * (s.state === 1 ? s.burst : 1), 'glaive', s.state === 1 && s.burst > 1);
+  }
+  return false;
 }

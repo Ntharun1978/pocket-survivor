@@ -1,0 +1,102 @@
+# Wickwarden — design sheet
+
+Source of truth for numbers is `game/src/sim/data.ts`; this file mirrors it so a reset can pick up fast.
+
+## Identity
+
+- **Title:** Wickwarden. **App id:** `com.wickwarden.game`. **APK:** `dist/wickwarden.apk`.
+- **Premise:** You are Wick, the last lamplighter of the Gloamfen. Hold the clearing through one long night while the Gloam pours out of the black water, until Noctua, the Hollow Moon, comes down to put your lantern out.
+- **Look:** storybook cut-outs with thick dark outlines on a deep night-blue fen; everything friendly is warm amber, lightning is cyan-white, the Gloam is violet with magenta rim-light and pink eyes, danger markers are hot pink-red, crystals are mint. Glow, additive particles, soft vignette of lanternlight around the hero.
+- **Palette:** `game/src/art/palette.ts` (night `#090c1a…#1d2d55`, fen `#12263a…#2f7a78`, amber `#f08a2c/#ffb347/#ffd98a/#fff3cf`, rust cloak `#a8412a`, storm `#53c8ff/#9ff0ff/#e9fdff`, violet `#a98bff`, gloam `#1b1030…#47297a`, rim `#ff5fa8`, danger `#ff3564`, mint `#5dffc8`, gold `#ffd75d`).
+- **Fonts:** Grenze Gotisch 700 (display), Nunito variable (body). Both SIL OFL, bundled.
+- **Hero silhouette:** wide-brimmed bent witch-hat (indigo, amber band), cream face, rust bell-cloak with amber hem, amber scarf, crook staff with a hanging lantern.
+
+## Controls and camera
+
+- Portrait. One thumb: touch anywhere on the field, a floating stick appears; drag to move. Full speed at 70% deflection; stick base follows the thumb. Attacks are automatic.
+- Hero sits at 44% of screen height (above centre) so the thumb never covers them. Visible world area is constant across aspect ratios (~420×880 world units).
+- Android Back: playing → pause; pause → resume; menus → back; title → leave app. Backgrounding pauses. Level-up cards ignore taps for 0.42 s after appearing, and the stick is released when cards open.
+- Arena: circular clearing, radius 1000. Only the hero is confined to it.
+
+## Run structure (survival clock; frozen during level-up/pause)
+
+| Time | Event |
+|---|---|
+| 0:00 | Choose 1 of 3 starters (nothing can hurt you before that). Shades trickle in, leaving an escape gap (gap closes by 4:00). |
+| 0:40 | Duskflits (fast weaving packs) |
+| 1:30 | Surge: ring of shades |
+| 2:00 | Bog Eyes (lobbed, telegraphed shots) |
+| 3:00 | Surge: flit swarm |
+| 3:10 | Thornbacks (telegraphed charges) |
+| 4:00 | **Elite: The Snuffer** (slam + summons). Drops a heart, big crystals, pulls all crystals in. |
+| 5:00 | Mire Bloats (telegraphed death blast, also hurts the Gloam) |
+| 5:30 | Surge: Thornback herd |
+| 6:00 | Tangles (split into three Tanglets) |
+| 7:00 | Surge: encirclement |
+| 7:45 | Elite: Snuffer twins |
+| 9:00 | The Long Dark (+50% spawns) |
+| 10:00 | **Boss: Noctua, the Hollow Moon** — spawns drop to a trickle |
+
+Enemy types also unlock early by level (flit 4, spitter 7, boar 10, bloat 14, tangle 17) at half weight; density follows the clock only. Enemy health ×(1 + 0.16·min + 0.02·min²). Alive cap 26 + 0.4·t (max 240).
+
+XP to next level: `floor(5 + 3.2·L + 0.42·L²)`. First level-up target 20–30 s. Slots: 5 active skills, 4 passives. Pool exhausted → boons (Hearth Ember heal 40%, Kindle +4% dmg repeatable, Moth Call vacuum + heal 15%).
+
+## Active skills (5 tiers; first three are the starters and can evolve)
+
+| Skill | Role | T1 | T2 | T3 | T4 | T5 | Evolution (needs passive) |
+|---|---|---|---|---|---|---|---|
+| **Stormcall** | Lightning | 1 bolt / 1.5 s, 24 dmg, r36 | 2 bolts, separate targets | 3 bolts, 28 dmg | bolts arc to 3 more foes (60%) | storm: every 4th cast = 4-bolt drum-roll + Thunderclap (×3.2 dmg, r96) | **Tempest Crown** (Quick Hands): 4 bolts / 0.85 s, 5 arcs, every 3rd cast, twin Thunderclaps leaving charged ground |
+| **Ember Moths** | Close guard | 2 orbiting moths, 9 dmg | 3 moths | wider, 13 dmg, shove | 4 moths, faster | 6 moths, two counter-rings | **Pyre Halo** (Wide Glow): firebirds, burn DoT, flame nova (r190, 60 dmg) every 5 s |
+| **Wickshot** | Long range | 1 dart / 0.95 s, 20 dmg | 2 darts | 26 dmg, pierce 1 | 3 darts, 0.8 s | pierce 2, burst on end | **Dawnpiercer** (Bright Wick): infinite-pierce lances, 42 dmg, every 3rd volley a 7-fan |
+| **Hush Bell** | Crowd control | ring r150: 10 dmg, chill 2.5 s, shove | r190, chill 3.5 s | freezes 0.8 s | tolls twice | r260, frozen foes brittle (+25% dmg taken) | — |
+| **Will-o'-Wisps** | Summon | 1 wisp, 14 dmg / 0.8 s | 2 wisps | hits splash | 3 wisps, faster | 4 wisps, fetch crystals | — |
+| **Sunlance** | Burst | charged beam 90 dmg / 7 s | 130 dmg / 6.5 s | wider + scorch trail | second beam | 220 dmg / 5.5 s, wide | — |
+| **Cinder Flask** | Area denial | burning pool r52, 14 dps, 4 s | 2 flasks | r68, 19 dps | 6 s, slows | 3 flasks, r78 | — |
+| **Moonglaive** | Sweep | out-and-back blade, 20 dmg | bigger, faster, 28 | 2 blades | return cut ×2 | 3 blades | — |
+
+Lightning rules: each bolt has a 0.16 s charge marker, then the bolt and its damage land on the same tick. Spare bolts stack on remaining targets (useful on a lone boss). With no arc target, the arc grounds through the same target for the arc damage.
+
+**Signature interactions (discoverable):**
+- *Shatter* — lightning on a chilled/frozen foe deals +50% and bursts ice.
+- *Flashfire* — lightning landing on a Cinder Flask pool detonates it (75 dmg, radius ×1.7).
+
+## Passives (5 levels)
+
+| Passive | Per level | Evolves |
+|---|---|---|
+| Bright Wick | +10% damage | Wickshot → Dawnpiercer |
+| Quick Hands | −7% cooldowns | Stormcall → Tempest Crown |
+| Wide Glow | +9% area | Ember Moths → Pyre Halo |
+| Fleet Boots | +7% move speed | — |
+| Hearthstone | +20 max HP, +0.4 HP/s | — |
+| Moth Charm | +25% pickup reach, +6% crystal value | — |
+
+Evolution: skill at Tier 5 + partner passive owned (any level) → evolution card is guaranteed in the next card set. Cards show the hint on both the skill and the passive.
+
+## Enemies (base stats before time scaling)
+
+| Enemy | HP | Speed | Dmg | Behaviour |
+|---|---|---|---|---|
+| Gloam Shade | 16 | 46 | 8 | walks at you |
+| Duskflit | 8 | 96 | 5 | fast, weaving, in packs of 3 |
+| Bog Eye | 34 | 42 | 8 / shot 12 | keeps range, lobs a shot at a telegraphed circle (1.0 s warning) |
+| Thornback | 70 | 52 / dash 430 | 16 | telegraphed line, then charges |
+| Mire Bloat | 60 | 34 | 6 / blast 22 | swells and bursts (telegraphed circle r78) on death or when close; blast hurts enemies too |
+| Tangle → 3 Tanglets | 80 / 18 | 42 / 74 | 12 / 6 | splits on death |
+| **The Snuffer** (elite) | 1500 | 46 | 22 / slam 28 | slam (circle r100, 1.0 s warning), summons shades |
+| **Noctua** (boss) | 16000 | 40 | 26 | see below |
+
+## Boss: Noctua, the Hollow Moon
+
+- **Phase 1 — Waxing (100–65%)**: drifts after you. Moonshard volleys (3 telegraphed circles), radial rings of slow shots with gaps, summons Duskflits.
+- **Phase 2 — Eclipse (65–30%)**: telegraphed line, then a dive across the field; 5-shard volleys; double shot rings.
+- **Phase 3 — Hollow (below 30%)**: anchors and sweeps rotating moonbeams (telegraphed lines), spiral shot stream, faster shards.
+- Death: everything left on the field burns away, victory after a beat.
+
+## Saving (localStorage)
+
+Settings (music, effects, shake, reduced flashes, reduced effects, show FPS), best time / level / kills, victories, runs, discovered evolutions (Grimoire), tutorial seen. First victory unlocks one card reroll per run.
+
+## Out of scope (follow-ups)
+
+More heroes, more arenas, more enemy families, endless mode.

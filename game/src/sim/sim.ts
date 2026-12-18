@@ -10,7 +10,7 @@ import {
   xpForLevel,
 } from './data';
 import { Director } from './director';
-import { updateEnemy, onEnemyDeath } from './enemies';
+import { onEnemyDeath, updateEnemy } from './enemies';
 import { Rng } from './rng';
 import { updateSkills, updateStrikes, updateShots, updatePools } from './skills';
 import type {
@@ -76,6 +76,8 @@ export class Sim {
   director: Director;
   boss: Enemy | null = null;
   bossPhase = 0;
+  /** Counts down after the boss falls; victory when it reaches zero. */
+  winT = 0;
   tutorial: boolean;
   /** Half extents of what the player can see, so spawns appear just off-screen. */
   viewHW = 215;
@@ -122,6 +124,7 @@ export class Sim {
       eliteKills: 0,
       damageBy: {},
       damageTaken: 0,
+      takenBy: {},
       gems: 0,
       bolts: 0,
       flashfires: 0,
@@ -272,6 +275,15 @@ export class Sim {
       }
     }
 
+    if (this.winT > 0) {
+      this.winT -= dt;
+      this.resumeGrace = 1;
+      if (this.winT <= 0) {
+        this.phase = 'victory';
+        this.emit({ t: 'victory' });
+        return;
+      }
+    }
     if (h.hp <= 0) {
       h.hp = 0;
       this.phase = 'defeat';
@@ -371,8 +383,11 @@ export class Sim {
       touchCd: 0,
       chillT: 0,
       freezeT: 0,
+      slowT: 0,
       burnT: 0,
       burnDps: 0,
+      burnTick: 0,
+      beat: 0,
       flash: 0,
       state: 0,
       t: 0,
@@ -419,6 +434,24 @@ export class Sim {
     onEnemyDeath(this, e);
   }
 
+  onBossDown(e: Enemy): void {
+    this.stats.bossDefeated = true;
+    this.boss = null;
+    this.emit({ t: 'bossDown', x: e.x, y: e.y });
+    // everything the moon brought with it burns away
+    this.hazards.length = 0;
+    this.eshots.length = 0;
+    for (const o of this.enemies) {
+      if (o !== e && !o.dead) {
+        o.xp = 0;
+        o.dead = true;
+        this.emit({ t: 'death', x: o.x, y: o.y, kind: o.kind, r: o.r });
+      }
+    }
+    this.vacuum();
+    this.winT = 3.2;
+  }
+
   knock(e: Enemy, fromX: number, fromY: number, force: number): void {
     const mass = ENEMIES[e.kind].mass;
     if (mass >= 10) return;
@@ -429,13 +462,14 @@ export class Sim {
     e.ky += (dy / d) * force / mass;
   }
 
-  hurtHero(dmg: number, x: number, y: number): boolean {
+  hurtHero(dmg: number, x: number, y: number, src = 'other'): boolean {
     const h = this.hero;
     if (h.iframes > 0 || this.resumeGrace > 0 || this.phase !== 'playing') return false;
     h.hp -= dmg;
     h.iframes = 0.4;
     h.hurtT = 0.35;
     this.stats.damageTaken += dmg;
+    this.stats.takenBy[src] = (this.stats.takenBy[src] ?? 0) + dmg;
     this.emit({ t: 'heroHurt', dmg, x, y });
     return true;
   }
@@ -447,11 +481,11 @@ export class Sim {
 
   // -------------------------------------------------------------------- gems
 
-  dropGem(x: number, y: number, value: number): void {
-    if (this.gems.length >= MAX_GEMS) {
+  dropGem(x: number, y: number, value: number, kind = 0): void {
+    if (kind === 0 && this.gems.length >= MAX_GEMS) {
       // Fold the value into the oldest crystal instead of losing it.
       let oldest = this.gems[0];
-      for (const g of this.gems) if (g.age > oldest.age) oldest = g;
+      for (const g of this.gems) if (g.kind === 0 && (oldest.kind !== 0 || g.age > oldest.age)) oldest = g;
       oldest.value += value;
       return;
     }
@@ -464,6 +498,7 @@ export class Sim {
       vx: Math.cos(a) * sp,
       vy: Math.sin(a) * sp,
       value,
+      kind,
       pulled: false,
       age: 0,
     });
@@ -503,9 +538,13 @@ export class Sim {
         g.vx = (dx / d) * sp;
         g.vy = (dy / d) * sp;
         if (d < 16) {
-          this.stats.gems++;
-          this.emit({ t: 'gem', x: g.x, y: g.y, value: g.value });
-          this.gainXp(g.value);
+          this.emit({ t: 'gem', x: g.x, y: g.y, value: g.value, kind: g.kind });
+          if (g.kind === 1) this.heal(h.maxHp * 0.3);
+          else if (g.kind === 2) this.vacuum();
+          else {
+            this.stats.gems++;
+            this.gainXp(g.value);
+          }
           gs[i] = gs[gs.length - 1];
           gs.pop();
           continue;
@@ -533,7 +572,6 @@ export class Sim {
       ...p,
     };
     this.hazards.push(hz);
-    this.emit({ t: 'hazardWarn', id: hz.id });
     return hz;
   }
 
@@ -553,7 +591,7 @@ export class Sim {
       } else {
         hit = distToSegment(h.x, h.y, z.x, z.y, z.x2, z.y2) < z.r + HERO_R * 0.6;
       }
-      if (hit) this.hurtHero(z.dmg, z.x, z.y);
+      if (hit && z.dmg > 0) this.hurtHero(z.dmg, z.x, z.y, 'hz' + z.kind);
       if (z.hurtsEnemies > 0 && z.shape === 'circle') {
         const list = this.query(z.x, z.y, z.r, []);
         for (const e of list) this.damage(e, z.hurtsEnemies, 'other');
@@ -574,7 +612,7 @@ export class Sim {
       s.life -= dt;
       let gone = s.life <= 0;
       if (!gone && Math.hypot(h.x - s.x, h.y - s.y) < s.r + HERO_R * 0.7) {
-        this.hurtHero(s.dmg, s.x, s.y);
+        this.hurtHero(s.dmg, s.x, s.y, 'shot');
         gone = true;
       }
       if (gone) {
@@ -597,6 +635,7 @@ export class Sim {
       eliteKills: this.stats.eliteKills,
       damageBy: { ...this.stats.damageBy },
       damageTaken: Math.round(this.stats.damageTaken),
+      takenBy: { ...this.stats.takenBy },
       gems: this.stats.gems,
       bolts: this.stats.bolts,
       flashfires: this.stats.flashfires,

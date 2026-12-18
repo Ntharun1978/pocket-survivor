@@ -3,110 +3,97 @@ import { distToSegment, type Sim } from './sim';
 import type { Card, Input } from './types';
 
 /**
- * A simple automated player used by tests and headless playtests: it backs
- * away from nearby threats, steps out of telegraphed attacks and drifts
- * toward crystals when it is safe to do so.
+ * An automated player used by tests and headless playtests. Every few ticks
+ * it scores 16 headings (plus standing still) by how safe the spot a moment
+ * ahead looks - enemies, telegraphed attacks, projectiles, the arena rim -
+ * and by how useful it is (crystals, staying in range of the boss).
  */
+const DIRS = 16;
+const dirX: number[] = [];
+const dirY: number[] = [];
+for (let i = 0; i < DIRS; i++) {
+  dirX.push(Math.cos((i / DIRS) * Math.PI * 2));
+  dirY.push(Math.sin((i / DIRS) * Math.PI * 2));
+}
+dirX.push(0);
+dirY.push(0);
+
 export function botInput(sim: Sim, out: Input = { mx: 0, my: 0 }): Input {
   const h = sim.hero;
-  let fx = 0;
-  let fy = 0;
-  let danger = 0;
-  for (const e of sim.enemies) {
-    if (e.dead) continue;
-    const dx = h.x - e.x;
-    const dy = h.y - e.y;
-    const d = Math.hypot(dx, dy) || 1;
-    const reach = (e.boss ? 190 : e.elite ? 150 : 95) + e.r;
-    if (d < reach) {
-      const w = ((reach - d) / reach) ** 2 * (e.boss || e.elite ? 3 : 1);
-      fx += (dx / d) * w;
-      fy += (dy / d) * w;
-      danger += w;
+  const look = 0.32;
+  // nearest crystal worth walking to
+  let gemX = 0;
+  let gemY = 0;
+  let gemD = Infinity;
+  for (const g of sim.gems) {
+    const d = Math.hypot(g.x - h.x, g.y - h.y) / (g.kind === 1 && h.hp < h.maxHp * 0.7 ? 3 : 1);
+    if (d < gemD && d < 460) {
+      gemD = d;
+      gemX = g.x;
+      gemY = g.y;
     }
   }
-  for (const s of sim.eshots) {
-    const dx = h.x - s.x;
-    const dy = h.y - s.y;
-    const d = Math.hypot(dx, dy) || 1;
-    if (d < 80) {
-      // sidestep across the projectile's path
-      const sp = Math.hypot(s.vx, s.vy) || 1;
-      const px = -s.vy / sp;
-      const py = s.vx / sp;
-      const side = dx * px + dy * py >= 0 ? 1 : -1;
-      const w = ((80 - d) / 80) * 2.5;
-      fx += px * side * w;
-      fy += py * side * w;
-      danger += w;
-    }
-  }
-  for (const z of sim.hazards) {
-    if (z.shape === 'circle') {
-      const dx = h.x - z.x;
-      const dy = h.y - z.y;
-      const d = Math.hypot(dx, dy) || 1;
-      if (d < z.r + 30) {
-        fx += (dx / d) * 4;
-        fy += (dy / d) * 4;
-        danger += 4;
-      }
-    } else if (z.shape === 'line') {
-      const d = distToSegment(h.x, h.y, z.x, z.y, z.x2, z.y2);
-      if (d < z.r + 30) {
-        const lx = z.x2 - z.x;
-        const ly = z.y2 - z.y;
-        const ll = Math.hypot(lx, ly) || 1;
-        const px = -ly / ll;
-        const py = lx / ll;
-        const side = (h.x - z.x) * px + (h.y - z.y) * py >= 0 ? 1 : -1;
-        fx += px * side * 4;
-        fy += py * side * 4;
-        danger += 4;
-      }
-    } else {
-      const d = Math.hypot(h.x - z.x, h.y - z.y) || 1;
-      if (Math.abs(d - z.r) < z.ringW * 0.5 + 26) {
-        const dir = d < z.r ? -1 : 1;
-        fx += ((h.x - z.x) / d) * dir * 4;
-        fy += ((h.y - z.y) / d) * dir * 4;
-        danger += 4;
+  const boss = sim.boss;
+  let best = DIRS;
+  let bestScore = -Infinity;
+  for (let k = 0; k <= DIRS; k++) {
+    const px = h.x + dirX[k] * h.speed * look;
+    const py = h.y + dirY[k] * h.speed * look;
+    let score = 0;
+    for (const e of sim.enemies) {
+      if (e.dead) continue;
+      const dx = px - e.x;
+      const dy = py - e.y;
+      if (dx > 260 || dx < -260 || dy > 260 || dy < -260) continue;
+      const d = Math.hypot(dx, dy);
+      const reach = e.r + (e.boss ? 150 : e.elite ? 110 : e.kind === 'bloat' ? 80 : 64);
+      if (d < reach) {
+        const w = (reach - d) / reach;
+        score -= w * w * (e.boss || e.elite ? 60 : 22);
+        if (d < e.r + 20) score -= 40;
       }
     }
-  }
-  if (danger < 0.6) {
-    // safe enough: collect the nearest crystal
-    let best = Infinity;
-    let gx = 0;
-    let gy = 0;
-    for (const g of sim.gems) {
-      const d = Math.hypot(g.x - h.x, g.y - h.y);
-      if (d < best && d < 420) {
-        best = d;
-        gx = g.x - h.x;
-        gy = g.y - h.y;
-      }
+    for (const z of sim.hazards) {
+      const urgency = 0.35 + z.t / z.warn;
+      // how deep inside the marked area this spot is (0 = clear)
+      let depth = 0;
+      if (z.shape === 'circle') depth = (z.r + 24 - Math.hypot(px - z.x, py - z.y)) / (z.r + 24);
+      else if (z.shape === 'line') depth = (z.r + 26 - distToSegment(px, py, z.x, z.y, z.x2, z.y2)) / (z.r + 26);
+      else depth = (z.ringW * 0.5 + 24 - Math.abs(Math.hypot(px - z.x, py - z.y) - z.r)) / (z.ringW * 0.5 + 24);
+      if (depth > 0) score -= (50 + 70 * depth) * urgency;
     }
-    if (best < Infinity && best > 1) {
-      fx += (gx / best) * 0.9;
-      fy += (gy / best) * 0.9;
+    // a charging Thornback or a diving boss owns its lane until it stops
+    for (const e of sim.enemies) {
+      if (e.dead) continue;
+      const charging = (e.kind === 'boar' && (e.state === 1 || e.state === 2)) || (e.boss && (e.state === 1 || e.state === 2));
+      if (!charging) continue;
+      const len = e.boss ? 640 : 340;
+      const half = e.r + 26;
+      const d = distToSegment(px, py, e.x, e.y, e.x + e.ax * len, e.y + e.ay * len);
+      if (d < half) score -= 70 + 60 * (1 - d / half);
+    }
+    for (const s of sim.eshots) {
+      const sx = s.x + s.vx * look;
+      const sy = s.y + s.vy * look;
+      const d = distToSegment(px, py, s.x, s.y, sx, sy);
+      if (d < 34) score -= 55 * (1 - d / 34) + 10;
+    }
+    const rim = Math.hypot(px, py);
+    if (rim > ARENA_R - 200) score -= ((rim - (ARENA_R - 200)) / 200) * 30;
+    if (gemD < Infinity) score += (gemD - Math.hypot(gemX - px, gemY - py)) * 0.09;
+    if (boss) {
+      // stay close enough for skills to reach, far enough to dodge
+      const bd = Math.hypot(boss.x - px, boss.y - py);
+      if (bd > 250) score -= (bd - 250) * 0.06;
+    }
+    if (k === DIRS) score -= 1.5; // prefer to keep moving
+    if (score > bestScore) {
+      bestScore = score;
+      best = k;
     }
   }
-  // stay off the arena rim
-  const hd = Math.hypot(h.x, h.y);
-  if (hd > ARENA_R - 220) {
-    const w = (hd - (ARENA_R - 220)) / 220;
-    fx -= (h.x / hd) * w * 3;
-    fy -= (h.y / hd) * w * 3;
-  }
-  const l = Math.hypot(fx, fy);
-  if (l > 0.05) {
-    out.mx = fx / l;
-    out.my = fy / l;
-  } else {
-    out.mx = 0;
-    out.my = 0;
-  }
+  out.mx = dirX[best];
+  out.my = dirY[best];
   return out;
 }
 
@@ -119,8 +106,8 @@ export const greedyPolicy: CardPolicy = (cards) => {
   cards.forEach((c, i) => {
     let s = 0;
     if (c.kind === 'evolve') s = 100;
-    else if (c.kind === 'skill') s = c.from > 0 ? 50 + c.from : 30;
-    else if (c.kind === 'passive') s = 20 + (c.hint ? 15 : 0) + c.from;
+    else if (c.kind === 'skill') s = c.from > 0 ? 50 + c.from : 34;
+    else if (c.kind === 'passive') s = (c.from > 0 ? 36 : 28) + (c.hint ? 15 : 0) + c.from;
     if (s > bs) {
       bs = s;
       best = i;
@@ -150,7 +137,7 @@ export function runBot(sim: Sim, maxSeconds: number, policy: CardPolicy = greedy
       continue;
     }
     if (sim.phase !== 'playing') break;
-    botInput(sim, input);
+    if (sim.tick % 4 === 0) botInput(sim, input);
     sim.step(dt, input);
     sim.events.length = 0;
     if (onStep) onStep(sim);

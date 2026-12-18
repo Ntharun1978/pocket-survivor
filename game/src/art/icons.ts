@@ -6,7 +6,7 @@ import { P } from './palette';
  * 64x64 box centred on (0,0). The same drawings are used on upgrade cards,
  * the HUD and the results screen.
  */
-type IconFn = (c: Ctx) => void;
+export type IconFn = (c: Ctx) => void;
 
 function bolt(c: Ctx, pts: number[], core: string, body: string, w = 1): void {
   c.lineJoin = 'miter';
@@ -22,7 +22,7 @@ function bolt(c: Ctx, pts: number[], core: string, body: string, w = 1): void {
   c.lineJoin = 'round';
 }
 
-const ICONS: Record<string, IconFn> = {
+export const ICONS: Record<string, IconFn> = {
   storm: (c) => {
     glow(c, 0, 4, 34, P.storm1, 0.55);
     // cloud

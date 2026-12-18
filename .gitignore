@@ -1,6 +1,8 @@
 node_modules/
 game/dist/
 game/dist-dev/
+game/dist-preview*/
 android/build/
 *.idsig
 .DS_Store
+dist-preview*/

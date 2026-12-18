@@ -1,0 +1,18 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Wickwarden art preview</title>
+    <style>
+      body { margin: 0; padding: 16px; background: #132a3d; color: #f4e7c6; font: 600 12px system-ui, sans-serif; }
+      #grid { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
+      .cell { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+      .cell canvas { outline: 1px dashed rgba(255, 255, 255, 0.18); image-rendering: auto; }
+      .dark { background: #0a0d1c; padding: 6px; }
+    </style>
+  </head>
+  <body>
+    <div id="grid"></div>
+    <script type="module" src="/src/preview.ts"></script>
+  </body>
+</html>
