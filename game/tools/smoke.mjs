@@ -7,7 +7,7 @@ import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const out = process.argv[2] || path.join(here, '../../docs/screenshots/_smoke');
+const out = process.argv[2] || path.join(here, '../../docs/screenshots/production-smoke/');
 const wantCards = Number(process.argv[3] || 2);
 const url = 'file://' + path.resolve(here, '../dist/index.html');
 const browser = await chromium.launch();
@@ -19,11 +19,11 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.goto(url);
 await page.waitForSelector('.btn');
 await page.waitForTimeout(300);
-await page.screenshot({ path: out + '-1-title.png' });
+await page.screenshot({ path: out + '1-title.png' });
 await page.tap('.btn');
 await page.waitForSelector('.card.starter');
 await page.waitForTimeout(500);
-await page.screenshot({ path: out + '-1b-starter.png' });
+await page.screenshot({ path: out + '1b-starter.png' });
 await page.tap('.card.starter');
 await page.waitForTimeout(400);
 const cdp = await ctx.newCDPSession(page);
@@ -37,20 +37,46 @@ for (let i = 0; i < 4000; i++) {
   if (i % 40 === 0) a += 1.9; // wander: new heading every second or so
   await touch('touchMove', 206 + Math.cos(a) * 50, 720 + Math.sin(a) * 50);
   await page.waitForTimeout(25);
-  if (i === 400) await page.screenshot({ path: out + '-2-combat.png' });
+  if (i === 400) await page.screenshot({ path: out + '2-combat.png' });
   if (await page.$('.card:not(.locked)')) {
     if (!firstCardAt) firstCardAt = await hudTime();
-    await page.screenshot({ path: out + `-3-cards${cards}.png` });
+    await page.screenshot({ path: out + `3-cards${cards}.png` });
     await touch('touchEnd', 0, 0);
     await page.tap('.card:not(.locked)');
     await page.waitForTimeout(450);
-    await page.screenshot({ path: out + `-4-resumed${cards}.png` });
+    await page.screenshot({ path: out + `4-resumed${cards}.png` });
     await touch('touchStart', 206, 720);
     if (++cards >= wantCards) break;
   }
   if (await page.$('#overlay.results')) break; // defeated
 }
 await touch('touchEnd', 0, 0);
-console.log(JSON.stringify({ cards, firstCardAt, endedAt: await hudTime(), errors }));
+const endedAt = await hudTime();
+
+// Android lifecycle, through the same bridge functions the Java shell calls.
+const checks = {};
+const heading = () => page.evaluate(() => document.querySelector('#overlay.open h2')?.textContent ?? '');
+if (!(await page.$('#overlay.results'))) {
+  await touch('touchStart', 206, 720);
+  await touch('touchMove', 250, 720);
+  await page.evaluate(() => window.__wwPause()); // app sent to the background mid-drag
+  await page.waitForTimeout(300);
+  const t0 = await hudTime();
+  checks.pausedOnBackground = (await heading()) === 'Paused';
+  checks.stickReleased = await page.evaluate(() => document.getElementById('joy').classList.contains('hidden'));
+  await page.evaluate(() => window.__wwResume());
+  await page.waitForTimeout(1300);
+  checks.staysPausedAfterReturn = (await heading()) === 'Paused' && (await hudTime()) === t0;
+  await page.screenshot({ path: out + '5-paused-after-background.png' });
+  checks.backResumes = (await page.evaluate(() => window.__wwBack())) === true && (await heading()) === '';
+  await page.waitForTimeout(1300);
+  checks.clockRunsAgain = (await hudTime()) !== t0;
+  checks.backPauses = (await page.evaluate(() => window.__wwBack())) === true && (await heading()) === 'Paused';
+  await page.reload();
+  await page.waitForSelector('.btn');
+  checks.saveSurvivesRestart = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wickwarden.save.v1')).tutorialDone === true; } catch { return false; } });
+}
+const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
+console.log(JSON.stringify({ cards, firstCardAt, endedAt, checks, errors }));
 await browser.close();
-process.exit(errors.length || cards === 0 ? 1 : 0);
+process.exit(errors.length || cards === 0 || failed.length ? 1 : 0);
