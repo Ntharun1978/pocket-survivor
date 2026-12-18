@@ -21,6 +21,11 @@ await page.waitForSelector('.btn');
 await page.waitForTimeout(300);
 await page.screenshot({ path: out + '-1-title.png' });
 await page.tap('.btn');
+await page.waitForSelector('.card.starter');
+await page.waitForTimeout(500);
+await page.screenshot({ path: out + '-1b-starter.png' });
+await page.tap('.card.starter');
+await page.waitForTimeout(400);
 const cdp = await ctx.newCDPSession(page);
 const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
 const hudTime = () => page.evaluate(() => document.querySelector('.hud-time')?.textContent ?? '');
@@ -43,7 +48,7 @@ for (let i = 0; i < 4000; i++) {
     await touch('touchStart', 206, 720);
     if (++cards >= wantCards) break;
   }
-  if (await page.$('#overlay.open .btn')) break; // defeated
+  if (await page.$('#overlay.results')) break; // defeated
 }
 await touch('touchEnd', 0, 0);
 console.log(JSON.stringify({ cards, firstCardAt, endedAt: await hudTime(), errors }));

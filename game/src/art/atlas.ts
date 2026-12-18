@@ -26,6 +26,7 @@ export interface Atlas {
   tex: Record<string, Texture>;
   pages: HTMLCanvasElement[];
   get(name: string): Texture;
+  has(name: string): boolean;
 }
 
 interface Placed {
@@ -141,9 +142,11 @@ export function buildAtlas(defs: Record<string, SpriteDef>): Atlas {
     tex,
     pages,
     get(name: string): Texture {
-      const t = tex[name];
-      if (!t) throw new Error('missing sprite ' + name);
-      return t;
+      // an unknown name must never crash a frame: fall back to the soft glow
+      return tex[name] ?? tex.glow;
+    },
+    has(name: string): boolean {
+      return name in tex;
     },
   };
 }

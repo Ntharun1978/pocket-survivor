@@ -37,16 +37,16 @@ Source of truth for numbers is `game/src/sim/data.ts`; this file mirrors it so a
 | 9:00 | The Long Dark (+50% spawns) |
 | 10:00 | **Boss: Noctua, the Hollow Moon** — spawns drop to a trickle |
 
-Enemy types also unlock early by level (flit 4, spitter 7, boar 10, bloat 14, tangle 17) at half weight; density follows the clock only. Enemy health ×(1 + 0.16·min + 0.02·min²). Alive cap 26 + 0.4·t (max 240).
+Enemy types also unlock early by level (flit 4, spitter 7, boar 10, bloat 14, tangle 17) at half weight; density follows the clock only. Enemy health ×(1 + 0.20·min + 0.03·min²). Spawn rate 0.9 + 0.014·t per second; alive cap 26 + 0.4·t (max 240; 36 during the boss). Stragglers far off-screen are recycled to the screen edge.
 
-XP to next level: `floor(5 + 3.2·L + 0.42·L²)`. First level-up target 20–30 s. Slots: 5 active skills, 4 passives. Pool exhausted → boons (Hearth Ember heal 40%, Kindle +4% dmg repeatable, Moth Call vacuum + heal 15%).
+Hero: 120 HP, speed 152, pickup reach 72. XP to next level: `floor(4 + 3·L + 0.55·L²)`. First level-up lands at 10–30 s depending on the starter (measured with the bot). A full run is 11–13 minutes and ends around level 30–32. Slots: 5 active skills, 4 passives. Pool exhausted → boons (Hearth Ember heal 40%, Kindle +4% dmg repeatable, Moth Call vacuum + heal 15%).
 
 ## Active skills (5 tiers; first three are the starters and can evolve)
 
 | Skill | Role | T1 | T2 | T3 | T4 | T5 | Evolution (needs passive) |
 |---|---|---|---|---|---|---|---|
-| **Stormcall** | Lightning | 1 bolt / 1.5 s, 24 dmg, r36 | 2 bolts, separate targets | 3 bolts, 28 dmg | bolts arc to 3 more foes (60%) | storm: every 4th cast = 4-bolt drum-roll + Thunderclap (×3.2 dmg, r96) | **Tempest Crown** (Quick Hands): 4 bolts / 0.85 s, 5 arcs, every 3rd cast, twin Thunderclaps leaving charged ground |
-| **Ember Moths** | Close guard | 2 orbiting moths, 9 dmg | 3 moths | wider, 13 dmg, shove | 4 moths, faster | 6 moths, two counter-rings | **Pyre Halo** (Wide Glow): firebirds, burn DoT, flame nova (r190, 60 dmg) every 5 s |
+| **Stormcall** | Lightning | 1 bolt / 1.5 s, 24 dmg, r36 | 2 bolts, separate targets | 3 bolts, 28 dmg | bolts arc to 3 more foes (60%; a lone target takes a 35% ground arc instead) | storm: every 4th cast = 4-bolt drum-roll + Thunderclap (×2.8 dmg, r96) | **Tempest Crown** (Quick Hands): 4 bolts / 0.95 s, 5 arcs, every 3rd cast a 5-bolt roll and twin Thunderclaps that leave charged ground (34 dps, 2.6 s) |
+| **Ember Moths** | Close guard | 2 orbiting moths, 13 dmg | 3 moths | wider, 16 dmg, shove | 4 moths, faster | 6 moths, two counter-rings | **Pyre Halo** (Wide Glow): firebirds, burn DoT, flame nova (r190, 60 dmg) every 5 s |
 | **Wickshot** | Long range | 1 dart / 0.95 s, 20 dmg | 2 darts | 26 dmg, pierce 1 | 3 darts, 0.8 s | pierce 2, burst on end | **Dawnpiercer** (Bright Wick): infinite-pierce lances, 42 dmg, every 3rd volley a 7-fan |
 | **Hush Bell** | Crowd control | ring r150: 10 dmg, chill 2.5 s, shove | r190, chill 3.5 s | freezes 0.8 s | tolls twice | r260, frozen foes brittle (+25% dmg taken) | — |
 | **Will-o'-Wisps** | Summon | 1 wisp, 14 dmg / 0.8 s | 2 wisps | hits splash | 3 wisps, faster | 4 wisps, fetch crystals | — |
@@ -83,19 +83,28 @@ Evolution: skill at Tier 5 + partner passive owned (any level) → evolution car
 | Thornback | 70 | 52 / dash 430 | 16 | telegraphed line, then charges |
 | Mire Bloat | 60 | 34 | 6 / blast 22 | swells and bursts (telegraphed circle r78) on death or when close; blast hurts enemies too |
 | Tangle → 3 Tanglets | 80 / 18 | 42 / 74 | 12 / 6 | splits on death |
-| **The Snuffer** (elite) | 1500 | 46 | 22 / slam 28 | slam (circle r100, 1.0 s warning), summons shades |
-| **Noctua** (boss) | 16000 | 40 | 26 | see below |
+| **The Snuffer** (elite) | 1500 | 46 | 22 / slam 22 | slam every 3.8 s (circle r92, 1.1 s warning), summons shades; drops a heart and 3 big crystals and pulls every crystal in |
+| **Noctua** (boss) | 48000 | 40 | 26 | see below |
 
 ## Boss: Noctua, the Hollow Moon
 
 - **Phase 1 — Waxing (100–65%)**: drifts after you. Moonshard volleys (3 telegraphed circles), radial rings of slow shots with gaps, summons Duskflits.
 - **Phase 2 — Eclipse (65–30%)**: telegraphed line, then a dive across the field; 5-shard volleys; double shot rings.
-- **Phase 3 — Hollow (below 30%)**: anchors and sweeps rotating moonbeams (telegraphed lines), spiral shot stream, faster shards.
+- **Phase 3 — Hollow (below 30%)**: anchors (but closes in if you walk more than 300 away) and fires crossing moonbeams (two waves of telegraphed lines), a spiral shot stream, faster shards.
+- A phase change is a roar that wipes its own marks and shots and shoves nearby Gloam away. The boss never leaves the clearing.
 - Death: everything left on the field burns away, victory after a beat.
 
 ## Saving (localStorage)
 
-Settings (music, effects, shake, reduced flashes, reduced effects, show FPS), best time / level / kills, victories, runs, discovered evolutions (Grimoire), tutorial seen. First victory unlocks one card reroll per run.
+Key `wickwarden.save.v1`. Settings (music, effects, shake, reduced flashes, reduced effects, show FPS, vibration), longest night / best level / most banished / fastest dawn, victories, runs, victories per starter, discovered evolutions and secrets (Grimoire), tutorial seen. First victory unlocks the boon *Second Thoughts*: one card redraw per run.
+
+## Screens
+
+Title (live clearing behind it) → starter choice (3 illustrated cards; nothing runs until one is picked) → run (HUD: XP bar, level, health, clock, pause, carried powers with tiers, boss bar with phase ticks, announcement banner, first-run coach) → level-up cards → pause (build, settings, give up) → results (stats, records, unlock news, damage by power, build) → replay or title. Grimoire: records, evolutions with recipes, secrets, boon.
+
+## Audio (all synthesized, `game/src/audio`)
+
+46 effects with per-sound re-trigger gaps and voice limits, global cap 28 voices, compressor + limiter. Crystal pickups climb a pentatonic run. Music: title (D minor music-box waltz), night (A minor, layers and tempo 88→112 BPM rise with the clock), boss (D Phrygian, 140 BPM), victory and defeat stingers.
 
 ## Out of scope (follow-ups)
 

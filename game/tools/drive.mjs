@@ -1,0 +1,45 @@
+// Dev-build driver for screenshots and playtests in headless Chromium (cloud machine, not Android).
+// Uses the test hooks that exist only in the dev bundle (dist-dev); the APK bundle has none.
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export async function launch({ width = 412, height = 915, dsf = 1, save = null } = {}) {
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dsf, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  if (save) await page.addInitScript((s) => localStorage.setItem('wickwarden.save.v1', JSON.stringify(s)), save);
+  await page.goto('file://' + path.resolve(here, '../dist-dev/index.html'));
+  await page.waitForSelector('.btn');
+  await page.waitForTimeout(400);
+  const api = {
+    browser, page, errors,
+    shot: (file) => page.screenshot({ path: file }),
+    tapText: async (text) => { await page.locator('#overlay button', { hasText: text }).first().tap(); await page.waitForTimeout(250); },
+    /** Title → starter choice → run with the given starter (0..2). */
+    start: async (starter = 0) => {
+      await api.tapText('Light the lantern');
+      await page.waitForTimeout(500);
+      await page.locator('.card').nth(starter).tap();
+      await page.waitForTimeout(450);
+    },
+    hooks: (o) => page.evaluate((o) => Object.assign(window.__ww, o), o),
+    sim: (fn, arg) => page.evaluate(new Function('arg', `const g = window.__ww.game, sim = g.sim; return (${fn})(sim, g, arg);`), arg),
+    /** Runs the bot until the survival clock passes `t` seconds (or the run ends). */
+    until: async (t, speed = 8) => {
+      await api.hooks({ bot: true, autoCards: true, speed });
+      for (;;) {
+        const s = await page.evaluate(() => ({ t: window.__ww.game.sim.time, phase: window.__ww.game.sim.phase, screen: window.__ww.game.screen }));
+        if (s.t >= t || s.screen !== 'run') { await api.hooks({ speed: 1 }); return s; }
+        await page.waitForTimeout(100);
+      }
+    },
+    wait: (ms) => page.waitForTimeout(ms),
+  };
+  return api;
+}

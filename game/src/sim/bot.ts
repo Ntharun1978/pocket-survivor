@@ -21,13 +21,28 @@ dirY.push(0);
 export function botInput(sim: Sim, out: Input = { mx: 0, my: 0 }): Input {
   const h = sim.hero;
   const look = 0.32;
-  // nearest crystal worth walking to
+  // the richest patch of crystals worth walking to (hearts first when hurt)
   let gemX = 0;
   let gemY = 0;
   let gemD = Infinity;
-  for (const g of sim.gems) {
-    const d = Math.hypot(g.x - h.x, g.y - h.y) / (g.kind === 1 && h.hp < h.maxHp * 0.7 ? 3 : 1);
-    if (d < gemD && d < 460) {
+  let gemBest = 0;
+  const gems = sim.gems;
+  const stride = gems.length > 48 ? Math.ceil(gems.length / 48) : 1;
+  for (let i = 0; i < gems.length; i += stride) {
+    const g = gems[i];
+    const d = Math.hypot(g.x - h.x, g.y - h.y);
+    if (d > 560) continue;
+    let worth = 0;
+    if (g.kind === 1 && h.hp < h.maxHp * 0.7) worth = 40;
+    for (let j = 0; j < gems.length; j++) {
+      const o = gems[j];
+      const dx = o.x - g.x;
+      const dy = o.y - g.y;
+      if (dx < 90 && dx > -90 && dy < 90 && dy > -90) worth += o.kind === 0 ? Math.min(6, o.value) : 2;
+    }
+    const sc = worth / (d + 90);
+    if (sc > gemBest) {
+      gemBest = sc;
       gemD = d;
       gemX = g.x;
       gemY = g.y;
@@ -80,7 +95,7 @@ export function botInput(sim: Sim, out: Input = { mx: 0, my: 0 }): Input {
     }
     const rim = Math.hypot(px, py);
     if (rim > ARENA_R - 200) score -= ((rim - (ARENA_R - 200)) / 200) * 30;
-    if (gemD < Infinity) score += (gemD - Math.hypot(gemX - px, gemY - py)) * 0.09;
+    if (gemD < Infinity) score += (gemD - Math.hypot(gemX - px, gemY - py)) * 0.13;
     if (boss) {
       // stay close enough for skills to reach, far enough to dodge
       const bd = Math.hypot(boss.x - px, boss.y - py);

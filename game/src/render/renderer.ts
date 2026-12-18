@@ -1,30 +1,54 @@
 import { Application, CanvasSource, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { buildAtlas, type Atlas } from '../art/atlas';
+import { buildAtlas, type Atlas, type SpriteDef } from '../art/atlas';
 import { hex, P } from '../art/palette';
-import { drawGroundTile, drawVignette, SPRITES } from '../art/sprites';
+import { drawGroundTile, drawVignette } from '../art/sprites';
 import { ARENA_R } from '../sim/data';
 import type { Sim } from '../sim/sim';
-import type { Enemy, EnemyKind, SimEvent } from '../sim/types';
+import type { Enemy, EnemyKind, Hazard, SimEvent } from '../sim/types';
+import { BossView } from './boss';
 import { Fx } from './fx';
 import { HeroView } from './hero';
 
+// Every art module exports one or more `*SPRITES` records; collect them all.
+const artModules = import.meta.glob('../art/*.ts', { eager: true }) as Record<string, Record<string, unknown>>;
+export const ALL_SPRITES: Record<string, SpriteDef> = {};
+for (const m of Object.values(artModules)) {
+  for (const [k, v] of Object.entries(m)) {
+    if (k.endsWith('SPRITES') && v && typeof v === 'object') Object.assign(ALL_SPRITES, v);
+  }
+}
+
 interface EnemyArt {
+  /** Frames for the walk cycle. */
   frames: string[];
   fps: number;
   bob: number;
+  /** Frame shown for a given state (wind-up, charge, swollen...). */
+  states?: Record<number, string>;
 }
 
-const ENEMY_ART: Partial<Record<EnemyKind, EnemyArt>> = {
+const ENEMY_ART: Record<EnemyKind, EnemyArt> = {
   shade: { frames: ['shade_a', 'shade_b'], fps: 3.2, bob: 0.05 },
   flit: { frames: ['flit_a', 'flit_b'], fps: 11, bob: 0 },
+  spitter: { frames: ['spitter_a', 'spitter_b'], fps: 3, bob: 0.04, states: { 1: 'spitter_c' } },
+  boar: { frames: ['boar_a', 'boar_b'], fps: 5, bob: 0.03, states: { 1: 'boar_c', 2: 'boar_d' } },
+  bloat: { frames: ['bloat_a', 'bloat_b'], fps: 2.4, bob: 0.06, states: { 1: 'bloat_c' } },
+  tangle: { frames: ['tangle_a', 'tangle_b'], fps: 3.4, bob: 0.04 },
+  tanglet: { frames: ['tanglet_a', 'tanglet_b'], fps: 8, bob: 0.05 },
+  snuffer: { frames: ['snuffer_a', 'snuffer_b'], fps: 2.2, bob: 0.02, states: { 1: 'snuffer_c' } },
+  moon: { frames: ['moon_body'], fps: 1, bob: 0 },
 };
-const FALLBACK: EnemyArt = ENEMY_ART.shade!;
 
 export interface RenderSettings {
   shake: boolean;
   reducedFlashes: boolean;
   reducedEffects: boolean;
 }
+
+type V = Sprite & { _stamp?: number; _new?: boolean; _tex?: string };
+
+const C_DANGER = hex(P.danger);
+const C_DANGER_HOT = hex(P.dangerHot);
 
 export class Renderer {
   app = new Application();
@@ -34,24 +58,35 @@ export class Renderer {
 
   private ground!: TilingSprite;
   private world = new Container();
+  private decals = new Container();
   private groundFx = new Container();
   private rim = new Graphics();
   private gemLayer = new Container();
   private ents = new Container();
   private shotLayer = new Container();
   private addLayer = new Container();
-  private overlay = new Container();
+  private tele = new Graphics();
+  private teleSprites = new Container();
+  private bars = new Graphics();
   private vignette!: Sprite;
   private heroLight!: Sprite;
   hero!: HeroView;
+  private bossView!: BossView;
 
-  private enemyViews = new Map<number, Sprite>();
-  private enemyFree: Sprite[] = [];
-  private gemViews = new Map<number, Sprite>();
-  private gemFree: Sprite[] = [];
-  private shotViews = new Map<number, Sprite>();
-  private shotFree: Sprite[] = [];
+  private enemyViews = new Map<number, V>();
+  private enemyFree: V[] = [];
+  private gemViews = new Map<number, V>();
+  private gemFree: V[] = [];
+  private shotViews = new Map<number, V>();
+  private shotFree: V[] = [];
+  private poolViews = new Map<number, V>();
+  private poolFree: V[] = [];
+  private eshotViews = new Map<number, V>();
+  private eshotFree: V[] = [];
+  private hazViews = new Map<number, V>();
+  private hazFree: V[] = [];
   private mothViews: Sprite[] = [];
+  private wispViews: Sprite[] = [];
   private stamp = 0;
 
   width = 400;
@@ -62,6 +97,9 @@ export class Renderer {
   private shakeT = 0;
   private shakeAmp = 0;
   private time = 0;
+  private stepT = 0;
+  /** Set when the hero takes a step; the game plays a footstep. */
+  stepped = false;
   /** Fraction of the screen height where the hero sits (above centre, clear of the thumb). */
   readonly heroAnchorY = 0.44;
 
@@ -80,7 +118,7 @@ export class Renderer {
       sharedTicker: false,
     });
     this.app.ticker.stop();
-    this.atlas = buildAtlas(SPRITES);
+    this.atlas = buildAtlas(ALL_SPRITES);
 
     const tile = drawGroundTile(1024);
     const groundTex = new Texture({ source: new CanvasSource({ resource: tile, resolution: 2, addressMode: 'repeat' }) });
@@ -89,7 +127,18 @@ export class Renderer {
 
     this.app.stage.addChild(this.world);
     this.ents.sortableChildren = true;
-    this.world.addChild(this.rim, this.groundFx, this.gemLayer, this.ents, this.shotLayer, this.addLayer);
+    this.world.addChild(
+      this.decals,
+      this.rim,
+      this.groundFx,
+      this.gemLayer,
+      this.ents,
+      this.shotLayer,
+      this.addLayer,
+      this.tele,
+      this.teleSprites,
+      this.bars,
+    );
     this.drawRim();
 
     this.hero = new HeroView(this.atlas);
@@ -99,12 +148,16 @@ export class Renderer {
     this.heroLight.tint = hex(P.amber2);
     this.addLayer.addChild(this.heroLight);
 
-    this.fx = new Fx(this.atlas, this.groundFx, this.addLayer);
+    this.fx = new Fx(this.atlas, this.groundFx, this.addLayer, this.shotLayer);
+    this.bossView = new BossView(this.atlas);
+    this.bossView.root.visible = false;
+    this.ents.addChild(this.bossView.root);
+    this.addLayer.addChild(this.bossView.halo);
 
     const vig = new Texture({ source: new CanvasSource({ resource: drawVignette(256) }) });
     this.vignette = new Sprite(vig);
     this.vignette.anchor.set(0.5);
-    this.app.stage.addChild(this.vignette, this.overlay);
+    this.app.stage.addChild(this.vignette);
     this.resize(width, height, resolution);
   }
 
@@ -112,11 +165,11 @@ export class Renderer {
     // The clearing ends in black water: a soft dark band, then nothing.
     const g = this.rim;
     g.clear();
-    for (let i = 0; i < 7; i++) {
-      g.circle(0, 0, ARENA_R + 30 + i * 60).stroke({ width: 64, color: hex(P.void), alpha: 0.18 + i * 0.13 });
+    for (let i = 0; i < 16; i++) {
+      g.circle(0, 0, ARENA_R + 14 + i * 22).stroke({ width: 26, color: hex(P.void), alpha: 0.1 + i * 0.058 });
     }
-    g.circle(0, 0, ARENA_R + 700).stroke({ width: 900, color: hex(P.void), alpha: 1 });
-    g.circle(0, 0, ARENA_R - 4).stroke({ width: 3, color: hex(P.fen3), alpha: 0.5 });
+    g.circle(0, 0, ARENA_R + 760).stroke({ width: 800, color: hex(P.void), alpha: 1 });
+    g.circle(0, 0, ARENA_R - 2).stroke({ width: 2.5, color: hex(P.fen3), alpha: 0.45 });
   }
 
   resize(width: number, height: number, resolution: number): void {
@@ -128,8 +181,7 @@ export class Renderer {
     this.scale = Math.sqrt((width * height) / (420 * 880));
     this.ground.width = width;
     this.ground.height = height;
-    const vs = Math.max(width, height * 0.9) / 256;
-    this.vignette.scale.set(vs * 1.9, (height / 256) * 1.75);
+    this.vignette.scale.set((Math.max(width, height * 0.9) / 256) * 1.9, (height / 256) * 1.75);
   }
 
   /** Half extents of the visible world, for the simulation's spawn logic. */
@@ -150,20 +202,33 @@ export class Renderer {
     };
   }
 
+  applySettings(): void {
+    this.fx.maxParts = this.settings.reducedEffects ? 180 : 560;
+  }
+
   reset(sim: Sim): void {
     this.camX = sim.hero.x;
     this.camY = sim.hero.y;
     this.fx.clear();
     this.hero.reset();
+    this.bossView.root.visible = false;
+    this.bossView.halo.visible = false;
     this.stamp++;
     this.sweep(this.enemyViews, this.enemyFree);
     this.sweep(this.gemViews, this.gemFree);
     this.sweep(this.shotViews, this.shotFree);
+    this.sweep(this.poolViews, this.poolFree);
+    this.sweep(this.eshotViews, this.eshotFree);
+    this.sweep(this.hazViews, this.hazFree);
+    this.tele.clear();
+    this.bars.clear();
   }
 
   handleEvents(events: SimEvent[], sim: Sim): void {
     const fx = this.fx;
     const low = this.settings.reducedEffects;
+    const calm = this.settings.reducedFlashes;
+    const h = sim.hero;
     for (const ev of events) {
       switch (ev.t) {
         case 'boltCharge':
@@ -173,35 +238,87 @@ export class Renderer {
           fx.bolt(ev.x, ev.y, ev.big > 0, ev.evolved, ev.r, low);
           if (ev.big > 0) {
             this.shake(9, 0.35);
-            if (!this.settings.reducedFlashes) fx.screenFlash(0.5);
-          } else this.shake(2.2, 0.12);
+            if (!calm) fx.screenFlash(0.5, hex(P.storm3), ev.x, ev.y);
+          } else this.shake(1.8, 0.1);
           break;
         case 'arc':
           fx.arc(ev.x1, ev.y1, ev.x2, ev.y2, ev.ground);
+          break;
+        case 'hit':
+          if (ev.big && !low) fx.hitSpark(ev.x, ev.y);
           break;
         case 'death':
           fx.death(ev.x, ev.y, ev.r, low);
           break;
         case 'gem':
-          fx.pickup(ev.x, ev.y, ev.value);
+          fx.pickup(ev.x, ev.y, ev.kind === 1 ? -1 : ev.value);
           break;
         case 'heroHurt':
           this.shake(6, 0.2);
-          fx.hurt(sim.hero.x, sim.hero.y);
+          fx.hurt(h.x, h.y);
+          if (!calm) fx.screenFlash(0.28, C_DANGER, h.x, h.y);
           break;
         case 'levelup':
           this.hero.levelUp();
-          fx.levelUp(sim.hero.x, sim.hero.y);
+          fx.levelUp(h.x, h.y);
+          break;
+        case 'evolve':
+          this.hero.levelUp();
+          fx.evolve(h.x, h.y);
+          this.shake(7, 0.4);
+          break;
+        case 'cast':
+          fx.cast(ev.skill, this.hero.lanternX, this.hero.lanternY, ev.a);
           break;
         case 'shotEnd':
           fx.shotEnd(ev.x, ev.y, ev.r);
           break;
         case 'ring':
-          fx.ring(ev.x, ev.y, ev.r, hex(P.amber2));
+          if (ev.kind === 'bell') fx.bellRing(ev.x, ev.y, ev.r);
+          else if (ev.kind === 'roar') {
+            fx.ring(ev.x, ev.y, ev.r, hex(P.rim), 0.7);
+            this.shake(10, 0.6);
+          } else fx.ring(ev.x, ev.y, ev.r, hex(P.amber2), 0.45);
+          break;
+        case 'beam':
+          if (ev.charge > 0) fx.beamCharge(ev.x1, ev.y1, ev.x2, ev.y2, ev.w, ev.charge);
+          else {
+            fx.beamFire(ev.x1, ev.y1, ev.x2, ev.y2, ev.w, low);
+            this.shake(5, 0.2);
+          }
+          break;
+        case 'flask':
+          fx.flask(ev.x1, ev.y1, ev.x2, ev.y2, ev.r, ev.delay);
+          break;
+        case 'wispHit':
+          fx.wispHit(ev.x, ev.y);
           break;
         case 'flashfire':
-          fx.ring(ev.x, ev.y, ev.r, hex(P.storm1));
-          this.shake(6, 0.25);
+          fx.flashfire(ev.x, ev.y, ev.r, low);
+          this.shake(7, 0.3);
+          if (!calm) fx.screenFlash(0.3, hex(P.storm1), ev.x, ev.y);
+          break;
+        case 'shatter':
+          fx.shatter(ev.x, ev.y);
+          break;
+        case 'hazardHit':
+          fx.hazardHit(ev.x, ev.y, ev.r, ev.shape, ev.x2, ev.y2, ev.kind, low);
+          if (ev.kind >= 3) this.shake(ev.kind >= 4 ? 7 : 4, 0.25);
+          break;
+        case 'spawn':
+          fx.poof(ev.x, ev.y);
+          break;
+        case 'enemyShot':
+          fx.poof(ev.x, ev.y - 10);
+          break;
+        case 'bossPhase':
+          this.shake(12, 0.7);
+          if (!calm) fx.screenFlash(0.5, hex(P.rim), sim.boss?.x ?? h.x, sim.boss?.y ?? h.y);
+          break;
+        case 'bossDown':
+          fx.bossDown(ev.x, ev.y);
+          this.shake(16, 1.6);
+          if (!calm) fx.screenFlash(0.9, 0xffffff, ev.x, ev.y);
           break;
         default:
           break;
@@ -209,9 +326,9 @@ export class Renderer {
     }
   }
 
-  private sweep(map: Map<number, Sprite>, free: Sprite[]): void {
+  private sweep(map: Map<number, V>, free: V[]): void {
     for (const [id, v] of map) {
-      if ((v as any)._stamp !== this.stamp) {
+      if (v._stamp !== this.stamp) {
         v.visible = false;
         free.push(v);
         map.delete(id);
@@ -219,20 +336,30 @@ export class Renderer {
     }
   }
 
-  private view(map: Map<number, Sprite>, free: Sprite[], layer: Container, id: number): Sprite {
+  private view(map: Map<number, V>, free: V[], layer: Container, id: number): V {
     let v = map.get(id);
     if (!v) {
-      v = free.pop() ?? layer.addChild(new Sprite());
+      v = free.pop() ?? (layer.addChild(new Sprite()) as V);
       v.visible = true;
       v.alpha = 1;
       v.rotation = 0;
       v.tint = 0xffffff;
       v.scale.set(1);
+      v.blendMode = 'normal';
       map.set(id, v);
-      (v as any)._new = true;
+      v._new = true;
+      v._tex = '';
     }
-    (v as any)._stamp = this.stamp;
+    v._stamp = this.stamp;
     return v;
+  }
+
+  private setTex(v: V, name: string): void {
+    if (v._tex === name) return;
+    v._tex = name;
+    const t = this.atlas.get(name);
+    v.texture = t;
+    v.anchor.copyFrom(t.defaultAnchor ?? { x: 0.5, y: 0.5 });
   }
 
   frame(sim: Sim, dt: number): void {
@@ -241,6 +368,7 @@ export class Renderer {
     const h = sim.hero;
     const defeated = sim.phase === 'defeat';
     const live = sim.phase === 'playing';
+    const low = this.settings.reducedEffects;
 
     // camera
     const k = Math.min(1, dt * 9);
@@ -264,56 +392,96 @@ export class Renderer {
     this.ground.tilePosition.set(ox, oy);
 
     // culling window (world units)
-    const hw = this.width / 2 / s + 60;
-    const top = (this.height * this.heroAnchorY) / s + 80;
-    const bot = (this.height * (1 - this.heroAnchorY)) / s + 60;
+    const hw = this.width / 2 / s + 70;
+    const top = (this.height * this.heroAnchorY) / s + 110;
+    const bot = (this.height * (1 - this.heroAnchorY)) / s + 70;
+    const seen = (x: number, y: number, pad = 0) => {
+      const dx = x - this.camX;
+      const dy = y - this.camY;
+      return dx > -hw - pad && dx < hw + pad && dy > -top - pad && dy < bot + pad;
+    };
+
+    // ground pools
+    for (const p of sim.pools) {
+      if (!seen(p.x, p.y, p.r)) continue;
+      const v = this.view(this.poolViews, this.poolFree, this.groundFx, p.id);
+      if (v._new) {
+        v._new = false;
+        this.setTex(v, p.kind === 'cinder' ? 'cinder_pool' : p.kind === 'charged' ? 'charged' : 'scorch');
+        v.blendMode = p.kind === 'charged' ? 'add' : 'normal';
+        v.rotation = (p.id * 2.399) % 6.283;
+      }
+      v.position.set(p.x, p.y);
+      if (p.t < 0) {
+        v.alpha = 0;
+        continue;
+      }
+      const life = p.t / p.dur;
+      const grow = Math.min(1, p.t * 7);
+      const base = p.kind === 'scorch' ? p.r / 44 : p.r / 60;
+      v.scale.set(base * grow * (p.kind === 'charged' ? 1 + Math.sin(this.time * 30 + p.id) * 0.04 : 1));
+      v.alpha = (life > 0.8 ? (1 - life) / 0.2 : 1) * (p.kind === 'charged' ? 0.7 + Math.sin(this.time * 40 + p.id) * 0.3 : 1);
+      if (live && !low && p.kind === 'cinder' && Math.random() < dt * 22) this.fx.flame(p.x, p.y, p.r);
+      if (live && !low && p.kind === 'scorch' && Math.random() < dt * 8) this.fx.flame(p.x, p.y, p.r * 0.7);
+    }
+    this.sweep(this.poolViews, this.poolFree);
 
     // enemies
+    this.bars.clear();
+    let bossSeen = false;
     const es = sim.enemies;
     for (let i = 0; i < es.length; i++) {
       const e = es[i];
       if (e.dead) continue;
-      const dx = e.x - this.camX;
-      const dy = e.y - this.camY;
-      if (dx < -hw || dx > hw || dy < -top || dy > bot) continue;
+      if (e.boss) {
+        bossSeen = true;
+        this.bossView.update(e, sim, dt, this.time);
+        continue;
+      }
+      if (!seen(e.x, e.y, e.elite ? 60 : 0)) continue;
       this.drawEnemy(e);
     }
     this.sweep(this.enemyViews, this.enemyFree);
+    this.bossView.root.visible = bossSeen;
+    this.bossView.halo.visible = bossSeen;
 
-    // crystals
+    // crystals and pickups
     for (const g of sim.gems) {
-      const dx = g.x - this.camX;
-      const dy = g.y - this.camY;
-      if (dx < -hw || dx > hw || dy < -top || dy > bot) continue;
+      if (!seen(g.x, g.y)) continue;
       const v = this.view(this.gemViews, this.gemFree, this.gemLayer, g.id);
-      if ((v as any)._new) {
-        (v as any)._new = false;
-        v.texture = this.atlas.get(g.value >= 20 ? 'gem25' : g.value >= 4 ? 'gem5' : 'gem1');
-        v.anchor.set(0.5);
+      if (v._new) {
+        v._new = false;
+        this.setTex(v, g.kind === 1 ? 'heart' : g.value >= 20 ? 'gem25' : g.value >= 4 ? 'gem5' : 'gem1');
       }
       const pop = Math.min(1, g.age * 6);
       v.position.set(g.x, g.y - Math.sin(Math.min(1, g.age * 3) * Math.PI) * 10 + Math.sin(this.time * 3 + g.id) * 1.5);
-      v.scale.set(pop * (g.pulled ? 0.85 : 1));
+      v.scale.set(pop * (g.pulled ? 0.85 : 1) * (g.kind === 1 ? 1 + Math.sin(this.time * 6) * 0.08 : 1));
     }
     this.sweep(this.gemViews, this.gemFree);
 
     // hero shots
     for (const sh of sim.shots) {
       const v = this.view(this.shotViews, this.shotFree, this.shotLayer, sh.id);
-      if ((v as any)._new) {
-        (v as any)._new = false;
-        v.texture = this.atlas.get(sh.kind === 'lance' ? 'lance' : 'dart');
-        v.anchor.set(0.5);
-        v.blendMode = 'add';
+      if (v._new) {
+        v._new = false;
+        this.setTex(v, sh.kind === 'lance' ? 'lance' : sh.kind === 'glaive' ? 'glaive' : 'dart');
+        v.blendMode = sh.kind === 'glaive' ? 'normal' : 'add';
       }
       v.position.set(sh.x, sh.y);
-      v.rotation = Math.atan2(sh.vy, sh.vx);
-      if (live && !this.settings.reducedEffects && Math.random() < 0.5) this.fx.trail(sh.x, sh.y, hex(P.amber2));
+      if (sh.kind === 'glaive') {
+        v.rotation = this.time * 22 + sh.id;
+        v.scale.set(sh.r / 21);
+        if (live && !low && Math.random() < 0.6) this.fx.trail(sh.x, sh.y, hex(P.frost));
+      } else {
+        v.rotation = Math.atan2(sh.vy, sh.vx);
+        if (live && !low && Math.random() < 0.5) this.fx.trail(sh.x, sh.y, hex(P.amber2));
+      }
     }
     this.sweep(this.shotViews, this.shotFree);
 
-    // ember moths
+    // ember moths / firebirds
     const ms = sim.moths;
+    const evolvedMoths = !!sim.skill('moths')?.evolved;
     while (this.mothViews.length < ms.length) {
       const m = new Sprite(this.atlas.get('moth_a'));
       m.anchor.set(0.5);
@@ -328,20 +496,67 @@ export class Renderer {
       const m = ms[i];
       v.visible = true;
       v.position.set(m.x, m.y - 14);
-      v.texture = this.atlas.get(Math.floor(this.time * 14 + i) % 2 ? 'moth_a' : 'moth_b');
+      const flap = Math.floor(this.time * 14 + i) % 2 === 0;
+      v.texture = this.atlas.get(evolvedMoths ? (flap ? 'firebird_a' : 'firebird_b') : flap ? 'moth_a' : 'moth_b');
       v.rotation = m.a + (m.ring === 0 ? Math.PI : 0) + Math.PI / 2;
-      if (live && !this.settings.reducedEffects && Math.random() < 0.35) this.fx.trail(m.x, m.y - 14, hex(P.amber1));
+      if (live && !low && Math.random() < (evolvedMoths ? 0.8 : 0.35)) this.fx.trail(m.x, m.y - 14, hex(evolvedMoths ? P.amber2 : P.amber1));
     }
+
+    // wisps
+    const ws = sim.wisps;
+    while (this.wispViews.length < ws.length) {
+      const w = new Sprite(this.atlas.get('wisp_a'));
+      w.anchor.set(0.5);
+      this.wispViews.push(this.shotLayer.addChild(w));
+    }
+    for (let i = 0; i < this.wispViews.length; i++) {
+      const v = this.wispViews[i];
+      if (i >= ws.length) {
+        v.visible = false;
+        continue;
+      }
+      const w = ws[i];
+      v.visible = true;
+      v.position.set(w.x, w.y - 6);
+      v.texture = this.atlas.get(Math.floor(this.time * 9 + i) % 2 ? 'wisp_a' : 'wisp_b');
+      v.scale.x = w.vx < -5 ? -1 : 1;
+      if (live && !low && Math.random() < 0.4) this.fx.trail(w.x, w.y - 4, hex(P.mint));
+    }
+
+    // enemy projectiles
+    for (const sh of sim.eshots) {
+      if (!seen(sh.x, sh.y)) continue;
+      const v = this.view(this.eshotViews, this.eshotFree, this.teleSprites, sh.id);
+      if (v._new) {
+        v._new = false;
+        this.setTex(v, 'orb');
+      }
+      v.position.set(sh.x, sh.y);
+      v.rotation = this.time * 5 + sh.id;
+      v.scale.set((sh.r / 9) * (1 + Math.sin(this.time * 14 + sh.id) * 0.08));
+    }
+    this.sweep(this.eshotViews, this.eshotFree);
+
+    // telegraphed attacks: always drawn on top of effects so they are never hidden
+    this.drawHazards(sim.hazards);
 
     // hero
     this.hero.update(h, dt, defeated);
     this.hero.root.zIndex = h.y;
+    if (h.moving && live) {
+      this.stepT -= dt;
+      if (this.stepT <= 0) {
+        this.stepT = 0.29;
+        this.stepped = true;
+        if (!low) this.fx.dust(h.x, h.y);
+      }
+    } else this.stepT = 0.08;
     this.heroLight.position.set(this.hero.lanternX, this.hero.lanternY + 8);
     const flick = 1 + Math.sin(this.time * 9) * 0.04 + Math.sin(this.time * 23) * 0.03;
     this.heroLight.scale.set((defeated ? 0.9 : 2.3) * flick);
     this.heroLight.alpha = defeated ? 0.25 : 0.42 + (h.castT > 0 ? 0.25 : 0);
 
-    this.fx.update(dt, this.width, this.height);
+    this.fx.update(dt);
 
     const hs = this.toScreen(h.x, h.y - 16);
     this.vignette.position.set(hs.x, hs.y);
@@ -350,25 +565,95 @@ export class Renderer {
 
   private drawEnemy(e: Enemy): void {
     const v = this.view(this.enemyViews, this.enemyFree, this.ents, e.id);
-    const art = ENEMY_ART[e.kind] ?? FALLBACK;
-    if ((v as any)._new) {
-      (v as any)._new = false;
-      (v as any)._tex = '';
-    }
-    const frame = art.frames[Math.floor(e.age * art.fps + e.seed * 7) % art.frames.length];
-    const name = e.flash > 0 ? frame + '_f' : frame;
-    if ((v as any)._tex !== name) {
-      (v as any)._tex = name;
-      v.texture = this.atlas.get(name);
-      v.anchor.copyFrom(v.texture.defaultAnchor!);
-    }
+    const art = ENEMY_ART[e.kind];
+    v._new = false;
+    let frame = art.states?.[e.state];
+    if (!frame || !this.atlas.has(frame)) frame = art.frames[Math.floor(e.age * art.fps + e.seed * 7) % art.frames.length];
+    if (!this.atlas.has(frame)) frame = 'shade_a';
+    this.setTex(v, e.flash > 0 && this.atlas.has(frame + '_f') ? frame + '_f' : frame);
     const grow = Math.min(1, e.age * 5);
-    const wob = 1 + Math.sin(e.age * 6 + e.seed * 9) * art.bob;
+    let wob = 1 + Math.sin(e.age * 6 + e.seed * 9) * art.bob;
+    let sx = 1;
+    if (e.kind === 'bloat' && e.state === 1) {
+      // swelling before the blast
+      const p = 1 - Math.max(0, e.t) / 0.9;
+      sx = 1 + p * 0.28 + Math.sin(e.age * 40) * 0.03;
+      wob = sx;
+    } else if (e.kind === 'boar' && e.state === 1) {
+      sx = 1 + Math.sin(e.age * 50) * 0.03; // trembling wind-up
+    }
     v.position.set(e.x, e.y);
-    v.scale.set(e.face * grow * (2 - wob), grow * wob);
+    v.scale.set(e.face * grow * (2 - wob) * sx, grow * wob);
     v.zIndex = e.y;
     v.alpha = grow;
-    v.tint = e.freezeT > 0 ? 0x9fd8ff : e.chillT > 0 ? 0xc4e6ff : 0xffffff;
+    v.tint = e.freezeT > 0 ? 0x8fd0ff : e.chillT > 0 ? 0xbfe2ff : e.burnT > 0 ? 0xffc9a0 : 0xffffff;
+    if (e.elite) {
+      // elite health bar
+      const w = 56;
+      const y = e.y - e.r * 2.9;
+      this.bars.rect(e.x - w / 2 - 1.5, y - 1.5, w + 3, 8).fill({ color: 0x05060f, alpha: 0.8 });
+      this.bars.rect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 5).fill({ color: hex(P.rim), alpha: 1 });
+    }
+  }
+
+  private drawHazards(hazards: Hazard[]): void {
+    const g = this.tele;
+    g.clear();
+    const pulse = 0.75 + Math.sin(this.time * 16) * 0.25;
+    for (const z of hazards) {
+      const p = Math.min(1, z.t / z.warn);
+      const late = p > 0.7;
+      if (z.shape === 'circle') {
+        g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: 0.13 + p * 0.1 });
+        g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.2 + (late ? 0.12 * pulse : 0) });
+        g.circle(z.x, z.y, z.r).stroke({ width: late ? 3.5 : 2.5, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.75 + 0.25 * pulse });
+        // incoming object: a lobbed glob or a falling moon shard
+        if (z.kind === 1 || z.kind === 5) {
+          const v = this.view(this.hazViews, this.hazFree, this.teleSprites, z.id);
+          if (v._new) {
+            v._new = false;
+            this.setTex(v, z.kind === 5 ? 'moon_shard' : 'orb');
+          }
+          if (z.kind === 1) {
+            const x = z.x2 + (z.x - z.x2) * p;
+            const y = z.y2 + (z.y - z.y2) * p - Math.sin(p * Math.PI) * 90;
+            v.position.set(x, y);
+            v.scale.set(1.15 + Math.sin(p * Math.PI) * 0.5);
+            v.rotation = this.time * 9;
+          } else {
+            const q = Math.max(0, (p - 0.35) / 0.65);
+            v.position.set(z.x + (1 - q) * 60, z.y - (1 - q * q) * 520);
+            v.alpha = Math.min(1, q * 4);
+            v.rotation = 0.12;
+            v.scale.set(1.5);
+          }
+        }
+      } else if (z.shape === 'line') {
+        const dx = z.x2 - z.x;
+        const dy = z.y2 - z.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = (-dy / len) * z.r;
+        const ny = (dx / len) * z.r;
+        const quad = (f: number) => [z.x + nx, z.y + ny, z.x + dx * f + nx, z.y + dy * f + ny, z.x + dx * f - nx, z.y + dy * f - ny, z.x - nx, z.y - ny];
+        g.poly(quad(1)).fill({ color: C_DANGER, alpha: 0.12 + p * 0.1 });
+        g.poly(quad(p)).fill({ color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.2 + (late ? 0.12 * pulse : 0) });
+        g.poly(quad(1)).stroke({ width: late ? 3 : 2, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.7 + 0.3 * pulse });
+        // chevrons pointing the way the attack will travel
+        const ux = dx / len;
+        const uy = dy / len;
+        for (let d = 30 + ((this.time * 140) % 46); d < len - 10; d += 46) {
+          const cx = z.x + ux * d;
+          const cy = z.y + uy * d;
+          g.moveTo(cx - ux * 8 + nx * 0.55, cy - uy * 8 + ny * 0.55)
+            .lineTo(cx + ux * 5, cy + uy * 5)
+            .lineTo(cx - ux * 8 - nx * 0.55, cy - uy * 8 - ny * 0.55)
+            .stroke({ width: 2.5, color: C_DANGER_HOT, alpha: 0.55 });
+        }
+      } else {
+        g.circle(z.x, z.y, z.r).stroke({ width: z.ringW, color: C_DANGER, alpha: 0.15 + p * 0.2 });
+      }
+    }
+    this.sweep(this.hazViews, this.hazFree);
   }
 
   /** Renders one frame without advancing anything (paused / menus). */

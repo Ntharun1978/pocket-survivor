@@ -1,41 +1,81 @@
 import './styles.css';
+import './art/icons2';
 import { drawIconBackground, drawIconForeground, drawIconPreview } from './art/appicon';
-import { iconCanvas, iconIdFor } from './art/icons';
+import { iconCanvas } from './art/icons';
+import { AudioEngine } from './audio/audio';
 import { Joystick } from './input';
 import { Renderer } from './render/renderer';
-import { MAX_TIER, Sim } from './sim/sim';
-import type { Card, Input } from './sim/types';
+import { loadSave, recordRun, storeSave, type RunRecord, type SaveData } from './save';
+import { botInput, greedyPolicy } from './sim/bot';
+import { BOSS_TIME, MAX_PASSIVE, MAX_TIER, PASSIVES, SKILLS, STARTERS } from './sim/data';
+import { Sim, type RunSummary } from './sim/sim';
+import type { Card, Input, PassiveId, SimEvent, SkillId } from './sim/types';
+import { SoundMap } from './sound';
+import { $, button, cardEl, el, fmtNum, fmtTime, pips, slider, toggle, uiSound } from './ui/dom';
 
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const el = (tag: string, cls = '', text = ''): HTMLElement => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
+type Screen = 'title' | 'starter' | 'run' | 'cards' | 'paused' | 'settings' | 'grimoire' | 'results';
+
+interface DevHooks {
+  game: Game;
+  bot: boolean;
+  autoCards: boolean;
+  speed: number;
+  seed: number;
+  appIcon: (px: number) => { bg: string; fg: string; preview: string };
+  atlasPages: () => string[];
+}
+
+const EXTRA_SOURCES: Record<string, { name: string; icon: string }> = {
+  flashfire: { name: 'Flashfire', icon: 'flask' },
+  shatter: { name: 'Shatter', icon: 'bell' },
 };
-
-type Mode = 'title' | 'run' | 'paused' | 'over';
 
 class Game {
   renderer = new Renderer();
+  audio = new AudioEngine();
+  sound = new SoundMap(this.audio);
+  save: SaveData = loadSave();
   sim = new Sim({ seed: 1 });
   joy!: Joystick;
-  mode: Mode = 'title';
+  screen: Screen = 'title';
+  hooks: DevHooks | null = null;
+
   private input: Input = { mx: 0, my: 0 };
   private last = 0;
   private overlay = $('overlay');
   private hud = $('hud');
+  private banner = $('banner');
+  private coach = $('coach');
+  private fpsEl = $('fps');
+  private settingsFrom: 'title' | 'paused' = 'title';
+  private endT = -1; // countdown to the results screen once a run is decided
+  private cardsT = 0; // lets the level-up flourish play before the field freezes
+  private bannerT = 0;
+  private musicBoss = false;
+  private lastRecord: RunRecord | null = null;
+  private lastSummary: RunSummary | null = null;
+
+  // HUD nodes and the values they currently show
   private hudXp!: HTMLElement;
   private hudLevel!: HTMLElement;
   private hudHp!: HTMLElement;
   private hudHpFill!: HTMLElement;
   private hudHpText!: HTMLElement;
   private hudTime!: HTMLElement;
-  private shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1 };
-  private cardsOpen = false;
-  private overQueued = false;
-  private fpsEl = $('fps');
-  private frames: number[] = [];
+  private hudBuild!: HTMLElement;
+  private hudBoss!: HTMLElement;
+  private hudBossFill!: HTMLElement;
+  private shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1, build: '', boss: -2 };
+
+  // tutorial
+  private tutStep = -1;
+  private tutT = 0;
+  private tutMoved = 0;
+
+  // frame statistics for the Show FPS setting
+  private fAcc = 0;
+  private fN = 0;
+  private fMax = 0;
 
   async boot(): Promise<void> {
     const canvas = $<HTMLCanvasElement>('stage');
@@ -43,15 +83,24 @@ class Game {
     await this.renderer.init(canvas, w, h, dpr);
     this.joy = new Joystick(canvas, $('joy'), $('joy-knob'));
     this.buildHud();
+    this.applySettings();
+    uiSound.tap = () => this.audio.play('ui_tap');
+    uiSound.back = () => this.audio.play('ui_back');
+    // browsers and WebViews only allow sound after a touch
+    const unlock = () => this.audio.unlock();
+    window.addEventListener('pointerdown', unlock, { capture: true });
+    window.addEventListener('keydown', unlock, { capture: true });
     window.addEventListener('resize', () => this.onResize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.pause();
+      if (document.hidden) this.background();
+      else this.foreground();
     });
-    const w2 = window as any;
-    w2.__wwPause = () => this.pause();
-    w2.__wwResume = () => {
-      this.last = 0;
-    };
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') this.back();
+    });
+    const w2 = window as unknown as Record<string, unknown>;
+    w2.__wwPause = () => this.background();
+    w2.__wwResume = () => this.foreground();
     w2.__wwBack = () => this.back();
     w2.__wwInsets = (t: number, r: number, b: number, l: number) => {
       const s = document.documentElement.style;
@@ -61,8 +110,12 @@ class Game {
       s.setProperty('--inset-left', l + 'px');
     };
     if (__DEVHOOKS__) {
-      w2.__ww = {
+      this.hooks = {
         game: this,
+        bot: false,
+        autoCards: false,
+        speed: 1,
+        seed: 0,
         appIcon: (px: number) => ({
           bg: drawIconBackground(px).toDataURL('image/png'),
           fg: drawIconForeground(px).toDataURL('image/png'),
@@ -70,6 +123,7 @@ class Game {
         }),
         atlasPages: () => this.renderer.atlas.pages.map((c) => c.toDataURL('image/png')),
       };
+      w2.__ww = this.hooks;
     }
     this.showTitle();
     requestAnimationFrame((t) => this.loop(t));
@@ -82,159 +136,566 @@ class Game {
   private onResize(): void {
     const { w, h, dpr } = this.viewport();
     this.renderer.resize(w, h, dpr);
-    this.joy.release();
-  }
-
-  // ------------------------------------------------------------------ flow
-
-  private showTitle(): void {
-    this.mode = 'title';
-    this.hud.classList.add('hidden');
-    this.joy.setEnabled(false);
-    const o = this.overlay;
-    o.replaceChildren();
-    o.append(el('h1', 'title-xl', 'Wickwarden'), el('p', 'sub', 'Keep the last lantern burning.'));
-    const b = el('button', 'btn', 'Light the lantern');
-    b.addEventListener('click', () => this.startRun());
-    o.append(b);
-    o.append(el('p', 'sub', `v${__VERSION_NAME__} (${__VERSION_CODE__})`));
-    o.classList.add('open');
-  }
-
-  private startRun(): void {
-    this.sim = new Sim({ seed: (Date.now() & 0x7fffffff) || 1 });
     const v = this.renderer.viewHalf();
     this.sim.viewHW = v.hw;
     this.sim.viewHH = v.hh;
-    this.sim.chooseStarter('storm');
-    this.renderer.reset(this.sim);
-    this.overlay.classList.remove('open');
-    this.overlay.replaceChildren();
-    this.hud.classList.remove('hidden');
-    this.cardsOpen = false;
-    this.overQueued = false;
-    this.shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1 };
-    this.mode = 'run';
-    this.joy.setEnabled(true);
-    this.last = 0;
-  }
-
-  pause(): void {
     this.joy.release();
-    if (this.mode !== 'run' || this.sim.phase !== 'playing') return;
-    this.mode = 'paused';
-    this.joy.setEnabled(false);
-    const o = this.overlay;
-    o.replaceChildren();
-    o.append(el('h2', 'title-md', 'Paused'), el('p', 'sub', 'The night waits for you.'));
-    const b = el('button', 'btn', 'Resume');
-    b.addEventListener('click', () => this.resume());
-    o.append(b);
-    o.classList.add('open');
+    this.renderer.frame(this.sim, 0);
   }
 
-  resume(): void {
-    if (this.mode !== 'paused') return;
-    this.overlay.classList.remove('open');
+  private applySettings(): void {
+    const s = this.save.settings;
+    this.renderer.settings.shake = s.shake;
+    this.renderer.settings.reducedFlashes = s.reducedFlashes;
+    this.renderer.settings.reducedEffects = s.reducedEffects;
+    this.renderer.applySettings();
+    this.audio.setVolumes(s.music, s.sfx);
+    this.fpsEl.classList.toggle('hidden', !s.showFps);
+    document.body.classList.toggle('calm', s.reducedFlashes);
+  }
+
+  private haptic(ms: number): void {
+    if (!this.save.settings.haptics) return;
+    try {
+      (window as unknown as { AndroidBridge?: { haptic(ms: number): void } }).AndroidBridge?.haptic(ms);
+    } catch {
+      /* no bridge in a browser */
+    }
+  }
+
+  // ----------------------------------------------------------------- overlay
+
+  private open(cls: string, ...nodes: (Node | string)[]): void {
+    const o = this.overlay;
+    o.className = 'open ' + cls;
+    o.replaceChildren(...nodes);
+    o.scrollTop = 0;
+  }
+
+  private close(): void {
+    this.overlay.className = '';
     this.overlay.replaceChildren();
-    this.mode = 'run';
-    this.joy.setEnabled(true);
-    this.last = 0;
   }
 
-  /** Android Back. Returns true when the game handled it. */
-  back(): boolean {
-    if (this.mode === 'run' && this.sim.phase === 'playing') {
-      this.pause();
-      return true;
-    }
-    if (this.mode === 'paused') {
-      this.resume();
-      return true;
-    }
-    if (this.mode === 'run') return true; // choosing a card: Back does nothing
-    if (this.mode === 'over') {
-      this.showTitle();
-      return true;
-    }
-    return false; // title screen: leave the app
-  }
+  // ------------------------------------------------------------------- title
 
-  private showCards(): void {
-    this.cardsOpen = true;
+  private showTitle(): void {
+    this.screen = 'title';
+    this.hud.classList.add('hidden');
+    this.hideCoach();
+    this.banner.className = '';
     this.joy.setEnabled(false);
-    const o = this.overlay;
-    o.replaceChildren();
-    o.append(el('h2', 'title-md', `Level ${this.sim.hero.level - this.sim.pendingLevels + 1}`), el('p', 'sub', 'Choose one power'));
+    // a quiet clearing with Wick standing in it is the title backdrop
+    this.sim = new Sim({ seed: 7 });
+    this.renderer.reset(this.sim);
+    this.audio.setMusic('title');
+
+    const top = el('div', 'title-top');
+    top.append(el('div', 'title-kicker', 'The last lamplighter of the Gloamfen'), el('h1', 'title-xl', 'Wickwarden'));
+    const bottom = el('div', 'title-bottom');
+    const s = this.save;
+    if (s.runs > 0) {
+      const rec = el('div', 'title-record');
+      rec.append(
+        stat('Longest night', fmtTime(s.bestTime)),
+        stat('Best level', String(s.bestLevel)),
+        stat('Dawns', String(s.victories)),
+      );
+      bottom.append(rec);
+    } else bottom.append(el('p', 'sub', 'Hold the clearing until dawn. One thumb is all you need.'));
+    bottom.append(button('Light the lantern', 'btn', () => this.showStarter()));
+    const row = el('div', 'btn-row');
+    row.append(
+      button('Grimoire', 'btn ghost', () => this.showGrimoire()),
+      button('Settings', 'btn ghost', () => this.showSettings('title')),
+    );
+    bottom.append(row, el('div', 'version', `v${__VERSION_NAME__}`));
+    this.open('scene', top, bottom);
+  }
+
+  // ----------------------------------------------------------------- starter
+
+  private showStarter(): void {
+    this.screen = 'starter';
+    this.hud.classList.add('hidden');
+    this.joy.setEnabled(false);
+    this.sim = new Sim({
+      seed: (__DEVHOOKS__ && this.hooks?.seed) || (Date.now() & 0x7fffffff) || 1,
+      rerolls: this.save.victories > 0 ? 1 : 0,
+      tutorial: !this.save.tutorialDone,
+    });
+    const v = this.renderer.viewHalf();
+    this.sim.viewHW = v.hw;
+    this.sim.viewHH = v.hh;
+    this.renderer.reset(this.sim);
+    this.sound.reset();
+    this.musicBoss = false;
+    this.endT = -1;
+
     const wrap = el('div', 'cards');
-    const cards = this.sim.cards;
-    const els: HTMLElement[] = [];
-    cards.forEach((card, i) => {
-      const c = this.cardEl(card);
-      c.classList.add('locked');
+    const els: HTMLButtonElement[] = [];
+    STARTERS.forEach((id, i) => {
+      const d = SKILLS[id];
+      const card: Card = { kind: 'skill', id, title: d.name, tag: d.role, from: 0, to: 1, text: d.blurb, hint: '' };
+      const c = cardEl(card, 'starter');
+      const wins = this.save.starterWins[id] ?? 0;
+      if (wins > 0) c.append(el('div', 'card-badge', wins === 1 ? 'Seen the dawn' : `${wins} dawns`));
       c.addEventListener('click', () => {
-        if (c.classList.contains('locked')) return;
-        els.forEach((x, j) => {
-          x.classList.add('locked');
-          x.classList.add(j === i ? 'picked' : 'faded');
-        });
-        setTimeout(() => this.pickCard(i), 160);
+        if (els.some((x) => x.classList.contains('locked'))) return;
+        els.forEach((x, j) => x.classList.add('locked', j === i ? 'picked' : 'faded'));
+        this.audio.play('card_pick');
+        setTimeout(() => this.startRun(id), 200);
       });
       els.push(c);
       wrap.append(c);
     });
-    o.append(wrap);
-    o.classList.add('open');
-    // a thumb that was steering must not pick a card by accident
-    setTimeout(() => els.forEach((x) => x.classList.remove('locked')), 420);
+    this.open(
+      'dim',
+      el('h2', 'title-md', 'Choose your first light'),
+      el('p', 'sub', 'Nothing stirs until you choose. More powers come as you grow.'),
+      wrap,
+      button('Back', 'btn ghost small', () => this.showTitle(), true),
+    );
+    this.audio.play('card_show');
   }
 
-  private cardEl(card: Card): HTMLElement {
-    const c = el('button', `card k-${card.kind}`);
-    const icon = el('div', 'card-icon');
-    icon.append(iconCanvas(iconIdFor(card.kind, card.id), 152, card.kind));
-    if (card.kind === 'skill' || card.kind === 'passive') {
-      const pips = el('div', 'pips');
-      for (let p = 1; p <= MAX_TIER; p++) pips.append(el('i', 'pip' + (p <= card.from ? ' on' : p === card.to ? ' next' : '')));
-      icon.append(pips);
-    }
-    const body = el('div', 'card-body');
-    body.append(el('div', 'card-tag', card.tag), el('div', 'card-title', card.title), el('div', 'card-text', card.text));
-    if (card.hint) body.append(el('div', 'card-hint', card.hint));
-    c.append(icon, body);
-    return c;
+  private startRun(starter: SkillId): void {
+    if (this.screen !== 'starter') return;
+    this.sim.chooseStarter(starter);
+    this.close();
+    this.hud.classList.remove('hidden');
+    this.shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1, build: '', boss: -2 };
+    this.screen = 'run';
+    this.joy.setEnabled(true);
+    this.last = 0;
+    this.audio.setMusic('night');
+    this.audio.setIntensity(0);
+    this.tutMoved = 0;
+    if (!this.save.tutorialDone) this.tutorial(0);
+    else this.tutStep = -1;
   }
 
-  private pickCard(i: number): void {
-    this.sim.chooseCard(i);
-    if (this.sim.phase === 'levelup') {
-      this.showCards();
+  // ---------------------------------------------------------------- tutorial
+
+  private tutorial(step: number): void {
+    this.tutStep = step;
+    this.tutT = 0;
+    const c = this.coach;
+    if (step > 3) {
+      this.hideCoach();
+      this.tutStep = -1;
+      if (!this.save.tutorialDone) {
+        this.save.tutorialDone = true;
+        storeSave(this.save);
+      }
       return;
     }
-    this.cardsOpen = false;
-    this.overlay.classList.remove('open');
-    this.overlay.replaceChildren();
+    const text = [
+      'Touch anywhere and drag to walk',
+      'Your powers strike on their own. Keep moving.',
+      'Gather the crystals that fall to grow stronger',
+      'Pink marks show where danger will land. Step out of them.',
+    ][step];
+    c.replaceChildren();
+    if (step === 0) {
+      const demo = el('div', 'coach-demo');
+      demo.append(el('i', 'coach-ring'), el('i', 'coach-thumb'));
+      c.append(demo);
+    } else if (step === 3) c.append(el('i', 'coach-mark'));
+    c.append(el('div', 'coach-text', text));
+    c.className = 'show';
+  }
+
+  private hideCoach(): void {
+    this.coach.className = '';
+  }
+
+  private updateTutorial(dt: number): void {
+    if (this.tutStep < 0) return;
+    this.tutT += dt;
+    const sim = this.sim;
+    switch (this.tutStep) {
+      case 0:
+        if (sim.hero.moving) this.tutMoved += dt;
+        if (this.tutMoved > 1.1) this.tutorial(1);
+        break;
+      case 1:
+        if (this.tutT > 4.5) this.tutorial(2);
+        break;
+      case 2:
+        if (sim.stats.gems >= 2 || this.tutT > 14) this.tutorial(3);
+        break;
+      default:
+        if (this.tutT > 5) this.tutorial(4);
+    }
+  }
+
+  // ------------------------------------------------------------------- pause
+
+  pause(): void {
+    this.joy.release();
+    if (this.screen !== 'run' || this.sim.phase !== 'playing') return;
+    this.screen = 'paused';
+    this.joy.setEnabled(false);
+    this.showPause();
+  }
+
+  private showPause(): void {
+    const sim = this.sim;
+    const info = el('div', 'stat-row');
+    info.append(stat('Time', fmtTime(sim.time)), stat('Level', String(sim.hero.level)), stat('Banished', fmtNum(sim.stats.kills)));
+    let armed = false;
+    const quit = button('Give up the night', 'btn ghost small', () => {
+      if (!armed) {
+        armed = true;
+        quit.textContent = 'Tap again to give up';
+        quit.classList.add('warn');
+        return;
+      }
+      this.finishRun();
+    });
+    this.open(
+      'dim',
+      el('h2', 'title-md', 'Paused'),
+      el('p', 'sub', 'The night waits for you.'),
+      info,
+      this.buildPanel(),
+      button('Resume', 'btn', () => this.resume()),
+      button('Settings', 'btn ghost', () => this.showSettings('paused')),
+      quit,
+    );
+  }
+
+  /** The powers currently carried, with tiers (pause and results screens). */
+  private buildPanel(): HTMLElement {
+    const h = this.sim.hero;
+    const panel = el('div', 'build');
+    for (const s of h.skills) {
+      const d = SKILLS[s.id];
+      const it = el('div', 'build-item' + (s.evolved ? ' evo' : ''));
+      it.append(iconCanvas(s.evolved ? s.id + '_evo' : s.id, 96, s.evolved ? 'evolve' : 'skill'));
+      it.append(s.evolved ? el('div', 'build-evo', 'Evolved') : pips(s.tier, 0, MAX_TIER));
+      it.append(el('div', 'build-name', s.evolved ? d.evoName : d.name));
+      panel.append(it);
+    }
+    for (const [id, lv] of Object.entries(h.passives) as [PassiveId, number][]) {
+      const it = el('div', 'build-item');
+      it.append(iconCanvas(id, 96, 'passive'), pips(lv, 0, MAX_PASSIVE), el('div', 'build-name', PASSIVES[id].name));
+      panel.append(it);
+    }
+    return panel;
+  }
+
+  resume(): void {
+    if (this.screen !== 'paused') return;
+    this.close();
+    this.screen = 'run';
     this.joy.setEnabled(true);
     this.last = 0;
   }
 
-  private showDefeat(): void {
-    this.mode = 'over';
-    this.joy.setEnabled(false);
-    const s = this.sim.summary();
-    const o = this.overlay;
-    o.replaceChildren();
-    o.append(
-      el('h2', 'title-md', 'The lantern gutters'),
-      el('p', 'sub', `Survived ${fmtTime(s.time)} · Level ${s.level} · ${s.kills} banished`),
-    );
-    const b = el('button', 'btn', 'Relight');
-    b.addEventListener('click', () => this.startRun());
-    o.append(b);
-    o.classList.add('open');
+  private background(): void {
+    this.joy.release();
+    this.pause();
+    this.audio.suspend();
   }
 
-  // ------------------------------------------------------------------- HUD
+  private foreground(): void {
+    this.last = 0;
+    this.audio.resume();
+  }
+
+  /** Android Back. Returns true when the game handled it. */
+  back(): boolean {
+    switch (this.screen) {
+      case 'run':
+        if (this.sim.phase === 'playing') this.pause();
+        return true;
+      case 'paused':
+        this.audio.play('ui_back');
+        this.resume();
+        return true;
+      case 'cards':
+        return true; // a choice is owed; Back must not skip it
+      case 'settings':
+        this.audio.play('ui_back');
+        this.leaveSettings();
+        return true;
+      case 'starter':
+      case 'grimoire':
+      case 'results':
+        this.audio.play('ui_back');
+        this.showTitle();
+        return true;
+      default:
+        return false; // title: leave the app
+    }
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  private showSettings(from: 'title' | 'paused'): void {
+    this.settingsFrom = from;
+    this.screen = 'settings';
+    const s = this.save.settings;
+    const commit = () => {
+      storeSave(this.save);
+      this.applySettings();
+    };
+    const list = el('div', 'settings');
+    const row = (label: string, note: string, control: HTMLElement) => {
+      const r = el('div', 'set-row');
+      const l = el('div', 'set-label');
+      l.append(el('div', 'set-name', label));
+      if (note) l.append(el('div', 'set-note', note));
+      r.append(l, control);
+      list.append(r);
+    };
+    row(
+      'Music',
+      '',
+      slider(s.music, (v, done) => {
+        s.music = v;
+        this.audio.setVolumes(s.music, s.sfx);
+        if (done) commit();
+      }),
+    );
+    row(
+      'Effects',
+      '',
+      slider(s.sfx, (v, done) => {
+        s.sfx = v;
+        this.audio.setVolumes(s.music, s.sfx);
+        if (done) {
+          commit();
+          this.audio.play('gem');
+        }
+      }),
+    );
+    const tg = (key: 'shake' | 'reducedFlashes' | 'reducedEffects' | 'showFps' | 'haptics') =>
+      toggle(s[key], (v) => {
+        s[key] = v;
+        commit();
+        if (key === 'haptics' && v) this.haptic(30);
+      });
+    row('Screen shake', '', tg('shake'));
+    row('Reduced flashes', 'Softens lightning and full-screen flashes', tg('reducedFlashes'));
+    row('Reduced effects', 'Fewer particles, for slower phones', tg('reducedEffects'));
+    row('Show FPS', 'Frame rate and frame time while you play', tg('showFps'));
+    row('Vibration', '', tg('haptics'));
+    this.open(
+      'dim',
+      el('h2', 'title-md', 'Settings'),
+      list,
+      button('Done', 'btn', () => this.leaveSettings(), true),
+      el('div', 'version', `Wickwarden v${__VERSION_NAME__} (build ${__VERSION_CODE__})`),
+    );
+  }
+
+  private leaveSettings(): void {
+    storeSave(this.save);
+    if (this.settingsFrom === 'paused') {
+      this.screen = 'paused';
+      this.showPause();
+    } else this.showTitle();
+  }
+
+  // ---------------------------------------------------------------- grimoire
+
+  private showGrimoire(): void {
+    this.screen = 'grimoire';
+    const s = this.save;
+    const rec = el('div', 'stat-grid');
+    rec.append(
+      stat('Nights', String(s.runs)),
+      stat('Dawns', String(s.victories)),
+      stat('Longest night', s.runs ? fmtTime(s.bestTime) : '-'),
+      stat('Best level', s.runs ? String(s.bestLevel) : '-'),
+      stat('Most banished', s.runs ? fmtNum(s.bestKills) : '-'),
+      stat('Fastest dawn', s.fastestWin ? fmtTime(s.fastestWin) : '-'),
+    );
+    const evo = el('div', 'grim-list');
+    for (const id of STARTERS) {
+      const d = SKILLS[id];
+      const found = s.evolutions.includes(id);
+      const it = el('div', 'grim-item' + (found ? ' found' : ''));
+      it.append(iconCanvas(found ? id + '_evo' : id, 112, found ? 'evolve' : 'skill'));
+      const b = el('div', 'grim-body');
+      b.append(
+        el('div', 'grim-name', found ? d.evoName : 'Undiscovered'),
+        el('div', 'grim-text', found ? d.evoText : `${d.name} has a greater form.`),
+        el('div', 'card-hint', `${d.name} at Tier ${MAX_TIER} + ${d.evoWith ? PASSIVES[d.evoWith].name : ''}`),
+      );
+      it.append(b);
+      evo.append(it);
+    }
+    const sec = el('div', 'grim-list');
+    const secrets: [string, string, string, string, string][] = [
+      ['shatter', 'Shatter', 'Lightning that lands on a chilled or frozen foe bursts the ice for half again the damage.', 'Something happens when the storm meets the cold.', 'bell'],
+      ['flashfire', 'Flashfire', 'Lightning that lands in a Cinder Flask pool detonates it in a wide blue blast.', 'Something happens when the storm meets burning oil.', 'flask'],
+    ];
+    for (const [key, name, text, tease, icon] of secrets) {
+      const found = s.secrets.includes(key);
+      const it = el('div', 'grim-item' + (found ? ' found' : ''));
+      it.append(iconCanvas(icon, 112, 'skill'));
+      const b = el('div', 'grim-body');
+      b.append(el('div', 'grim-name', found ? name : 'A secret'), el('div', 'grim-text', found ? text : tease));
+      it.append(b);
+      sec.append(it);
+    }
+    const perk = el('div', 'grim-perk' + (s.victories > 0 ? ' found' : ''));
+    perk.append(
+      el('div', 'grim-name', s.victories > 0 ? 'Second Thoughts' : 'Locked'),
+      el('div', 'grim-text', s.victories > 0 ? 'Once a night, redraw the three cards you are offered.' : 'See one dawn to earn a card redraw every night.'),
+    );
+    this.open(
+      'dim scroll',
+      el('h2', 'title-md', 'Grimoire'),
+      rec,
+      el('h3', 'title-sm', 'Evolutions'),
+      evo,
+      el('h3', 'title-sm', 'Secrets'),
+      sec,
+      el('h3', 'title-sm', 'Boon'),
+      perk,
+      button('Back', 'btn', () => this.showTitle(), true),
+    );
+  }
+
+  // ------------------------------------------------------------------- cards
+
+  private showCards(): void {
+    this.screen = 'cards';
+    this.cardsT = 0.45;
+    this.joy.setEnabled(false);
+    const sim = this.sim;
+    const cards = sim.cards;
+    const evolving = cards.some((c) => c.kind === 'evolve');
+    const level = sim.hero.level - sim.pendingLevels + 1;
+    const wrap = el('div', 'cards');
+    const els: HTMLButtonElement[] = [];
+    cards.forEach((card, i) => {
+      const c = cardEl(card, 'locked');
+      c.addEventListener('click', () => {
+        if (c.classList.contains('locked')) return;
+        els.forEach((x, j) => x.classList.add('locked', j === i ? 'picked' : 'faded'));
+        this.audio.play('card_pick');
+        setTimeout(() => this.pickCard(i), 170);
+      });
+      els.push(c);
+      wrap.append(c);
+    });
+    const nodes: (Node | string)[] = [
+      el('h2', 'title-md', evolving ? 'A power awakens' : `Level ${level}`),
+      el('p', 'sub', sim.pendingLevels > 1 ? `Choose one power. ${sim.pendingLevels - 1} more to come.` : 'Choose one power'),
+      wrap,
+    ];
+    let rr: HTMLButtonElement | null = null;
+    if (sim.hero.rerolls > 0) {
+      rr = button('Redraw cards', 'btn ghost small locked', () => {
+        if (rr!.classList.contains('locked')) return;
+        if (sim.reroll()) this.showCards();
+      });
+      nodes.push(rr);
+    }
+    this.open('dim cardscreen', ...nodes);
+    this.audio.play('card_show');
+    // a thumb that was steering must not pick a card by accident
+    setTimeout(() => {
+      els.forEach((x) => x.classList.remove('locked'));
+      rr?.classList.remove('locked');
+    }, 420);
+  }
+
+  private pickCard(i: number): void {
+    if (this.screen !== 'cards') return;
+    this.sim.chooseCard(i);
+    this.drainEvents(0);
+    if (this.sim.phase === 'levelup') {
+      this.showCards();
+      return;
+    }
+    this.close();
+    this.screen = 'run';
+    this.joy.setEnabled(true);
+    this.last = 0;
+    if (this.tutStep >= 0) this.tutorial(4);
+  }
+
+  // ----------------------------------------------------------------- results
+
+  private finishRun(): void {
+    const sum = this.sim.summary();
+    this.lastSummary = sum;
+    this.lastRecord = recordRun(this.save, sum);
+    this.showResults(sum, this.lastRecord);
+  }
+
+  private showResults(s: RunSummary, rec: RunRecord): void {
+    this.screen = 'results';
+    this.joy.setEnabled(false);
+    this.hud.classList.add('hidden');
+    this.hideCoach();
+    this.banner.className = '';
+    this.audio.setMusic(s.victory ? 'victory' : 'defeat');
+    const head = el('h2', 'title-lg' + (s.victory ? ' win' : ''), s.victory ? 'Dawn breaks' : 'The lantern gutters');
+    const sub = el(
+      'p',
+      'sub',
+      s.victory ? 'Noctua is put out. The Gloamfen sleeps until tomorrow.' : s.time >= BOSS_TIME ? 'The Hollow Moon still hangs over the fen.' : 'The Gloam closes in. Another night, lamplighter.',
+    );
+    const grid = el('div', 'stat-grid');
+    grid.append(
+      stat('Survived', fmtTime(s.time), rec.newBestTime),
+      stat('Level', String(s.level), rec.newBestLevel),
+      stat('Banished', fmtNum(s.kills), rec.newBestKills),
+      stat('Elites felled', String(s.eliteKills)),
+      stat('Bolts called', fmtNum(s.bolts)),
+      stat('Damage taken', fmtNum(s.damageTaken)),
+    );
+    const news = el('div', 'news');
+    if (rec.firstVictory) news.append(newsLine('Boon earned: Second Thoughts', 'Redraw your cards once every night.'));
+    if (rec.fastestWin) news.append(newsLine('Fastest dawn yet', fmtTime(s.time)));
+    for (const e of rec.newEvolutions) news.append(newsLine('New in the Grimoire', SKILLS[e].evoName));
+    for (const k of rec.newSecrets) news.append(newsLine('Secret found', EXTRA_SOURCES[k]?.name ?? k));
+
+    // damage by power
+    const dmg = el('div', 'dmg');
+    const rows = Object.entries(s.damageBy)
+      .filter(([k, v]) => k !== 'other' && (v ?? 0) > 0)
+      .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)) as [string, number][];
+    const total = rows.reduce((n, r) => n + r[1], 0) || 1;
+    const top = rows.length ? rows[0][1] : 1;
+    for (const [k, v] of rows) {
+      const sk = s.skills.find((x) => x.id === k);
+      const name = sk ? sk.name : (EXTRA_SOURCES[k]?.name ?? (SKILLS[k as SkillId]?.name || k));
+      const icon = sk ? (sk.evolved ? k + '_evo' : k) : (EXTRA_SOURCES[k]?.icon ?? k);
+      const r = el('div', 'dmg-row');
+      const bar = el('div', 'dmg-bar');
+      const fill = el('i');
+      fill.style.width = Math.max(2, (v / top) * 100) + '%';
+      bar.append(fill);
+      const mid = el('div', 'dmg-mid');
+      const line = el('div', 'dmg-line');
+      line.append(el('span', 'dmg-name', name), el('span', 'dmg-val', `${fmtNum(v)} · ${Math.round((v / total) * 100)}%`));
+      mid.append(line, bar);
+      r.append(iconCanvas(icon, 72, sk?.evolved ? 'evolve' : 'skill'), mid);
+      dmg.append(r);
+    }
+    const nodes: (Node | string)[] = [head, sub, grid];
+    if (news.childElementCount) nodes.push(news);
+    if (rows.length) nodes.push(el('h3', 'title-sm', 'Damage by power'), dmg);
+    nodes.push(el('h3', 'title-sm', 'Carried'), this.buildPanel());
+    const row = el('div', 'btn-row');
+    row.append(
+      button('Title', 'btn ghost', () => this.showTitle(), true),
+      button(s.victory ? 'Another night' : 'Relight', 'btn', () => this.showStarter()),
+    );
+    nodes.push(row);
+    this.open('dim scroll results' + (s.victory ? ' win' : ''), ...nodes);
+  }
+
+  // --------------------------------------------------------------------- HUD
 
   private buildHud(): void {
     const xp = el('div', 'hud-xp');
@@ -250,13 +711,23 @@ class Game {
     const pause = el('button', 'hud-pause');
     pause.append(el('i'), el('i'));
     pause.setAttribute('aria-label', 'Pause');
-    pause.addEventListener('click', () => this.pause());
+    pause.addEventListener('click', () => {
+      this.audio.play('ui_tap');
+      this.pause();
+    });
     row.append(this.hudLevel, this.hudHp, this.hudTime, pause);
-    this.hud.append(xp, row);
+    this.hudBuild = el('div', 'hud-build');
+    this.hudBoss = el('div', 'hud-boss hidden');
+    const bar = el('div', 'hud-boss-bar');
+    this.hudBossFill = el('i', 'hud-boss-fill');
+    bar.append(this.hudBossFill, el('i', 'tick t1'), el('i', 'tick t2'));
+    this.hudBoss.append(el('div', 'hud-boss-name', 'Noctua, the Hollow Moon'), bar);
+    this.hud.append(xp, row, this.hudBuild, this.hudBoss);
   }
 
   private updateHud(): void {
-    const h = this.sim.hero;
+    const sim = this.sim;
+    const h = sim.hero;
     const s = this.shown;
     const xp = Math.round((h.xp / h.xpNeed) * 200);
     if (xp !== s.xp) {
@@ -272,58 +743,199 @@ class Game {
       s.hp = hp;
       s.maxHp = h.maxHp;
       this.hudHpFill.style.transform = `scaleX(${Math.max(0, h.hp / h.maxHp)})`;
-      this.hudHpText.textContent = `${hp} / ${h.maxHp}`;
+      this.hudHpText.textContent = `${Math.max(0, hp)} / ${h.maxHp}`;
       this.hudHp.classList.toggle('low', h.hp / h.maxHp < 0.3);
     }
-    const sec = Math.floor(this.sim.time);
+    const sec = Math.floor(sim.time);
     if (sec !== s.sec) {
       s.sec = sec;
       this.hudTime.textContent = fmtTime(sec);
+      this.hudTime.classList.toggle('late', sec >= BOSS_TIME - 60 && sec < BOSS_TIME);
+    }
+    let sig = '';
+    for (const k of h.skills) sig += k.id + k.tier + (k.evolved ? 'e' : '') + ',';
+    for (const id in h.passives) sig += id + h.passives[id as PassiveId] + ',';
+    if (sig !== s.build) {
+      s.build = sig;
+      const kids: HTMLElement[] = [];
+      for (const k of h.skills) {
+        const it = el('div', 'hb' + (k.evolved ? ' evo' : ''));
+        it.append(iconCanvas(k.evolved ? k.id + '_evo' : k.id, 64, k.evolved ? 'evolve' : 'skill'), el('b', '', k.evolved ? '' : String(k.tier)));
+        kids.push(it);
+      }
+      if (Object.keys(h.passives).length) kids.push(el('div', 'hb-gap'));
+      for (const [id, lv] of Object.entries(h.passives)) {
+        const it = el('div', 'hb passive');
+        it.append(iconCanvas(id, 64, 'passive'), el('b', '', String(lv)));
+        kids.push(it);
+      }
+      this.hudBuild.replaceChildren(...kids);
+    }
+    const b = sim.boss;
+    const bv = b && b.hp > 0 ? Math.round((b.hp / b.maxHp) * 300) : -1;
+    if (bv !== s.boss) {
+      s.boss = bv;
+      this.hudBoss.classList.toggle('hidden', bv < 0);
+      if (bv >= 0) this.hudBossFill.style.transform = `scaleX(${bv / 300})`;
     }
   }
 
-  // ------------------------------------------------------------------ loop
+  private announce(text: string, sub: string, tone: string): void {
+    const b = this.banner;
+    b.replaceChildren(el('div', 'banner-title', text), el('div', 'banner-sub', sub));
+    b.className = '';
+    void b.offsetWidth; // restart the entrance animation
+    b.className = 'show tone-' + tone;
+    this.bannerT = tone === 'boss' ? 3.6 : 2.8;
+  }
+
+  // -------------------------------------------------------------------- loop
+
+  /** Feeds pending simulation events to the picture, the sound and the HUD. */
+  private drainEvents(simDt: number): void {
+    const sim = this.sim;
+    const evs = sim.events;
+    if (evs.length) {
+      this.renderer.handleEvents(evs, sim);
+      this.sound.handle(evs, sim);
+      for (const ev of evs) this.onEvent(ev);
+      evs.length = 0;
+    }
+    this.sound.tick(simDt, sim);
+  }
+
+  private onEvent(ev: SimEvent): void {
+    switch (ev.t) {
+      case 'announce':
+        this.announce(ev.text, ev.sub, ev.tone);
+        if (ev.tone !== 'wave') this.haptic(40);
+        break;
+      case 'evolve':
+        this.announce(SKILLS[ev.skill].evoName, `${SKILLS[ev.skill].name} has evolved`, 'good');
+        this.haptic(60);
+        break;
+      case 'heroHurt':
+        this.haptic(25);
+        break;
+      case 'bossPhase':
+        if (ev.phase === 2) this.announce('Eclipse', 'The moon dives. Watch the pink line.', 'boss');
+        else if (ev.phase === 3) this.announce('Hollow', 'It anchors and sweeps its beams', 'boss');
+        this.haptic(50);
+        break;
+      case 'bossDown':
+        this.audio.setMusic('none');
+        this.haptic(120);
+        break;
+      case 'victory':
+        this.endT = 0.5;
+        break;
+      case 'defeat':
+        this.audio.setMusic('none');
+        this.haptic(150);
+        this.endT = 1.7;
+        break;
+      default:
+        break;
+    }
+  }
 
   private loop(ts: number): void {
     requestAnimationFrame((t) => this.loop(t));
     if (this.last === 0) this.last = ts;
-    let dt = (ts - this.last) / 1000;
+    const raw = (ts - this.last) / 1000;
     this.last = ts;
-    if (dt > 0.1) dt = 0.1;
-    if (dt < 0) dt = 0;
-
-    if (this.mode === 'paused') return;
+    const dt = Math.max(0, Math.min(0.1, raw));
     const sim = this.sim;
-    if (this.mode === 'run') {
-      if (sim.phase === 'playing') {
-        this.joy.read(this.input);
-        let left = dt;
-        while (left > 1e-5) {
-          const d = Math.min(left, 1 / 50);
-          sim.step(d, this.input);
-          left -= d;
-          if (sim.phase !== 'playing') break;
+    const hooks = __DEVHOOKS__ ? this.hooks : null;
+
+    switch (this.screen) {
+      case 'run': {
+        let simDt = 0;
+        if (sim.phase === 'playing') {
+          if (__DEVHOOKS__ && hooks?.bot) botInput(sim, this.input);
+          else this.joy.read(this.input);
+          let left = dt * (__DEVHOOKS__ && hooks ? hooks.speed : 1);
+          while (left > 1e-5) {
+            const d = Math.min(left, 1 / 50);
+            sim.step(d, this.input);
+            left -= d;
+            simDt += d;
+            if (__DEVHOOKS__ && hooks?.bot && sim.tick % 4 === 0) botInput(sim, this.input);
+            if (sim.phase !== 'playing') break;
+          }
         }
+        this.drainEvents(simDt);
+        this.updateTutorial(simDt);
+        this.updateHud();
+        if (this.bannerT > 0) {
+          this.bannerT -= dt;
+          if (this.bannerT <= 0) this.banner.classList.add('out');
+        }
+        if (!this.musicBoss && sim.boss) {
+          this.musicBoss = true;
+          this.audio.setMusic('boss');
+        } else if (!this.musicBoss) this.audio.setIntensity(Math.min(1, sim.time / (BOSS_TIME - 60)));
+        if (sim.phase === 'levelup') {
+          this.showCards();
+          if (__DEVHOOKS__ && hooks?.autoCards) {
+            this.sim.chooseCard(greedyPolicy(sim.cards, sim));
+            while (sim.phase === 'levelup') this.sim.chooseCard(greedyPolicy(sim.cards, sim));
+            this.close();
+            this.screen = 'run';
+            this.joy.setEnabled(true);
+          }
+        } else if (this.endT >= 0) {
+          this.endT -= dt;
+          if (this.endT < 0) this.finishRun();
+        }
+        this.renderer.frame(sim, dt);
+        break;
       }
-      this.renderer.handleEvents(sim.events, sim);
-      sim.events.length = 0;
-      if (sim.phase === 'levelup' && !this.cardsOpen) this.showCards();
-      if (sim.phase === 'defeat' && !this.overQueued) {
-        this.overQueued = true;
-        this.joy.setEnabled(false);
-        setTimeout(() => this.showDefeat(), 1100);
-      }
-      this.updateHud();
+      case 'cards':
+        // let the level-up flourish finish, then hold the field perfectly still
+        if (this.cardsT > 0) {
+          this.cardsT -= dt;
+          this.renderer.frame(sim, dt * Math.max(0, this.cardsT / 0.45));
+        }
+        break;
+      case 'paused':
+        break;
+      case 'settings':
+        if (this.settingsFrom === 'title') this.renderer.frame(sim, dt);
+        break;
+      case 'results':
+        break;
+      default:
+        // title, starter choice, grimoire: the clearing idles behind the menu
+        this.renderer.frame(sim, dt);
     }
-    this.renderer.frame(sim, dt);
-    this.frames.push(dt);
-    if (this.frames.length > 60) this.frames.shift();
+
+    if (this.save.settings.showFps) {
+      this.fAcc += raw;
+      this.fN++;
+      if (raw > this.fMax) this.fMax = raw;
+      if (this.fAcc >= 0.5) {
+        const ms = (this.fAcc / this.fN) * 1000;
+        this.fpsEl.textContent = `${Math.round(1000 / ms)} fps · ${ms.toFixed(1)} ms · worst ${(this.fMax * 1000).toFixed(0)} ms`;
+        this.fAcc = 0;
+        this.fN = 0;
+        this.fMax = 0;
+      }
+    }
   }
 }
 
-function fmtTime(sec: number): string {
-  const s = Math.floor(sec);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+function stat(label: string, value: string, best = false): HTMLElement {
+  const s = el('div', 'stat' + (best ? ' best' : ''));
+  s.append(el('div', 'stat-v', value), el('div', 'stat-l', label));
+  if (best) s.append(el('div', 'stat-best', 'New best'));
+  return s;
+}
+
+function newsLine(title: string, text: string): HTMLElement {
+  const n = el('div', 'news-line');
+  n.append(el('i', 'news-gem'), el('b', '', title), el('span', '', text));
+  return n;
 }
 
 const game = new Game();

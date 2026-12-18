@@ -7,7 +7,7 @@ export const MAX_ACTIVE_SLOTS = 5;
 export const MAX_PASSIVE_SLOTS = 4;
 export const BOSS_TIME = 600; // seconds on the survival clock
 export const HERO_BASE_SPEED = 152;
-export const HERO_BASE_HP = 100;
+export const HERO_BASE_HP = 120;
 export const HERO_BASE_PICKUP = 72;
 
 export interface SkillDef {
@@ -42,11 +42,11 @@ export const STORM = {
 
 export const MOTHS = {
   count: [2, 3, 3, 4, 6, 6],
-  dmg: [9, 10, 13, 15, 17, 24],
+  dmg: [13, 14, 16, 18, 20, 26],
   orbit: [62, 62, 70, 70, 66, 74],
   outer: [0, 0, 0, 0, 108, 128],
-  spin: [3.1, 3.1, 3.3, 3.8, 3.8, 4.2],
-  hitR: [15, 15, 16, 16, 17, 21],
+  spin: [3.6, 3.6, 3.7, 4.0, 4.0, 4.4],
+  hitR: [17, 17, 18, 18, 19, 22],
   hitCd: 0.45,
   knock: [40, 40, 70, 70, 80, 110],
   novaEvery: 5,

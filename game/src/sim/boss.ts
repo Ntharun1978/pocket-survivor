@@ -1,3 +1,4 @@
+import { ARENA_R } from './data';
 import { hold, moveToward } from './enemies';
 import type { Sim } from './sim';
 import type { Enemy } from './types';
@@ -109,7 +110,7 @@ export function updateBoss(sim: Sim, e: Enemy, dt: number): void {
     e.x += e.ax * 640 * dt;
     e.y += e.ay * 640 * dt;
     e.t2 -= dt;
-    if (e.t2 <= 0) {
+    if (e.t2 <= 0 || Math.hypot(e.x, e.y) > ARENA_R - 30) {
       e.state = 0;
       e.t = 1.3;
     }
@@ -146,8 +147,12 @@ export function updateBoss(sim: Sim, e: Enemy, dt: number): void {
   }
 
   // movement
-  if (phase === 3) hold(e, dt);
-  else if (d > 190) moveToward(e, h.x, h.y, e.speed * (phase === 2 ? 1.25 : 1), dt);
+  if (Math.hypot(e.x, e.y) > ARENA_R - 150) moveToward(e, 0, 0, e.speed * 1.6, dt); // never camps beyond the clearing
+  else if (phase === 3) {
+    // anchored, but it will not let the lamplighter simply walk away
+    if (d > 300) moveToward(e, h.x, h.y, e.speed * 0.9, dt);
+    else hold(e, dt);
+  } else if (d > 190) moveToward(e, h.x, h.y, e.speed * (phase === 2 ? 1.25 : 1), dt);
   else moveToward(e, e.x - dy, e.y + dx, e.speed * 0.6, dt); // circle at arm's length
 
   e.t -= dt;
