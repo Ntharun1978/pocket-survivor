@@ -26,7 +26,7 @@ export const SR = {
   intro: 3.2,
   phases: [0.66, 0.33],
   /** Her briar mantle: damage taken x (hide + hideOpen x open fraction of the floor). */
-  hide: 0.23,
+  hide: 0.24,
   hideOpen: 0.17,
 
   // the thorn grid
@@ -49,7 +49,7 @@ export const SR = {
   bloomFirst: 1.6,
   bloomEvery: 3.6,
   burnR: 160,
-  seedWarn: 0.9,
+  seedWarn: 0.92,
   seedLen: 480,
   seedHalf: 13,
   seedDmg: 12,
@@ -64,7 +64,7 @@ export const SR = {
   pollenPush: 420,
   pollenPushT: 0.6,
 
-  wheelWarn: 0.8,
+  wheelWarn: 0.82,
   wheelLen: 330,
   wheelIn: 34,
   wheelHalf: 18,

@@ -67,6 +67,8 @@ export interface SorrelArena {
   /** Fraction of the hall's floor that is open (no thorn): her mantle is thinner the more of it there is. */
   openFrac: number;
   insideN: number;
+  /** Steps (cells) from each cell to the nearest open floor (bots walk out of thorn by it). */
+  escape: Uint8Array;
 }
 
 export type SC = LevelCtx<SorrelArena>;
@@ -110,6 +112,7 @@ export function initArena(_sim: Sim): SorrelArena {
     minReach: 9999,
     openFrac: 1,
     insideN: inside.reduce((n, v) => n + v, 0),
+    escape: new Uint8Array(N * N),
   };
 }
 
@@ -160,40 +163,48 @@ export function reachable(a: SorrelArena, hx: number, hy: number, extra: number[
   for (let k = 0; k < N * N; k++) b[k] = !a.inside[k] || a.thorn[k] || a.pend[k] > 0 ? 1 : 0;
   for (let q = 0; q < count; q++) b[extra[q]] = 1;
   // start from the hero's cell, or the nearest open one
-  // start from the hero's cell; standing in thorn, from every open cell within 80
-  let head = 0;
-  let tail = 0;
-  const start = cellAt(hx, hy);
-  if (start >= 0 && !b[start]) {
+  // from the hero's cell; standing on thorn or marked thorn, every patch of open
+  // floor within 80 counts on its own and the smallest is the answer (he may step out on any side)
+  const flood = (start: number): number => {
+    let head = 0;
+    let tail = 0;
     queue[tail++] = start;
     b[start] = 2;
-  } else {
-    const hi = Math.floor((hx - ORG) / SR.cell);
-    const hj = Math.floor((hy - ORG) / SR.cell);
-    for (let dj = -2; dj <= 2; dj++)
-      for (let di = -2; di <= 2; di++) {
-        const i = hi + di;
-        const j = hj + dj;
-        if (i < 0 || j < 0 || i >= N || j >= N) continue;
-        const k = j * N + i;
-        if (b[k]) continue;
-        const [x, y] = cellXY(i, j);
-        if (Math.hypot(x - hx, y - hy) > 80) continue;
-        queue[tail++] = k;
-        b[k] = 2;
+    while (head < tail) {
+      const k = queue[head++];
+      const i = k % N;
+      const j = (k / N) | 0;
+      // eight ways: Wick can slip between two thorn cells that only meet at a corner
+      for (let dj = -1; dj <= 1; dj++) {
+        const jj = j + dj;
+        if (jj < 0 || jj >= N) continue;
+        for (let di = -1; di <= 1; di++) {
+          const ii = i + di;
+          if (ii < 0 || ii >= N) continue;
+          const o = jj * N + ii;
+          if (!b[o]) (b[o] = 2), (queue[tail++] = o);
+        }
       }
-    if (!tail) return 0;
-  }
-  while (head < tail) {
-    const k = queue[head++];
-    const i = k % N;
-    const j = (k / N) | 0;
-    if (i > 0 && !b[k - 1]) (b[k - 1] = 2), (queue[tail++] = k - 1);
-    if (i < N - 1 && !b[k + 1]) (b[k + 1] = 2), (queue[tail++] = k + 1);
-    if (j > 0 && !b[k - N]) (b[k - N] = 2), (queue[tail++] = k - N);
-    if (j < N - 1 && !b[k + N]) (b[k + N] = 2), (queue[tail++] = k + N);
-  }
-  return tail;
+    }
+    return tail;
+  };
+  const start = cellAt(hx, hy);
+  if (start >= 0 && !b[start]) return flood(start);
+  let best = Infinity;
+  const hi = Math.floor((hx - ORG) / SR.cell);
+  const hj = Math.floor((hy - ORG) / SR.cell);
+  for (let dj = -2; dj <= 2; dj++)
+    for (let di = -2; di <= 2; di++) {
+      const i = hi + di;
+      const j = hj + dj;
+      if (i < 0 || j < 0 || i >= N || j >= N) continue;
+      const k = j * N + i;
+      if (b[k]) continue;
+      const [x, y] = cellXY(i, j);
+      if (Math.hypot(x - hx, y - hy) > 80) continue;
+      best = Math.min(best, flood(k));
+    }
+  return best === Infinity ? 0 : best;
 }
 
 /**
@@ -361,6 +372,35 @@ export function late(c: SC, dt: number): void {
   const reach = reachable(a, h.x, h.y);
   if (reach < a.minReach) a.minReach = reach;
   a.openFrac = 1 - thornCount(a) / a.insideN;
+  if (grew || c.sim.tick % 15 === 0) escapeField(a);
+}
+
+/** Distance in cells from every cell to open floor (8-way). */
+function escapeField(a: SorrelArena): void {
+  const e = a.escape;
+  let tail = 0;
+  for (let k = 0; k < N * N; k++) {
+    if (a.inside[k] && !a.thorn[k] && !(a.pend[k] > 0)) {
+      e[k] = 0;
+      queue[tail++] = k;
+    } else e[k] = 255;
+  }
+  let head = 0;
+  while (head < tail) {
+    const k = queue[head++];
+    const i = k % N;
+    const j = (k / N) | 0;
+    for (let dj = -1; dj <= 1; dj++)
+      for (let di = -1; di <= 1; di++) {
+        const ii = i + di;
+        const jj = j + dj;
+        if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue;
+        const o = jj * N + ii;
+        if (e[o] !== 255) continue;
+        e[o] = e[k] + 1;
+        queue[tail++] = o;
+      }
+  }
 }
 
 /**
@@ -427,11 +467,14 @@ export function botScore(c: SC, px: number, py: number): number {
   const h = c.sim.hero;
   let s = 0;
   // the way there, not only the spot: thin walls must not be walked through
+  // beyond the rim is not somewhere to go (the walk would only be clamped back)
+  const pr = Math.hypot(px, py);
+  if (pr > SR.arenaR - HERO_R - 2) s -= 300 + (pr - SR.arenaR + HERO_R) * 6;
   for (const f of [0.35, 0.7, 1]) {
     const k = cellAt(h.x + (px - h.x) * f, h.y + (py - h.y) * f);
-    if (k < 0) continue;
-    if (a.thorn[k]) s -= 420;
-    else if (a.pend[k] > 0) s -= 160 + 120 * (1 - Math.min(1, a.pend[k]));
+    if (k < 0 || !a.inside[k]) continue;
+    if (a.thorn[k]) s -= 320 + 90 * Math.min(8, a.escape[k]);
+    else if (a.pend[k] > 0) s -= 160 + 120 * (1 - Math.min(1, a.pend[k])) + 40 * Math.min(8, a.escape[k]);
   }
   const k = cellAt(px, py);
   if (k < 0) return s;
