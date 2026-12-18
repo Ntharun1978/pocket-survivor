@@ -12,9 +12,127 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
-const out = path.resolve(process.argv[2] ?? path.join(root, '../docs/screenshots/v3/sheets/l01_mossjaw.png'));
+const argOut = process.argv.slice(2).find((x) => !x.startsWith('--'));
+const out = path.resolve(argOut ?? path.join(root, '../docs/screenshots/v3/sheets/' + (process.argv.includes('--live') ? 'l01_mossjaw_live.png' : 'l01_mossjaw.png')));
 const lv = path.join(root, 'src/modes/bossrush/levels/l01_mossjaw');
 const tmp = mkdtempSync(path.join(tmpdir(), 'l01sheet-'));
+const live = process.argv.includes('--live');
+const imp = (p) => JSON.stringify(path.join(root, p));
+const liveEntry = `
+import { Renderer } from ${imp('src/render/renderer.ts')};
+import { Sim } from ${imp('src/sim/sim.ts')};
+import { registerRules } from ${imp('src/sim/mode.ts')};
+import { botInput } from ${imp('src/sim/bot.ts')};
+import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight } from ${imp('src/modes/bossrush/fight.ts')};
+import { LEVEL } from ${imp('src/modes/bossrush/levels/l01_mossjaw/index.ts')};
+
+let f = null;
+registerRules({ id: 'sheet-l01', actives: ['storm'], starters: ['storm'], passives: ['bright'], init: () => ({
+  pacer: { update() {}, hpMul: () => 1 },
+  moveHero: (sim, mx, my, ml, dt) => fightMoveHero(f, sim, mx, my, ml, dt),
+  behave: (sim, e, dt, dx, dy, d, fr) => fightBehave(f, sim, e, dt, dx, dy, d, fr),
+  late: (sim, dt) => fightLate(f, sim, dt),
+  damageMod: (sim, e, a, src) => fightDamageMod(f, sim, e, a, src),
+  onEnemyDeath(sim, e) { if (fightDeath(f, sim, e)) sim.onBossDown(e); },
+  botScore: (sim, px, py) => LEVEL.arena.botScore(f.ctx, px, py),
+}) });
+
+const W = 390, H = 760;
+const canvas = document.createElement('canvas');
+document.body.appendChild(canvas);
+const R = new Renderer();
+await R.init(canvas, W, H, 1);
+R.resize(W, H, 1);
+let lv = null;
+R.loadMode({
+  background: LEVEL.view.background,
+  sprites: LEVEL.view.sprites,
+  groundTile: LEVEL.view.groundTile,
+  vignette: LEVEL.view.vignette,
+  create(ctx) {
+    lv = LEVEL.view.create(ctx);
+    return {
+      enemyArt: lv.enemyArt, eshotTex: lv.eshotTex ?? 'glow', heroLight: LEVEL.view.heroLight, danger: LEVEL.view.danger,
+      reset: (s) => lv.reset(s),
+      update: (sim, dt, cull, low, time) => lv.update(sim, f.ctx.a, dt, cull, low, time),
+      drawSpecial: (e, sim, dt, time) => lv.drawSpecial(e, sim, f.ctx.a, dt, time),
+      endSpecial: () => lv.endSpecial(),
+      drawHazard: (g, z, p, t) => lv.drawHazard(g, z, p, t),
+      event: (ev, sim, low, calm) => lv.event(ev, sim, low, calm),
+      destroy: () => lv.destroy(),
+    };
+  },
+});
+const sim = new Sim({ seed: 3, mode: 'sheet-l01' });
+sim.chooseStarter('storm');
+sim.skill('storm').tier = 2;
+f = startFight(sim, LEVEL, 1);
+sim.hero.x = 60; sim.hero.y = -40;
+R.reset(sim);
+const shots = [];
+const input = { mx: 0, my: 0 };
+const dt = 1 / 60;
+const a = f.ctx.a;
+const want = [
+  ['intro 0.5', () => a.act === 'intro' && a.actT >= 0.5],
+  ['intro 1.3', () => a.act === 'intro' && a.actT >= 1.3],
+  ['intro 2.6', () => a.act === 'intro' && a.actT >= 2.6],
+  ['tongue warn', () => a.act === 'tongue' && a.actT >= 0.8],
+  ['tongue lash', () => a.act === 'tongue' && a.tongue > 0.9],
+  ['hop crouch', () => a.act === 'hop' && a.actT >= 0.3],
+  ['hop air', () => a.act === 'hop' && a.actT >= 0.85],
+  ['hop land', () => a.act === 'hop' && a.actT >= 1.36],
+  ['stuck', () => a.act === 'hop' && a.actT >= 2.4],
+  ['croak warn', () => a.act === 'croak' && a.actT >= 0.9],
+  ['croak blast', () => a.act === 'croak' && a.actT >= 1.42],
+];
+let k = 0;
+let killAt = -1;
+for (let i = 0; i < 60 * 70 && shots.length < 15; i++) {
+  if (sim.phase === 'levelup') sim.chooseCard(0);
+  if (sim.tick % 4 === 0) botInput(sim, input);
+  // keep Wick near the toad so the frames show both
+  if (f.ctx.boss && a.act !== 'intro') {
+    const b = f.ctx.boss; const dx = b.x - sim.hero.x, dy = b.y - sim.hero.y; const d = Math.hypot(dx, dy);
+    if (d > 260) { input.mx = dx / d; input.my = dy / d; }
+  }
+  if (sim.phase === 'playing' || sim.winT > 0) sim.step(dt, input);
+  R.handleEvents(sim.events, sim);
+  sim.events.length = 0;
+  R.frame(sim, dt);
+  if (k < want.length && want[k][1]()) {
+    shots.push([want[k][0], canvas.toDataURL()]);
+    k++;
+    if (k === want.length) killAt = i + 30;
+  }
+  if (i === killAt && f.ctx.boss) sim.damage(f.ctx.boss, 1e6, 'storm');
+  if (killAt > 0 && i > killAt) {
+    const t = (i - killAt) / 60;
+    for (const [lab, at] of [['defeat 0.3', 0.3], ['defeat 1.3', 1.3], ['defeat 2.0', 2.0], ['defeat 2.6', 2.6]]) {
+      if (Math.abs(t - at) < 0.5 / 60 && !shots.some((s) => s[0] === lab)) shots.push([lab, canvas.toDataURL()]);
+    }
+  }
+}
+// grid them
+const cols = 5, sc = 0.72;
+const out = document.createElement('canvas');
+out.width = Math.ceil(cols * W * sc + 20);
+out.height = Math.ceil(Math.ceil(shots.length / cols) * (H * sc + 24) + 10);
+const c = out.getContext('2d');
+c.fillStyle = '#0a1410'; c.fillRect(0, 0, out.width, out.height);
+for (let i = 0; i < shots.length; i++) {
+  const img = new Image();
+  img.src = shots[i][1];
+  await img.decode();
+  const x = 10 + (i % cols) * W * sc, y = 10 + Math.floor(i / cols) * (H * sc + 24);
+  c.drawImage(img, x, y, W * sc - 6, H * sc);
+  c.fillStyle = '#cfe8c0'; c.font = '14px sans-serif'; c.fillText(shots[i][0], x + 4, y + H * sc + 16);
+}
+document.body.innerHTML = '';
+document.body.appendChild(out);
+window.__audio = { shots: shots.map((s) => s[0]) };
+window.__ready = true;
+`;
 
 const entry = `
 import { spriteToCanvas } from ${JSON.stringify(path.join(root, 'src/art/atlas.ts'))};
@@ -212,13 +330,13 @@ function wave(buf, x, y, w, h, name, st) {
   window.__ready = true;
 })().catch((e) => { console.error(String(e && e.stack || e)); window.__ready = true; });
 `;
-writeFileSync(path.join(tmp, 'entry.ts'), entry);
+writeFileSync(path.join(tmp, 'entry.ts'), live ? liveEntry : entry);
 const { build } = await import('vite');
 await build({
   root: tmp,
   configFile: false,
   logLevel: 'error',
-  build: { outDir: path.join(tmp, 'dist'), emptyOutDir: true, minify: false, lib: { entry: path.join(tmp, 'entry.ts'), formats: ['iife'], name: 'Sheet', fileName: () => 'sheet.js' } },
+  build: { outDir: path.join(tmp, 'dist'), emptyOutDir: true, minify: false, lib: { entry: path.join(tmp, 'entry.ts'), formats: ['es'], fileName: () => 'sheet.js' } },
 });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1500, height: 2140 } });
@@ -226,8 +344,8 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.setContent('<!doctype html><html><body style="margin:0;background:#000"></body></html>');
-await page.addScriptTag({ content: readFileSync(path.join(tmp, 'dist', 'sheet.js'), 'utf8') });
-await page.waitForFunction(() => window.__ready, null, { timeout: 20000 }).catch(() => {});
+await page.addScriptTag({ type: 'module', content: readFileSync(path.join(tmp, 'dist', 'sheet.js'), 'utf8') });
+await page.waitForFunction(() => window.__ready, null, { timeout: 120000 }).catch(() => {});
 mkdirSync(path.dirname(out), { recursive: true });
 await page.screenshot({ path: out, fullPage: true });
 console.log(JSON.stringify(await page.evaluate(() => window.__audio), null, 1));
