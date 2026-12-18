@@ -586,6 +586,36 @@ describe('wind, whiteout and avalanche', () => {
 // --------------------------------------------------------------- gatekeepers
 
 /** Brings the wain to a gate and lets the fight begin. */
+it('an elite still alive when the wain comes up to a gate breaks off: the two are never fought at once', () => {
+  for (const [kind, gateAt, bossKind] of [['quencher', TARN.at, 'tarnmother'], ['stag', CAIRN.at, 'auldcairn']] as const) {
+    const sim = lab(3, gateAt - 260);
+    const st = rs(sim);
+    const stay = (s: Sim) => walkTo(rs(s).wain.x + 30, rs(s).wain.y + 40)(s);
+    const e = tough(sim.spawnEnemy(kind, st.wain.x + 260, st.wain.y, 1));
+    e.t = 1e6; // it only has to be alive for this
+    const gems = sim.gems.length;
+    const kills = sim.stats.eliteKills;
+    const evs = run(sim, 8, stay);
+    // gone 170 short of the gate, without its reward, and the gatekeeper has not woken yet
+    expect(st.wain.u).toBeGreaterThan(gateAt - 170);
+    expect(st.wain.u).toBeLessThan(gateAt);
+    expect(sim.enemies.some((o) => o.kind === kind && !o.dead)).toBe(false);
+    expect(mev(evs, 'eliteFlee').length).toBe(1);
+    expect(evs.filter((v) => v.t === 'announce' && v.text.includes('slinks away')).length).toBe(1);
+    expect(sim.gems.length).toBe(gems);
+    expect(sim.stats.eliteKills).toBe(kills);
+    expect(sim.boss).toBeNull();
+    run(sim, 14, stay);
+    expect(sim.boss?.kind).toBe(bossKind);
+    expect(sim.enemies.filter((o) => (o.elite || o.boss) && !o.dead).length).toBe(1);
+  }
+  // with the elite already dead nothing is announced
+  const sim = lab(3, TARN.at - 260);
+  const evs = run(sim, 20, (s) => walkTo(rs(s).wain.x + 30, rs(s).wain.y + 40)(s));
+  expect(sim.boss?.kind).toBe('tarnmother');
+  expect(evs.some((v) => v.t === 'announce' && v.text.includes('slinks away'))).toBe(false);
+});
+
 function atGate(u: number, kind: string): { sim: Sim; boss: Enemy } {
   const sim = lab(3, u - 4);
   run(sim, 1.2, (s) => walkTo(rs(s).wain.x + 30, rs(s).wain.y + 40)(s));
@@ -1543,7 +1573,7 @@ describe('the card pool and whole climbs', () => {
     let evolved = 0;
     const winsBy: Record<string, number> = {};
     for (const starter of RIME_STARTERS) {
-      for (const seed of [1, 3, 5]) {
+      for (const seed of [1, 2, 3, 4]) {
         const sim = new Sim({ seed, mode: RIMEPASS });
         sim.chooseStarter(starter);
         let offers = 0;
@@ -1570,10 +1600,11 @@ describe('the card pool and whole climbs', () => {
         if (sum.skills.some((k) => k.evolved && (k.id === 'emberleash' || k.id === 'thawburst'))) evolved++;
       }
     }
-    expect(wins).toBeGreaterThanOrEqual(5);
+    // twelve climbs: more than half are won, each starter wins, and an own evolution is common
+    expect(wins).toBeGreaterThanOrEqual(7);
     for (const starter of RIME_STARTERS) expect(winsBy[starter] ?? 0, starter).toBeGreaterThanOrEqual(1);
-    expect(evolved).toBeGreaterThanOrEqual(4);
-  }, 120000);
+    expect(evolved).toBeGreaterThanOrEqual(5);
+  }, 180000);
 
   it('a won climb is the same climb again from the same seed', () => {
     const go = () => {

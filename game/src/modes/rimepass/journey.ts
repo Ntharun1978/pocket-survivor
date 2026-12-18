@@ -104,6 +104,28 @@ function elite(id: string, at: number, kind: string, title: string, sub: string)
   };
 }
 
+/**
+ * An elite and a gatekeeper are never fought at once: one that is still alive when the wain comes up to a
+ * gate breaks off and is gone, and its coal and its ember with it. If it is already dead, nothing happens.
+ */
+function breakOff(id: string, at: number, kind: string, name: string): Encounter<Sim> {
+  return {
+    id,
+    at,
+    start(sim) {
+      let gone = false;
+      for (const e of sim.enemies) {
+        if (e.kind !== kind || e.dead) continue;
+        e.xp = 0;
+        e.dead = true;
+        gone = true;
+        sim.emit({ t: 'm', k: 'eliteFlee', x: e.x, y: e.y, a: e.r, b: 0, c: 0, s: kind });
+      }
+      if (gone) sim.emit({ t: 'announce', text: `${name} slinks away`, sub: 'It will not face what waits ahead', tone: 'elite' });
+    },
+  };
+}
+
 /** The whole road, in order. */
 function script(): Encounter<Sim>[] {
   const W = EVENTS.whiteout.at;
@@ -113,6 +135,7 @@ function script(): Encounter<Sim>[] {
     legMark(1),
     { id: 'whiteout1', at: W[0], start: (sim) => startWhiteout(sim, rs(sim)) },
     elite('quencher', QUENCH.at, 'quencher', 'The Quencher', 'It drinks the fire. Hurt it while it inhales and it chokes'),
+    breakOff('quencherOff', TARN.at - 170, 'quencher', 'The Quencher'),
     gate('tarn', TARN.at, 'tarnmother', 'Tarnmother', 'Something long turns under the ice', 'The Tarnmother is still'),
     legMark(2),
     { id: 'avalanche1', at: A[0], start: (sim) => startAvalanche(sim, rs(sim)) },
@@ -120,6 +143,7 @@ function script(): Encounter<Sim>[] {
     legMark(3),
     elite('stag', STAG.at, 'stag', 'The Whitestag', 'Ice rises where it has charged. Warmth melts the pillars'),
     { id: 'whiteout2', at: W[1], start: (sim) => startWhiteout(sim, rs(sim)) },
+    breakOff('stagOff', CAIRN.at - 170, 'stag', 'The Whitestag'),
     gate('cairn', CAIRN.at, 'auldcairn', 'Auld Cairn', 'The oldest stones on the pass stand up', 'Auld Cairn is rubble'),
     legMark(4),
     { id: 'avalanche2', at: A[1], start: (sim) => startAvalanche(sim, rs(sim)) },

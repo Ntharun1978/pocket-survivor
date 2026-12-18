@@ -145,7 +145,7 @@ Source of truth for numbers: `game/src/modes/rimepass/data.ts`. Comparison with 
 |---|---|
 | Emberwain | walks the road at 18 u/s while Wick is inside the ring; stops otherwise, at waystations until the gift is taken, and at gates until the mid-boss falls. Radius 26; it shoulders Wick aside. |
 | Heat | 0–100, starts at 60. Burns 0.7/s while the wain walks. Coal lump +10. |
-| The fire mends | inside the Hearthring, while Heat is above 0, Wick regains 0.5 health/s (the Hearth Kettle gift adds 1/s). |
+| The fire mends | inside the Hearthring, while Heat is above 0, Wick regains 0.6 health/s (the Hearth Kettle gift adds 1.2/s). |
 | Hearthring radius | (120 + 1.3·Heat) × ring bonuses → 120 at Heat 0, 250 at Heat 100. At Heat 0 the wain crawls at half speed. |
 | Rime | 0–100. Outside every warm zone +10/s; inside −35/s. Warm zones: the ring, a Coalpot, a lit sky-brazier. On a first climb Rime builds and bites at half strength for 75 s. |
 | Rime effects | ≥40 Chilled: move −12%. ≥75 Numb: move −24%. 100 Frostbite: 7 health/s until warm. |
@@ -183,6 +183,7 @@ Coal sources: coal caches beside the road (3 lumps, every ~520 of height, 150–
 | 2300 | black ice (from 2320); Rimeskaters |
 | 3000 | Whiteout |
 | 3600 | **Elite: the Quencher** |
+| 4030 | if the Quencher still lives it breaks off and is gone, without its reward: an elite and a gatekeeper are never fought at once |
 | 4200 | **Gate: Tarnmother** (frozen lake, centre 440 above the gate) → gift, heart, coal, +10 max health |
 | 4300 | wind lanes; Galewings; Bergbacks from 4800 |
 | 5200 | Avalanche |
@@ -190,6 +191,7 @@ Coal sources: coal caches beside the road (3 lumps, every ~520 of height, 150–
 | 6500 | Driftmaws (buried on the road until 8450); Hushflakes from 7000 |
 | 7400 | **Elite: the Whitestag** |
 | 8000 | Whiteout |
+| 8430 | the same for the Whitestag |
 | 8600 | **Gate: Auld Cairn** (cairnfield) → gift, heart, coal |
 | 9000 | Avalanche; everything mixed |
 | 9340 | the summit comes into view (music and sky change) |
@@ -203,12 +205,12 @@ Pressure: spawn rate per leg `base[leg] × (1 + 0.25·minutesInLeg)` with base 0
 |---|---|---|---|---|---|---|
 | Rimeling | 14 | 62 | 7 | 11 | 1 | hops (0.34 s on, 0.3 s rest); a pack takes evenly spaced places around the hero (35% faster while taking them) and closes the circle, after 11 s at the latest |
 | Cinderthief | 22 | 86 | 5 | 12 | 3 | runs for the wain, latches 1.2 s (orange thread), steals 8 Heat, flees; killed carrying: drops the Heat it took + 1 lump; escapes at 700 |
-| Hailcaller | 40 | 40 | 6 | 14 | 4 | holds 300–380 from the hero; every 4.5 s hail on a marked circle (r 70, 1.1 s, 12 dmg) leaving a patch for 6 s: Rime +15/s even in the ring |
+| Hailcaller | 40 | 40 | 6 | 14 | 4 | holds 300–380 from the hero; every 4.5 s hail on a marked circle (r 70, 1.1 s, 12 dmg) leaving a patch for 6 s: Rime +15/s even in the ring. Aimed at Wick while he is in the ring; when he is more than 60 outside it, the hail falls just inside the ring's edge on his way back to the fire |
 | Bergback | 150 | 30 | 18 | 22 | 8 | Rimeplate: takes 20% damage until 1.5 s in a warm zone, regrows 3 s after leaving; stomp every 5 s when within 230: a band at r 96 (58 wide), 1.0 s warning; step in close or back out |
 | Rimeskater | 26 | 120 | 9 | 11 | 3 | circles at 300, shows a faint line for 0.6 s, then skates along it at 2.1× speed through where Wick was heading and 300 beyond, leaving black ice (9 s); rests 1.1 s |
 | Driftmaw | 60 | hop 120 | 20 | 16 | 6 | terrain, not an arrival: buried on the road every 230 of height between 6500 and 8450, a mound. Warmth makes it steam and wake groggy after 1.5 s (no bite); stepping within 60 of a hidden one in the cold: bite circle r 60, 0.7 s, 20 dmg. Awake it hops every 1.7 s onto a marked circle (r 34, 0.6 s, 16 dmg) |
 | Hushflake | 30 | 50 | 0 | 12 | 5 | threads to up to 3 other Rime within 200: they take 60% less damage; a thread cannot hold when either end is in warmth (ring, Coalpot, brazier); keeps 240–320 from the hero |
-| Galewing | 34 | 150 | 10 | 13 | 4 | circles at 230 for 2.4–4 s, then dives a marked lane (half-width 34, 440 long, 1.0 s warning); a hit throws the hero along the lane |
+| Galewing | 34 | 150 | 10 | 13 | 4 | takes its station 230 from Wick on the fire's side of him (it waits for that, 1.6 s longer at most), then dives a marked lane outward through him (half-width 34, 440 long, 1.0 s warning); a hit throws him 260 along the lane, out of the warmth. Only the dive hurts |
 | **The Quencher** (elite) | 2000 | 34 | 20 | 30 | 60 | Inhale 2.2 s: pulls the hero, drains 3 Heat/s from a wain within 320; 180 damage during an inhale staggers it (2.5 s, takes ×1.5) and there is no breath. Otherwise Breath: a marked lane 360 long, half-width 62, aimed at the hero, 1.0 s: 20 dmg, +50 Rime; if it covers the wain the ring is ×0.55 for 6 s. Rests 2 s. Drops coal pile, heart |
 | **The Whitestag** (elite) | 3000 | 60 | 22 | 26 | 70 | three charges in turn (marked lines, 0.7 s each, 520 long, re-aimed each time); each leaves a wall of ice pillars for 8 s that blocks the hero; pillars in a warm zone melt in 1 s. Then rests 2.5 s. Drops coal pile, heart |
 
@@ -233,7 +235,7 @@ Reward: Waystone gift, heart ember, coal pile (3), 14 crystals.
 
 ## Final boss: Vhaldrim, the Winter Coil
 
-HP 22000, fixed. Summit plateau: paving r 520 around the dead Skyhearth (which blocks, r 40); the wain waits 450 south of it. A serpent of ice: a head (weak point, full damage) and 15 body lengths that follow its path (35% of damage passes to the head; 12 contact damage; a wall for Wick). Three **sky-braziers** stand at r 250, 120° apart: standing beside one for 1.2 s lights it for 10 Heat. A lit brazier burns 20 s: a warm zone r 110 that also burns any length of the coil within 130 (40/s to Vhaldrim, credited to "Sky-braziers"). No other Rime arrives during this fight; what is left on the road breaks when the Coil wakes. A heart ember is left by the wain at each phase change.
+HP 22000, fixed. Summit plateau: paving r 520 around the dead Skyhearth (which blocks, r 40); the wain waits 450 south of it. A serpent of ice: a head (weak point, full damage) and 15 body lengths that follow its path (35% of damage passes to the head; 12 contact damage, at most once every 1.2 s; a wall for Wick). Three **sky-braziers** stand at r 250, 120° apart: standing beside one for 1.2 s lights it for 10 Heat. A lit brazier burns 20 s: a warm zone r 110 that also burns any length of the coil within 130 (40/s to Vhaldrim, credited to "Sky-braziers"). No other Rime arrives during this fight; what is left on the road breaks when the Coil wakes. A heart ember is left by the wain at each phase change.
 
 - **Entrance (3.4 s, cannot be hurt):** the body uncoils from the Skyhearth out to its circle; the name banner; its own bar (frost segments, ticks at 66% and 33%) and its own music.
 - **Phase 1 — The Coil (100–66%).** Circles at r 330; its body is a moving wall. *Frost breath:* the head stops; a sector is shown for 1.1 s, then a beam (400 long) turns through 90° in 2.8 s starting 0.4 rad behind Wick on the side it turns away from: step behind where it starts or out of reach (14 dmg, +30 Rime per touch). *Tail whip:* marked circle r 95 at the tail, 1.1 s, 22 dmg (only when Wick is near the tail). *Spine burst:* every other length glows 1 s, then throws icicles inward and outward; then the lengths between.
@@ -269,7 +271,7 @@ Four picks a climb (Waystone I, Tarnmother, Waystone II, Auld Cairn), three offe
 | Coal Scuttle | Heat burns 30% slower; coal gives +4 more |
 | Warm Stones | Rime thaws twice as fast; 3 s of grace before Rime starts outside |
 | Ember Lanterns | two lanterns on the wain each throw an ember at a foe in the ring every 1.2 s (20 dmg) |
-| Hearth Kettle | the fire mends three times as fast inside the ring (+1 health/s) |
+| Hearth Kettle | the fire mends three times as fast inside the ring (+1.2 health/s) |
 
 Taking a gift also mends 30 health.
 

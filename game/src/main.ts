@@ -797,6 +797,8 @@ class Game {
       this.banner.classList.add('out');
       this.bannerT = 0;
     }
+    // any other announcement waits behind the choice instead of showing through its heading
+    this.banner.classList.add('under');
     const level = sim.hero.level - sim.pendingLevels + 1;
     const wrap = el('div', 'cards');
     const els: HTMLButtonElement[] = [];
@@ -845,6 +847,7 @@ class Game {
       return;
     }
     this.close();
+    this.banner.classList.remove('under');
     this.screen = 'run';
     this.joy.setEnabled(true);
     this.last = 0;

@@ -226,7 +226,9 @@ export class RimeExtras {
         s.rotation = ((it.id * 2.399) % 0.9) - 0.45;
       }
       const grow = Math.min(1, it.dur === Infinity ? 1 : it.t * 6 + 0.3);
-      s.scale.set((it.r * 2.1) / 128 * grow, (it.r * 2.1) / 96 * 0.8 * grow);
+      // a skater's trail is laid in overlapping rounds so it reads as one streak, not as stepping stones
+      if (it.dur === Infinity) s.scale.set((it.r * 2.1) / 128 * grow, (it.r * 2.1) / 96 * 0.8 * grow);
+      else s.scale.set((it.r * 2.7) / 128 * grow, (it.r * 2.7) / 96 * 0.86 * grow);
       const left = it.dur === Infinity ? 1 - it.melt / 10 : 1 - it.t / it.dur;
       s.alpha = Math.max(0.15, Math.min(1, left * 2.2)) * 0.95;
     });
@@ -949,6 +951,12 @@ export class RimeExtras {
       case 'coilEgg':
         puff(ev.x, ev.y, 1.3);
         fx.tween(at.get('ring'), ev.x, ev.y, 0.4, C_ICE3, 1.2, 0.3, 0.9, 0, 1);
+        return true;
+      case 'eliteFlee':
+        // it goes back into the snow it came from
+        steam(ev.x, ev.y, 9);
+        fx.burst(ev.x, ev.y - 14, low ? 8 : 18, C_SNOW, 240, 0.5, 1.5, 160);
+        fx.ring(ev.x, ev.y, ev.a * 3.2, C_ICE3, 0.5);
         return true;
       case 'eggThaw':
         steam(ev.x, ev.y, 5);

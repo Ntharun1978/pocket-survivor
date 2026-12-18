@@ -541,6 +541,9 @@ body {
 #hud:has(.hud-boss:not(.hidden)) ~ #banner {
   top: calc(var(--sat) + 152px);
 }
+#banner.under {
+  visibility: hidden;
+}
 #banner.show {
   animation: banner-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.15) forwards;
 }

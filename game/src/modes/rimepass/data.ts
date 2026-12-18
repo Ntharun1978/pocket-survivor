@@ -571,5 +571,5 @@ export const GIFT = {
   stonesGrace: 3,
   lanternEvery: 1.2,
   lanternDmg: 20,
-  kettle: 1,
+  kettle: 1.2,
 };

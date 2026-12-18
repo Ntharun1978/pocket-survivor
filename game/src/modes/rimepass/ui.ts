@@ -307,7 +307,7 @@ export const RIMEPASS_UI: ModeUi = {
   resultsSub: (s) =>
     s.victory
       ? 'Winter lets go of the mountain. The light spreads down the pass.'
-      : `The Rime closes over the road ${height(s.extra.height ?? 0)} up, in ${LEG_NAMES[Math.max(0, LEGS.findIndex((g) => g > (s.extra.height ?? 0)) - 1)] ?? LEG_NAMES[4]}.`,
+      : `The Rime closes over the road ${height(s.extra.height ?? 0)} up, in ${LEG_NAMES[Math.max(0, LEGS.findIndex((g) => g >= (s.extra.height ?? 0)) - 1)] ?? LEG_NAMES[4]}.`,
   resultsStats: (s) => [
     [`Height of ${ROAD.total} m`, height(s.extra.height ?? 0)],
     ['Coal fed', String(s.extra.coal ?? 0)],
