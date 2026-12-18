@@ -209,8 +209,14 @@ export function arenaLate(c: LevelCtx<SextonArena>, dt: number): void {
     } else p.charge = Math.max(0, p.charge - dt * 2);
   }
 
-  // a lit post hushes every waiting bell near it
+  // fuses tick audibly in their last second (cosmetic events only)
   const hs = sim.hazards;
+  for (const z of hs) {
+    if (!isBell(z.kind)) continue;
+    const rem = z.warn - z.t;
+    for (const mark of [1, 0.5]) if (rem <= mark && rem + dt > mark) sev(sim, 'sx_tick', z.x, z.y, mark);
+  }
+  // a lit post hushes every waiting bell near it
   for (let i = hs.length - 1; i >= 0; i--) {
     const z = hs[i];
     if (!isBell(z.kind) || z.t >= z.warn) continue;
