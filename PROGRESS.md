@@ -4,6 +4,7 @@
 - **Current milestone:** 5 — final rebuild and handover (done)
 - **Current working build:** `dist/wickwarden.apk` — v1.0.0 (versionCode 5), 471906 bytes, sha256 `43426d9183e16a3d812a60b3d085078858925332ea9ed79a81ac0df4093c4594`
   - Link: https://github.com/Ntharun1978/pocket-survivor/blob/claude/tender-davinci-pvap9r/dist/wickwarden.apk
+  - Backup route: Actions run for the v1.0.0 build commit `768a5b7` succeeded — https://github.com/Ntharun1978/pocket-survivor/actions/runs/50213233259 (artifact `wickwarden-apk`, a zip holding `wickwarden.apk`). Every push on this branch since milestone 1 has a green run.
 - **Next concrete action:** install on a real phone and report back (fresh install, offline play, touch feel, sound, the Show FPS numbers). Then pick from the follow-up list below.
 
 ## Key decisions
