@@ -117,6 +117,9 @@ export interface SextonArena {
   py: number;
   /** Fight clock (copied from the level ctx). */
   t: number;
+  /** The brain's mode and seconds in it (the view animates from these). */
+  bmode: string;
+  bt: number;
   /** Where he fell and the bells that rang for him. */
   defeat: { x: number; y: number; t: number; bells: [number, number, number][] } | null;
 }
@@ -153,6 +156,8 @@ export function initArena(sim: Sim): SextonArena {
     px: sim.hero.x,
     py: sim.hero.y,
     t: 0,
+    bmode: 'intro',
+    bt: 0,
     defeat: null,
   };
   ARENAS.set(sim, a);
@@ -501,6 +506,10 @@ export const SEXTON_SPEC: BossSpec<SxS> = {
       return;
     }
     moveToward(e, s.tx, s.ty, SX.speed, dt);
+  },
+  always(c) {
+    c.s.a.bmode = c.brain.mode;
+    c.s.a.bt = c.brain.t;
   },
   onPhase(c, phase) {
     if (phase === 2) {
