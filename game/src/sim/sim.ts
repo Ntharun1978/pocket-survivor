@@ -52,6 +52,8 @@ export interface SimOptions {
   tutorial?: boolean;
   /** What the mode's saved record has unlocked for this run (the mode reads them). */
   perks?: string[];
+  /** Start data owned by the mode (where a run begins, a saved run to resume). Only that mode's init reads it. */
+  modeData?: unknown;
 }
 
 const LEVEL_CARDS: CardContext = { source: 'level', title: '', sub: '' };
@@ -97,6 +99,8 @@ export class Sim {
   winT = 0;
   tutorial: boolean;
   perks: string[];
+  /** The mode's own start data (SimOptions.modeData). */
+  modeData: unknown;
   /** Half extents of what the player can see, so spawns appear just off-screen. */
   viewHW = 215;
   viewHH = 440;
@@ -112,6 +116,7 @@ export class Sim {
     this.rng = new Rng(this.seed);
     this.tutorial = !!opts.tutorial;
     this.perks = opts.perks ?? [];
+    this.modeData = opts.modeData;
     for (let i = 0; i < GRID_N * GRID_N; i++) this.grid.push([]);
     this.hero = {
       x: 0,

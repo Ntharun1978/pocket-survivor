@@ -4,6 +4,13 @@ export class Rng {
   constructor(seed: number) {
     this.s = seed >>> 0 || 1;
   }
+  /** The generator's whole state (a saved run restores it exactly). */
+  get state(): number {
+    return this.s;
+  }
+  set state(v: number) {
+    this.s = v;
+  }
   next(): number {
     let t = (this.s += 0x6d2b79f5);
     t = Math.imul(t ^ (t >>> 15), t | 1);
