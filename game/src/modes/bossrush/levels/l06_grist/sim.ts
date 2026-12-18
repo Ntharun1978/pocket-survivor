@@ -127,8 +127,10 @@ export interface GristArena {
   throws: number;
   /** The stone grinds to a halt (boss down). */
   halting: boolean;
-  /** Counters for tests and the journal. */
+  /** Distance the floor has carried the hero (tests). */
   carried: number;
+  /** The boss's own state while it lives (the view reads poses from it). */
+  gs: GristS | null;
 }
 
 const ARENAS = new WeakMap<Sim, GristArena>();
@@ -174,6 +176,7 @@ export function initArena(sim: Sim): GristArena {
     throws: 0,
     halting: false,
     carried: 0,
+    gs: null,
   };
   ARENAS.set(sim, a);
   return a;
@@ -239,7 +242,7 @@ export function lateArena(c: LevelCtx<GristArena>, dt: number): void {
   const base = a.halting || intro ? 0 : a.dir * G.W;
   const tOut = base;
   const tIn = a.splitT > 0 ? -base : base;
-  const step = G.ACC * dt * (a.halting ? 0.35 : 1);
+  const step = G.ACC * dt * (a.halting ? 0.1 : 1);
   a.wOut += Math.max(-step, Math.min(step, tOut - a.wOut));
   a.wIn += Math.max(-step, Math.min(step, tIn - a.wIn));
   const dIn = a.wIn * dt;
@@ -327,6 +330,7 @@ export function onDefeat(c: LevelCtx<GristArena>): void {
   a.clouds.length = 0;
   a.riders.length = 0;
   a.chute = null;
+  a.gs = null;
 }
 
 /** For the automated player: lingering danger the engine does not know about. */
@@ -368,6 +372,11 @@ export interface GristS {
   tx: number;
   ty: number;
   levered: boolean;
+  /** Mirror of the brain for the view: mode, seconds in it, phase, attack in progress. */
+  mode: string;
+  bt: number;
+  phase: number;
+  cur: string;
 }
 
 type C = BossCtx<GristS>;
@@ -538,7 +547,23 @@ export const GRIST_SPEC: BossSpec<GristS> = {
   vary: 0.2,
   state(sim: Sim, e: Enemy): GristS {
     const a = ARENAS.get(sim) ?? initArena(sim);
-    const s: GristS = { a, rim: -Math.PI / 2, walkDir: 1, grooveSet: 1, pose: 'roar', poseT: 0, thrown: false, tx: 0, ty: 0, levered: false };
+    const s: GristS = {
+      a,
+      rim: -Math.PI / 2,
+      walkDir: 1,
+      grooveSet: 1,
+      pose: 'idle',
+      poseT: 0,
+      thrown: false,
+      tx: 0,
+      ty: 0,
+      levered: false,
+      mode: 'intro',
+      bt: 0,
+      phase: 1,
+      cur: '',
+    };
+    a.gs = s;
     [e.x, e.y] = rimPos(s);
     return s;
   },
@@ -572,6 +597,10 @@ export const GRIST_SPEC: BossSpec<GristS> = {
   always(c, dt) {
     const { sim, e, s, brain } = c;
     s.poseT += dt;
+    s.mode = brain.mode;
+    s.bt = brain.t;
+    s.phase = brain.phase;
+    s.cur = brain.current?.id ?? '';
     if (brain.mode === 'idle' && s.pose !== 'walk' && s.pose !== 'idle' && s.poseT > 0.6) setPose(s, brain.phase >= 2 ? 'walk' : 'idle');
     e.face = sim.hero.x >= e.x ? 1 : -1;
   },
