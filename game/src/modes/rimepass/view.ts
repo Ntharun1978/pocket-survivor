@@ -1,7 +1,7 @@
 // The Rimepass as it is drawn: blue snow under a paling sky, the road, the
 // Emberwain and its ring of firelight, frost creeping in from the edge of the
 // screen as Rime builds.
-import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js';
+import { CanvasSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { RIME_COIL_SPRITES } from './art/coil';
 import { RIME_MIDBOSS_SPRITES } from './art/midbosses';
 import { RimeExtras } from './extras';
@@ -48,6 +48,7 @@ const C_SNOW = 0xffffff;
 const STATIONS = [LEGS[1], LEGS[3]];
 
 /** Colour of the snow at the foot of the pass and at the summit: the day comes up as you climb. */
+const RING0 = 200;
 const DUSK = [0x9a, 0x9e, 0xd0];
 const DAWN = [0xda, 0xd2, 0xea];
 
@@ -145,7 +146,11 @@ class RimepassView implements ModeView {
   private extras: RimeExtras;
   private wain: WainView;
   private ringGlow: Sprite;
-  private ringG = new Graphics();
+  /** The ring's outline is drawn once at radius RING0 and then only scaled and faded: redrawing circles every frame was the mode's largest upload. */
+  private ringG = new Container();
+  private ringIn = new Graphics();
+  private ringOut = new Graphics();
+  private ringEmbers = [new Graphics(), new Graphics()];
   /** Chains, threads, swings: redrawn every frame, above the characters. */
   private over = new Graphics();
   private ringShown = 0;
@@ -165,6 +170,8 @@ class RimepassView implements ModeView {
   private stepSeen = 0;
   /** Tracks pressed into the snow by Wick and the wain. */
   private printG = new Graphics();
+  /** Footprints fade over many seconds, so they are redrawn eight times a second, not every frame. */
+  private printWait = 0;
   private prints: { x: number; y: number; t: number; r: number }[] = [];
   private printD = 0;
   private printSide = 1;
@@ -178,6 +185,17 @@ class RimepassView implements ModeView {
     this.ringGlow = new Sprite(at.get('warm_glow'));
     this.ringGlow.anchor.set(0.5);
     L.decals.addChild(this.printG);
+    this.ringIn.circle(0, 0, RING0).stroke({ width: 7, color: C_FIRE1, alpha: 0.12 }).circle(0, 0, RING0).stroke({ width: 2.5, color: C_FIRE1, alpha: 0.6 });
+    this.ringOut.circle(0, 0, RING0).stroke({ width: 7, color: C_FIRE1, alpha: 0.24 }).circle(0, 0, RING0).stroke({ width: 3.5, color: C_FIRE3, alpha: 0.95 });
+    for (let j = 0; j < 2; j++) {
+      const n = j ? 10 : 22;
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const rad = RING0 + Math.sin(k * 1.9) * 3;
+        this.ringEmbers[j].circle(Math.cos(a) * rad, Math.sin(a) * rad, k % 3 === 0 ? 2.6 : 1.7).fill({ color: k % 2 ? C_FIRE2 : C_FIRE3, alpha: 0.9 });
+      }
+    }
+    this.ringG.addChild(this.ringIn, this.ringOut, ...this.ringEmbers);
     L.groundFx.addChild(this.ringGlow, this.ringG);
     this.wain = new WainView(at, L);
     this.extras = new RimeExtras(ctx);
@@ -255,19 +273,17 @@ class RimepassView implements ModeView {
     this.ringGlow.position.set(rx, ry);
     this.ringGlow.scale.set((rr / 128) * 1.28 * flick);
     this.ringGlow.alpha = 0.5 + heat * 0.38;
-    const g = this.ringG;
-    g.clear();
     const out = !st.warm;
-    const pulse = out ? 0.6 + Math.sin(time * 9) * 0.4 : 0;
-    g.circle(rx, ry, rr * flick).stroke({ width: 7, color: C_FIRE1, alpha: 0.12 + pulse * 0.12 });
-    g.circle(rx, ry, rr * flick).stroke({ width: out ? 3.5 : 2.5, color: out ? C_FIRE3 : C_FIRE1, alpha: 0.6 + pulse * 0.35 });
+    this.ringG.position.set(rx, ry);
+    this.ringG.scale.set((rr * flick) / RING0);
+    this.ringIn.visible = !out;
+    this.ringOut.visible = out;
+    // outside the warmth the ring calls Wick back
+    if (out) this.ringOut.alpha = 0.62 + (0.6 + Math.sin(time * 9) * 0.4) * 0.38;
     // embers riding the edge of the warmth
-    const n = low ? 10 : 22;
-    for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + time * 0.22 + Math.sin(time * 0.7 + k) * 0.05;
-      const rad = rr * flick + Math.sin(time * 2.3 + k * 1.9) * 3;
-      g.circle(rx + Math.cos(a) * rad, ry + Math.sin(a) * rad, k % 3 === 0 ? 2.6 : 1.7).fill({ color: k % 2 ? C_FIRE2 : C_FIRE3, alpha: 0.9 });
-    }
+    this.ringEmbers[0].visible = !low;
+    this.ringEmbers[1].visible = low;
+    this.ringEmbers[low ? 1 : 0].rotation = time * 0.22;
 
     // ---- caches
     for (const ca of st.caches) {
@@ -408,18 +424,22 @@ class RimepassView implements ModeView {
         this.prints.push({ x: h.x + (-mvy / mv) * 3.2 * this.printSide, y: h.y + 1 + (mvx / mv) * 3.2 * this.printSide, t: 0, r: 2.6 });
       }
     }
-    const pg = this.printG;
-    pg.clear();
     const life = low ? 6 : 12;
-    let keep = 0;
-    for (const pr of this.prints) {
-      pr.t += dt;
-      if (pr.t >= life) continue;
-      this.prints[keep++] = pr;
-      if (Math.abs(pr.y - c.camY) > c.top + 20) continue;
-      pg.ellipse(pr.x, pr.y, pr.r, pr.r * 0.62).fill({ color: 0x3d4f8c, alpha: 0.3 * (1 - pr.t / life) });
+    for (const pr of this.prints) pr.t += dt;
+    this.printWait -= dt;
+    if (this.printWait <= 0) {
+      this.printWait = 0.125;
+      const pg = this.printG;
+      pg.clear();
+      let keep = 0;
+      for (const pr of this.prints) {
+        if (pr.t >= life) continue;
+        this.prints[keep++] = pr;
+        if (Math.abs(pr.y - c.camY) > c.top + 60) continue;
+        pg.ellipse(pr.x, pr.y, pr.r, pr.r * 0.62).fill({ color: 0x3d4f8c, alpha: 0.3 * (1 - pr.t / life) });
+      }
+      this.prints.length = keep;
     }
-    this.prints.length = keep;
 
     this.updateSnow(dt, c, low, time, R.width, R.height, R.scale);
     this.drawPointer(st, h, R, time);
@@ -786,7 +806,7 @@ class RimepassView implements ModeView {
     this.extras.destroy();
     this.wain.destroy();
     this.ringGlow.destroy();
-    this.ringG.destroy();
+    this.ringG.destroy({ children: true });
     this.printG.destroy();
     this.over.destroy();
     this.pointer.destroy();
