@@ -197,7 +197,7 @@ Coal sources: coal caches beside the road (3 lumps, every ~520 of height, 150–
 | 9340 | the summit comes into view (music and sky change) |
 | 9600 | **Summit: Vhaldrim, the Winter Coil** |
 
-Pressure: spawn rate per leg `base[leg] × (1 + 0.25·minutesInLeg)` with base 0.62 / 0.85 / 1.0 / 1.15 / 1.3, ramping from 45% over the first 70 s; alive cap 22 + 5·leg (+ up to 16 for dawdling); ×0.6 while an elite is on the road, ×0.3 during a gatekeeper fight (Rimelings, Rimeskaters and Galewings only), nothing at all during the Coil. Standard enemies' health ×(1 + 0.16·min + 0.02·min²) by the run clock; elites and bosses have fixed health, so their fights are the same length whenever the wain arrives. Kinds that wait to be hunted are capped alive: Hailcallers 2, Hushflakes 2, Bergbacks 2, Galewings 3, Cinderthieves 3, Rimeskaters 5. Dawdling makes a leg harder, so the road cannot be farmed. Bot climbs that win take 11–18 minutes.
+Pressure: spawn rate per leg `base[leg] × (1 + 0.25·minutesInLeg)` with base 0.62 / 0.85 / 1.0 / 1.15 / 1.3, ramping from 45% over the first 70 s; alive cap 22 + 5·leg (+ up to 16 for dawdling); ×0.6 while an elite is on the road, ×0.3 during a gatekeeper fight (Rimelings, Rimeskaters and Galewings only), nothing at all during the Coil. Standard enemies' health ×(1 + 0.16·min + 0.02·min²) by the run clock; elites and bosses have fixed health, so their fights are the same length whenever the wain arrives. Kinds that wait to be hunted are capped alive: Hailcallers 2, Hushflakes 2, Bergbacks 2, Galewings 3, Cinderthieves 3, Rimeskaters 5. Dawdling makes a leg harder, so the road cannot be farmed. Bot climbs that win take 11–24 minutes (median 14).
 
 ## Enemies (base stats)
 
@@ -216,7 +216,7 @@ Pressure: spawn rate per leg `base[leg] × (1 + 0.25·minutesInLeg)` with base 0
 
 ## Mid-bosses
 
-Both run on the shared boss framework (`game/src/sim/bossfw.ts`): an introduction during which the boss cannot be hurt (2.6 s / 2.6 s / 3.4 s) and no other invulnerable time, a weighted attack table (never the same attack twice in a row unless marked), specials forced once at health marks, an own bar. Every damaging mark gives at least 0.9 s of warning.
+A heart ember lies by the wain when each gatekeeper wakes, so nobody begins one of these fights on their last legs. Both run on the shared boss framework (`game/src/sim/bossfw.ts`): an introduction during which the boss cannot be hurt (2.6 s / 2.6 s / 3.4 s) and no other invulnerable time, a weighted attack table (never the same attack twice in a row unless marked), specials forced once at health marks, an own bar. Every damaging mark gives at least 0.9 s of warning.
 
 **Tarnmother** (HP 3400, fixed; frozen lake r 380 whose centre is 440 above the gate; the wain waits on the south shore). Moves under the ice as a shadow (takes 30% damage there; heated by fire 65%; the pick 100%).
 1. *Breach:* her shadow settles under the hero (never within 130 of the wain), cracks spread (circle r 70, 1.0 s, 24 dmg), she bursts out leaving a hole of open water (r 60, 12 s: Rime +40/s and 40% slower in it). Surfaced 4.2 s: full damage. May follow itself.

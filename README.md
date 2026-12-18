@@ -1,10 +1,14 @@
 # Wickwarden
 
-An original one-thumb survival game for Android. You are Wick, the last lamplighter of the Gloamfen: hold the clearing through one long night while the Gloam pours out of the black water, until Noctua, the Hollow Moon, comes down to put your lantern out. A run lasts about 11 to 13 minutes.
+An original one-thumb survival game for Android, with two modes chosen from a mode selection screen (v2.0.0).
+
+- **The Gloamfen.** You are Wick, the last lamplighter: hold the clearing through one long night while the Gloam pours out of the black water, until Noctua, the Hollow Moon, comes down to put your lantern out. A night lasts about 11 to 13 minutes. This is the v1.0.0 game, unchanged.
+- **The Rimepass.** Walk the Emberwain, an iron hearth on legs, up a frozen pass to relight the Skyhearth. The wain only walks while you stand in its ring of warmth; the cold outside it slows, numbs and bites; the ring is as large as the fire is fed. Two gatekeepers hold the road and the Winter Coil is wound around the summit. A climb lasts about 12 to 18 minutes.
 
 - **Download:** [`dist/wickwarden.apk`](dist/wickwarden.apk) (test-signed, personal use only)
 - **Design sheet:** [`DESIGN.md`](DESIGN.md) · **Progress and test log:** [`PROGRESS.md`](PROGRESS.md)
-- **Screenshots and recording:** [`docs/screenshots/`](docs/screenshots/README.md)
+- **Screenshots and recording:** [`docs/screenshots/`](docs/screenshots/README.md) (v2 set: [`docs/screenshots/v2/`](docs/screenshots/v2/README.md))
+- **How the two modes differ, and the originality audit:** [`docs/MODE_DIFFERENTIATION.md`](docs/MODE_DIFFERENTIATION.md) · **Notes for the next mode:** [`docs/BOSS_RUSH_NOTES.md`](docs/BOSS_RUSH_NOTES.md)
 - **What was made and what was sourced:** [`docs/CREDITS.md`](docs/CREDITS.md)
 
 ## Install on a phone
@@ -14,7 +18,7 @@ An original one-thumb survival game for Android. You are Wick, the last lampligh
 3. Play Protect may warn that it does not recognise the developer, because the app is signed with a throwaway test key. Choose **Install anyway** (sometimes under **More details**).
 4. Open **Wickwarden**. It needs no account, no network and no permissions.
 
-A newer build installs over an older one and keeps your save, because every build is signed with the same committed test key.
+A newer build installs over an older one and keeps your save, because every build is signed with the same committed test key. v2.0.0 installs over v1.0.0 and carries its records, unlocks and settings into the Gloamfen's record (checked in tests and in headless Chromium against a real v1.0.0 save; not yet on a phone). The v1.0.0 APK is kept at [`dist/archive/wickwarden-v1.0.0.apk`](dist/archive/wickwarden-v1.0.0.apk).
 
 ## How it is built
 
@@ -74,7 +78,8 @@ cd game && npm ci && npm run dev
 
 | Command (in `game/`) | What it does | Platform |
 |---|---|---|
-| `npm test` | Simulation tests: skills, tiers, enemies, boss, level-up freeze, saving and the v1 save migration, the mode registry, and exact replays of the recorded v1.0.0 nights | Node |
+| `npm test` | Simulation tests: skills, tiers, enemies, bosses, level-up freeze, saving and the v1 save migration, the mode registry, exact replays of the recorded v1.0.0 nights, and everything in the Rimepass (ring, Heat and Rime, every enemy, elite and boss attack, events, skills, gifts, whole bot climbs) | Node |
+| `RIME_DBG=1 BRIEF=1 SEEDS=1,2,3 npx vitest run tests/report/rimedbg` | Automated player climbs the Rimepass and prints what happened where | Node |
 | `BALANCE=1 SEEDS=1,2,3 npx vitest run tests/report --reporter=verbose --silent=false` | Automated player runs whole nights and prints a balance table | Node |
 | `npm run build:dev` | Bundle with test hooks (`dist-dev/`, never packaged) | — |
 | `node tools/smoke.mjs` | Plays the production bundle with real touch events | headless Chromium |
@@ -82,7 +87,9 @@ cd game && npm ci && npm run dev
 | `node tools/mode1-shots.mjs <dir>` | Mode 1 at the same moments as the v1.0.0 reference screenshots | headless Chromium |
 | `node tools/screenshots.mjs <dir> <w> <h>` | One bot-played night, captured for review | headless Chromium |
 | `node tools/record.mjs <out.webm>` | Short recording of ordinary play | headless Chromium |
-| `node tools/perf.mjs 1 full` | Stress test: 200+ enemies, five maxed skills, the boss | headless Chromium |
+| `node tools/perf.mjs 1 full` | Stress test, Gloamfen: 200+ enemies, five maxed skills, the boss | headless Chromium |
+| `node tools/perf-rimepass.mjs 1 full` | Stress test, Rimepass: 200 Rime around the wain in a whiteout, then the Winter Coil's last phase | headless Chromium |
+| `node tools/v2-shots.mjs <dir> [starter]` | The v2 screenshot set from real bot climbs of the Rimepass, frames caught on game events | headless Chromium |
 | `node tools/audio-check.mjs` | Renders every sound and track and checks levels | headless Chromium |
 
 Test hooks (`window.__ww`) exist only in the dev bundle; the production bundle that goes into the APK is compiled without them.

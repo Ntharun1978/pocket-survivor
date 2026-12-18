@@ -69,6 +69,9 @@ function gate(id: string, at: number, kind: string, title: string, sub: string, 
     start(sim) {
       spawnBoss(sim, kind);
       sim.emit({ t: 'announce', text: title, sub, tone: 'boss' });
+      // a heart ember waits by the wain: nobody has to begin a gatekeeper on their last legs
+      const w = rs(sim).wain;
+      sim.dropGem(w.x, w.y + 46, 0, 1);
     },
     done(sim) {
       const st = rs(sim);
