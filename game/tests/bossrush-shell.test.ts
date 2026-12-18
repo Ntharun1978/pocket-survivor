@@ -312,8 +312,7 @@ describe('Boss Rush card pool', () => {
       sim.chooseStarter(sim.mode.starters[0]);
       for (let n = 0; n < 120; n++) {
         sim.gainXp(sim.hero.xpNeed);
-        sim.pendingLevels = Math.max(sim.pendingLevels, 1);
-        sim.phase = 'playing';
+        sim.hero.hp = sim.hero.maxHp;
         sim.step(1 / 60, still);
         while (sim.phase === 'levelup') {
           for (const c of sim.cards) expect(BR_EXCLUSIVE.has(c.id), `${mode}:${c.id}`).toBe(false);
