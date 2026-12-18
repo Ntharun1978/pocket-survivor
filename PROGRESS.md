@@ -5,7 +5,7 @@
 - **Current milestone:** Phase 2 is complete (v2.0.0). **v2.1.0 adds three difficulty levels to both modes** (requested after playing v2.0.0) and is the delivered build.
 - **Current working build:** `dist/wickwarden.apk` — **v2.1.0** (versionCode 12), 594786 bytes, sha256 `10ecbc05d63676479f325760f186bbd959662497170dee5c43ae1dbaeabdf9b3`. Signed by the same certificate as v1.0.0 (SHA-256 `2291ab1a…566bfb07`), so it installs over v1.0.0, v2.0.0 and every interim build. v1.0.0 is kept at `dist/archive/wickwarden-v1.0.0.apk`.
   - Link: https://github.com/Ntharun1978/pocket-survivor/blob/claude/tender-davinci-pvap9r/dist/wickwarden.apk
-  - Actions runs: see the v2.1.0 entry below for this build; v2.0.0 final source `b7bc0b4` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50298941428 and final commit `8d1252c` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50302048450 (both success).
+  - Actions runs: v2.1.0 build commit `a69ceef` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50330455061 (success); v2.0.0 final source `b7bc0b4` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50298941428 and final commit `8d1252c` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50302048450 (both success).
 - **Not verified on Android:** nothing in this file is an Android result.
 - **Next concrete action:** play Hard and Brutal on a phone and say whether each needs to go further or come back; the dials are one table in `game/src/sim/difficulty.ts` (and the Rimepass's own values at the end of `game/src/modes/rimepass/data.ts`). The next phase is Boss Rush, see `docs/BOSS_RUSH_NOTES.md`.
 
