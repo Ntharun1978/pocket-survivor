@@ -294,6 +294,47 @@ body {
   background: linear-gradient(180deg, #ffb3d6, #ff5fa8 50%, #b8286e);
   transition: transform 0.2s ease-out;
 }
+/* the Rimepass's gatekeepers and the Winter Coil wear their own bars */
+.hud-boss[data-kind='tarnmother'] .hud-boss-name {
+  color: #d6f4ff;
+  text-shadow: 0 2px 5px #04101f, 0 0 14px rgba(90, 190, 255, 0.8);
+}
+.hud-boss[data-kind='tarnmother'] .hud-boss-bar {
+  border-color: #2f6fa8;
+  border-radius: 3px 12px 3px 12px;
+}
+.hud-boss[data-kind='tarnmother'] .hud-boss-fill {
+  background: linear-gradient(180deg, #e2f8ff, #6cc4f4 45%, #1f5c98);
+}
+.hud-boss[data-kind='auldcairn'] .hud-boss-name {
+  color: #ecebf5;
+  text-shadow: 0 2px 5px #0c0e18, 0 0 12px rgba(160, 170, 210, 0.8);
+  letter-spacing: 1px;
+}
+.hud-boss[data-kind='auldcairn'] .hud-boss-bar {
+  border-color: #6b7391;
+  border-radius: 2px;
+  height: 15px;
+}
+.hud-boss[data-kind='auldcairn'] .hud-boss-fill {
+  background: repeating-linear-gradient(90deg, #aab2cc 0 22px, #8990ad 22px 24px), #aab2cc;
+  box-shadow: inset 0 -5px 0 rgba(40, 46, 70, 0.35), inset 0 3px 0 rgba(255, 255, 255, 0.35);
+}
+.hud-boss[data-kind='vhaldrim'] .hud-boss-name {
+  color: #f1fbff;
+  font-size: 21px;
+  text-shadow: 0 2px 5px #020814, 0 0 18px rgba(150, 225, 255, 0.95);
+}
+.hud-boss[data-kind='vhaldrim'] .hud-boss-bar {
+  height: 17px;
+  border: 2px solid #bfefff;
+  border-radius: 9px 3px 9px 3px;
+  box-shadow: 0 0 12px rgba(120, 210, 255, 0.55);
+}
+.hud-boss[data-kind='vhaldrim'] .hud-boss-fill {
+  /* fifteen lengths of ice, like the body */
+  background: repeating-linear-gradient(100deg, #f4fdff 0 3px, #8fdcff 3px 16px, #3f8fc4 16px 24px, #172a52 24px 26px), #8fdcff;
+}
 .hud-boss-bar .tick {
   position: absolute;
   top: 0;

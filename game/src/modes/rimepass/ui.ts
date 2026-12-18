@@ -239,11 +239,20 @@ function updateHud(sim: Sim): void {
     const fill = (hud.wain as HTMLElement & { _fill?: HTMLElement })._fill;
     if (fill) fill.style.transform = `scaleX(${u / 500})`;
   }
+  const k = st.coil;
   const note =
     st.rimeStage === 3
       ? 'Frostbite! Get back to the fire'
-      : st.wain.halt === 'far' && sim.time > 2
-        ? 'The Emberwain waits for you'
+      : k && k.still > 0
+        ? 'Stillwinter! Reach warmth'
+        : st.stealT > 0
+          ? 'Auld Cairn holds the fire'
+          : st.fight === 'coil' && st.rimeStage === 0 && st.braziers.every((b) => b.lit <= 0)
+            ? 'Stand by a brazier to light it'
+            : st.white > 0
+              ? 'Whiteout: the ring is smaller'
+              : st.wain.halt === 'far' && sim.time > 2 && st.fight === ''
+                ? 'The Emberwain waits for you'
         : st.wain.heat <= 0
           ? 'The fire is out. Find coal'
           : st.rimeStage === 2
@@ -265,7 +274,7 @@ const height = (n: number) => `${Math.round(n)} m`;
 export const RIMEPASS_UI: ModeUi = {
   title: 'The Rimepass',
   kicker: 'Bring the fire to the summit',
-  description: 'A frozen pass, and a walking hearth that follows your lantern. Stay in its ring of warmth, keep it fed with coal, and climb. Preview build: the first two legs of the road.',
+  description: 'A frozen pass, and a walking hearth that follows your lantern. Stay in its ring of warmth, keep it fed with coal, and climb.',
   difficulty: 'Demanding',
   difficultyPips: 3,
   playLabel: 'Stoke the fire',
@@ -309,11 +318,17 @@ export const RIMEPASS_UI: ModeUi = {
     shock: { name: 'Thermal Shock', icon: 'shock' },
     web: { name: 'Web of Embers', icon: 'web' },
     wain: { name: 'The Emberwain', icon: 'wain' },
+    brazier: { name: 'Sky-braziers', icon: 'wain' },
     flashfire: { name: 'Flashfire', icon: 'flask' },
     shatter: { name: 'Shatter', icon: 'frost' },
   },
-  phaseBanner: () => null,
-  bossBar: (kind) => ({ name: kind, ticks: [] }),
+  phaseBanner: (kind, phase) => (kind !== 'vhaldrim' ? null : phase === 2 ? ['The Tightening', 'The coil draws in. It will dive across the summit'] : ['The Long Frost', 'It goes under the snow. Stillwinter is coming']),
+  bossBar: (kind) =>
+    kind === 'tarnmother'
+      ? { name: 'Tarnmother', ticks: [0.6, 0.3] }
+      : kind === 'auldcairn'
+        ? { name: 'Auld Cairn', ticks: [0.7, 0.35] }
+        : { name: 'Vhaldrim, the Winter Coil', ticks: [0.66, 0.33] },
   achievements: [
     { id: 'summit', name: 'Skyhearth Lit', text: 'Bring the fire to the summit.', icon: 'ach_summit', test: (m) => m.victories > 0 },
     { id: 'tarn', name: 'Icebreaker', text: 'Break the Tarnmother.', icon: 'ach_tarn', test: (_m, r) => !!r && (r.extra.tarn ?? 0) > 0 },

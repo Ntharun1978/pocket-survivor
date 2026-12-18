@@ -1,5 +1,6 @@
 import type { Sim } from '../../sim/sim';
-import { CACHE, LEGS, ROAD, roadX, WAIN } from './data';
+import type { BossBrain } from '../../sim/bossfw';
+import { CACHE, COIL, ICE, LEGS, ROAD, roadX, WAIN } from './data';
 
 /** The Emberwain: the walking hearth Wick escorts up the pass. */
 export interface Wain {
@@ -95,8 +96,169 @@ export interface Mods {
   lanterns: boolean;
 }
 
+/** A circle of warmth: the Hearthring, a Coalpot, a lit sky-brazier. */
+export interface Zone {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** Black ice. Static sheets lie on the Tarn; skaters leave short-lived trails. */
+export interface Ice {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  /** Infinity for a sheet that only warmth removes. */
+  dur: number;
+  /** Seconds spent in warmth so far. */
+  melt: number;
+}
+
+/** A gust across the pass: streaks first, then it blows. */
+export interface Wind {
+  id: number;
+  y: number;
+  dir: number;
+  t: number;
+  half: number;
+}
+
+/** Something the hero cannot walk through: an ice pillar, a boulder, the Skyhearth. */
+export interface Block {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  dur: number;
+  kind: string;
+  melt: number;
+}
+
+/** A Driftmaw still buried under the road. */
+export interface Maw {
+  id: number;
+  x: number;
+  y: number;
+  /** Seconds of warmth it has felt (it steams, then wakes). */
+  wake: number;
+  /** Counts down once it has been stepped on (the bite is on its way). */
+  bite: number;
+}
+
+export interface Thread {
+  ax: number;
+  ay: number;
+  bx: number;
+  by: number;
+}
+
+export interface Pot {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  dur: number;
+  tick: number;
+}
+
+/** Open water where the Tarnmother broke through. */
+export interface Hole {
+  id: number;
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  dur: number;
+}
+
+export interface Brazier {
+  x: number;
+  y: number;
+  /** Seconds of fire left. */
+  lit: number;
+  /** Seconds Wick has stood beside it. */
+  stand: number;
+}
+
+/** Damage that lands a moment after it was decided (a geyser on its way up). */
+export interface Delayed {
+  t: number;
+  x: number;
+  y: number;
+  r: number;
+  dmg: number;
+  src: string;
+  k: string;
+}
+
+/** What the view needs to know about the Winter Coil beyond its body parts. */
+export interface CoilState {
+  cx: number;
+  cy: number;
+  head: number;
+  /** Frost breath: 0 off, 1 warning, 2 burning. */
+  beam: number;
+  beamA: number;
+  beamDir: number;
+  /** 0..1 while the spines charge. */
+  glow: number;
+  under: boolean;
+  /** Seconds of Stillwinter warning gone by (0 = none). */
+  still: number;
+  spent: number;
+}
+
 export interface RimeState {
   wain: Wain;
+  zones: Zone[];
+  /** Where the Hearthring is centred (the wain, unless something has stolen the fire). */
+  ringX: number;
+  ringY: number;
+  ice: Ice[];
+  onIce: boolean;
+  winds: Wind[];
+  windT: number;
+  blocks: Block[];
+  maws: Maw[];
+  mawNext: number;
+  threads: Thread[];
+  shielded: Set<number>;
+  threadT: number;
+  pots: Pot[];
+  holes: Hole[];
+  braziers: Brazier[];
+  delayed: Delayed[];
+  /** A shove on Wick that dies away (an avalanche, a Galewing's wake). */
+  pushX: number;
+  pushY: number;
+  /** A steady pull on Wick for this step (an inhale, an undertow, the wind). */
+  dragX: number;
+  dragY: number;
+  /** Whiteout: seconds left of the warning and of the storm. */
+  whiteWarn: number;
+  white: number;
+  /** Avalanche: seconds since the rumble began (-1 = none), lanes still to fall, their places. */
+  avalT: number;
+  avalLanes: number[];
+  avalN: number;
+  /** The ring is choked (a Quencher's breath). */
+  chokeT: number;
+  /** Auld Cairn holds the fire. */
+  stealT: number;
+  stealId: number;
+  /** Rime is held off (a tier-five Thawburst). */
+  holdT: number;
+  brains: Map<number, BossBrain<any>>;
+  /** Which fight is on: '' | 'tarn' | 'cairn' | 'coil'. */
+  fight: string;
+  fightDone: number;
+  coil: CoilState | null;
+  summit: boolean;
+  webbed: boolean;
   rime: number;
   /** 0 clear, 1 chilled, 2 numb, 3 frostbite. */
   rimeStage: number;
@@ -156,9 +318,64 @@ export function cacheLayout(nextId: () => number): Cache[] {
   return out;
 }
 
+/** The sheets of black ice on the Frozen Tarn: the same on every climb. */
+export function iceLayout(nextId: () => number): Ice[] {
+  const out: Ice[] = [];
+  let k = 0;
+  for (let u = ICE.from; u < ICE.to; u += ICE.every, k++) {
+    const f = (((u * 0.7548) % 1) + 1) % 1;
+    const g = (((u * 0.5698) % 1) + 1) % 1;
+    const off = (k % 3 === 0 ? 0 : k % 3 === 1 ? -1 : 1) * (60 + f * 120);
+    out.push({ id: nextId(), x: roadX(u) + off, y: -u, r: ICE.r[0] + g * (ICE.r[1] - ICE.r[0]), t: 0, dur: Infinity, melt: 0 });
+  }
+  return out;
+}
+
 export function newState(sim: Sim): RimeState {
+  const ring = WAIN.ringBase + WAIN.ringPerHeat * WAIN.heat0;
+  const cx = roadX(ROAD.total);
+  const cy = -(ROAD.total + COIL.ahead);
   return {
-    wain: { x: roadX(0), y: 0, u: 0, heat: WAIN.heat0, ring: WAIN.ringBase + WAIN.ringPerHeat * WAIN.heat0, moving: false, halt: '', walk: 0, fed: 9, sw: 0, ringMul: 1 },
+    wain: { x: roadX(0), y: 0, u: 0, heat: WAIN.heat0, ring, moving: false, halt: '', walk: 0, fed: 9, sw: 0, ringMul: 1 },
+    zones: [{ x: roadX(0), y: 0, r: ring }],
+    ringX: roadX(0),
+    ringY: 0,
+    ice: iceLayout(() => sim.id()),
+    onIce: false,
+    winds: [],
+    windT: 4,
+    blocks: [{ id: sim.id(), x: cx, y: cy, r: 40, t: 0, dur: Infinity, kind: 'skyhearth', melt: 0 }],
+    maws: [],
+    mawNext: 0,
+    threads: [],
+    shielded: new Set(),
+    threadT: 0,
+    pots: [],
+    holes: [],
+    braziers: [0, 1, 2].map((k) => {
+      const a = -Math.PI / 2 + (k * Math.PI * 2) / 3;
+      return { x: cx + Math.cos(a) * COIL.brazierR, y: cy + Math.sin(a) * COIL.brazierR, lit: 0, stand: 0 };
+    }),
+    delayed: [],
+    pushX: 0,
+    pushY: 0,
+    dragX: 0,
+    dragY: 0,
+    whiteWarn: 0,
+    white: 0,
+    avalT: -1,
+    avalLanes: [],
+    avalN: 0,
+    chokeT: 0,
+    stealT: 0,
+    stealId: 0,
+    holdT: 0,
+    brains: new Map(),
+    fight: '',
+    fightDone: 0,
+    coil: null,
+    summit: false,
+    webbed: false,
     rime: 0,
     rimeStage: 0,
     warm: true,

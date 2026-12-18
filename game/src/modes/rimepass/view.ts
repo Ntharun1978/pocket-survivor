@@ -2,6 +2,9 @@
 // Emberwain and its ring of firelight, frost creeping in from the edge of the
 // screen as Rime builds.
 import { CanvasSource, Graphics, Sprite, Texture } from 'pixi.js';
+import { RIME_COIL_SPRITES } from './art/coil';
+import { RIME_MIDBOSS_SPRITES } from './art/midbosses';
+import { RimeExtras } from './extras';
 import { hex } from '../../art/palette';
 import type { Sim } from '../../sim/sim';
 import type { Enemy, Gem, Hazard, SimEvent } from '../../sim/types';
@@ -9,7 +12,7 @@ import type { Cull, EnemyArt, ModeView, ModeViewDef, ViewCtx } from '../types';
 import { RIME_ENEMY_SPRITES } from './art/enemies';
 import { RP } from './art/palette';
 import { drawRimeVignette, drawSnowTile, RIME_WORLD_SPRITES } from './art/world';
-import { HZ, LEASH, LEGS, RIME_ENEMIES, ROAD, roadX, WAIN } from './data';
+import { COIL, HZ, LEASH, LEGS, RIME_ENEMIES, ROAD, roadX, TARN, WAIN } from './data';
 import { hopPhase } from './enemies';
 import { RimeScenery } from './scenery';
 import { rs, type RimeState } from './state';
@@ -19,7 +22,18 @@ const ENEMY_ART: Record<string, EnemyArt> = {
   rimeling: { frames: ['rimeling_a'], fps: 1, bob: 0.03 },
   thief: { frames: ['thief_a', 'thief_b'], fps: 9, bob: 0.02 },
   caller: { frames: ['caller_a', 'caller_b'], fps: 2.2, bob: 0.03 },
+  bergback: { frames: ['bergback_a', 'bergback_b'], fps: 2.4, bob: 0.02 },
+  skater: { frames: ['skater_a', 'skater_b'], fps: 7, bob: 0.02, states: { 1: 'skater_c', 2: ['skater_b', 'skater_c'] } },
+  maw: { frames: ['maw_a', 'maw_b'], fps: 3, bob: 0.04, states: { 1: 'maw_c' } },
+  flake: { frames: ['flake_a', 'flake_b'], fps: 3, bob: 0.05 },
+  wing: { frames: ['wing_a', 'wing_b'], fps: 8, bob: 0.03, states: { 1: 'wing_c', 2: 'wing_c' } },
+  quencher: { frames: ['quencher_a', 'quencher_b'], fps: 2, bob: 0.02, states: { 1: 'quencher_c', 2: 'quencher_d', 3: 'quencher_e' } },
+  stag: { frames: ['stag_a', 'stag_b'], fps: 5, bob: 0.02, states: { 1: 'stag_c', 2: 'stag_d', 3: 'stag_a' } },
+  coilegg: { frames: ['coil_egg'], fps: 1, bob: 0.05 },
 };
+
+/** The light after the Skyhearth is lit. */
+const MORNING = [0xff, 0xe9, 0xd2];
 
 const C_FIRE0 = hex(RP.fire0);
 const C_FIRE1 = hex(RP.fire1);
@@ -123,6 +137,7 @@ class RimepassView implements ModeView {
   eliteBar = C_ICE2;
 
   private scenery: RimeScenery;
+  private extras: RimeExtras;
   private wain: WainView;
   private ringGlow: Sprite;
   private ringG = new Graphics();
@@ -160,6 +175,7 @@ class RimepassView implements ModeView {
     L.decals.addChild(this.printG);
     L.groundFx.addChild(this.ringGlow, this.ringG);
     this.wain = new WainView(at, L);
+    this.extras = new RimeExtras(ctx);
     L.shots.addChild(this.over);
     for (const u of STATIONS) {
       const s = new Sprite(at.get('waystone'));
@@ -178,6 +194,9 @@ class RimepassView implements ModeView {
   /** Scenery keeps clear of the things that matter. */
   private blocked(x: number, y: number): boolean {
     for (const u of STATIONS) if (Math.abs(-y - u) < 90 && Math.abs(x - roadX(u)) < 190) return true;
+    // the lake and the summit are open ground
+    if (Math.hypot(x - roadX(TARN.at + TARN.ahead), y + TARN.at + TARN.ahead) < TARN.r + 30) return true;
+    if (Math.hypot(x - roadX(ROAD.total), y + ROAD.total + COIL.ahead) < COIL.r + 110) return true;
     const st = this.state;
     if (st) for (const c of st.caches) if (Math.abs(c.y - y) < 46 && Math.abs(c.x - x) < 56) return true;
     return Math.abs(x - roadX(-y)) < ROAD.half + 18;
@@ -187,6 +206,7 @@ class RimepassView implements ModeView {
 
   reset(sim: Sim): void {
     this.state = rs(sim);
+    this.extras.reset();
     this.ringShown = this.state.wain.ring;
     for (const s of this.caches.values()) s.destroy();
     this.caches.clear();
@@ -214,7 +234,9 @@ class RimepassView implements ModeView {
     const live = sim.phase === 'playing';
 
     // the light: dusk at the foot of the pass, morning at the top
-    R.setGroundTint(mix(DUSK, DAWN, Math.min(1, Math.max(0, w.u / ROAD.total))));
+    const sky = [0, 1, 2].map((i) => DUSK[i] + (DAWN[i] - DUSK[i]) * Math.min(1, Math.max(0, w.u / ROAD.total)));
+    R.setGroundTint(mix(sky, MORNING, this.extras.calm));
+    this.extras.update(sim, st, dt, c, low, time);
     this.scenery.update(c.camY, c.top, c.bot);
     this.wain.update(w, dt, time, low, fx);
 
@@ -223,21 +245,23 @@ class RimepassView implements ModeView {
     const rr = this.ringShown;
     const heat = w.heat / 100;
     const flick = 1 + Math.sin(time * 7.3) * 0.012 + Math.sin(time * 17.1) * 0.008;
-    this.ringGlow.position.set(w.x, w.y);
+    const rx = st.ringX;
+    const ry = st.ringY;
+    this.ringGlow.position.set(rx, ry);
     this.ringGlow.scale.set((rr / 128) * 1.28 * flick);
     this.ringGlow.alpha = 0.5 + heat * 0.38;
     const g = this.ringG;
     g.clear();
     const out = !st.warm;
     const pulse = out ? 0.6 + Math.sin(time * 9) * 0.4 : 0;
-    g.circle(w.x, w.y, rr * flick).stroke({ width: 7, color: C_FIRE1, alpha: 0.12 + pulse * 0.12 });
-    g.circle(w.x, w.y, rr * flick).stroke({ width: out ? 3.5 : 2.5, color: out ? C_FIRE3 : C_FIRE1, alpha: 0.6 + pulse * 0.35 });
+    g.circle(rx, ry, rr * flick).stroke({ width: 7, color: C_FIRE1, alpha: 0.12 + pulse * 0.12 });
+    g.circle(rx, ry, rr * flick).stroke({ width: out ? 3.5 : 2.5, color: out ? C_FIRE3 : C_FIRE1, alpha: 0.6 + pulse * 0.35 });
     // embers riding the edge of the warmth
     const n = low ? 10 : 22;
     for (let k = 0; k < n; k++) {
       const a = (k / n) * Math.PI * 2 + time * 0.22 + Math.sin(time * 0.7 + k) * 0.05;
       const rad = rr * flick + Math.sin(time * 2.3 + k * 1.9) * 3;
-      g.circle(w.x + Math.cos(a) * rad, w.y + Math.sin(a) * rad, k % 3 === 0 ? 2.6 : 1.7).fill({ color: k % 2 ? C_FIRE2 : C_FIRE3, alpha: 0.9 });
+      g.circle(rx + Math.cos(a) * rad, ry + Math.sin(a) * rad, k % 3 === 0 ? 2.6 : 1.7).fill({ color: k % 2 ? C_FIRE2 : C_FIRE3, alpha: 0.9 });
     }
 
     // ---- caches
@@ -503,7 +527,8 @@ class RimepassView implements ModeView {
 
   /** Snow falling across the screen; it thickens and slants as Rime builds. */
   private updateSnow(dt: number, c: Cull, low: boolean, time: number, sw: number, sh: number, scale: number): void {
-    const want = low ? 22 : 54;
+    const storm = this.state && this.state.white > 0 ? 1.8 : 1;
+    const want = Math.round((low ? 22 : 54) * storm);
     while (this.flakes.length < want) {
       const s = new Sprite(this.ctx.atlas.get('snowflake'));
       s.anchor.set(0.5);
@@ -515,7 +540,8 @@ class RimepassView implements ModeView {
     const dy = (c.camY - this.lastCamY) * scale;
     this.lastCamX = c.camX;
     this.lastCamY = c.camY;
-    const gale = 1 + (this.state ? this.state.rime / 100 : 0) * 1.6;
+    const gale = (1 + (this.state ? this.state.rime / 100 : 0) * 1.6) * (storm > 1 ? 2.2 : 1);
+    const fade = 1 - this.extras.calm;
     for (const f of this.flakes) {
       f.x += (-26 * gale * f.z + Math.sin(time * 1.3 + f.ph) * 10) * dt - dx * f.z * 0.9;
       f.y += 62 * f.z * (0.8 + gale * 0.2) * dt - dy * f.z * 0.9;
@@ -525,7 +551,7 @@ class RimepassView implements ModeView {
       else if (f.y < -10) f.y += sh + 20;
       f.s.position.set(f.x, f.y);
       f.s.scale.set(0.45 + f.z * 0.5);
-      f.s.alpha = 0.3 + f.z * 0.32;
+      f.s.alpha = (0.3 + f.z * 0.32) * fade;
     }
   }
 
@@ -558,17 +584,31 @@ class RimepassView implements ModeView {
         return undefined;
       case 'caller':
         return e.state === 1 ? 'caller_c' : undefined;
+      case 'bergback':
+        if (e.u === 1) return Math.floor(e.age * 2.4) % 2 ? 'bergback_bare_a' : 'bergback_bare_b';
+        return e.state === 1 ? 'bergback_c' : undefined;
+      case 'coilegg':
+        return e.t < 1.6 ? 'coil_egg_crack' : undefined;
       default:
         return undefined;
     }
   }
 
-  pose(e: Enemy): [number, number, number] | null {
+  pose(e: Enemy): [number, number] | [number, number, number] | null {
     if (e.kind === 'rimeling') {
       const p = hopPhase(e);
       if (p >= 0) return [1 - Math.sin(p * Math.PI) * 0.08, 1 + Math.sin(p * Math.PI) * 0.12, Math.sin(p * Math.PI) * 15];
       return [1.08, 0.9, 0];
     }
+    if (e.kind === 'wing') return [1, 0, e.state === 2 ? 8 : 26 + Math.sin(e.age * 5) * 4];
+    if (e.kind === 'maw' && e.state === 1) {
+      const p = 1 - Math.max(0, e.t2) / 0.6;
+      return [1, 1 + Math.sin(p * Math.PI) * 0.15, Math.sin(p * Math.PI) * 34];
+    }
+    if (e.kind === 'bergback' && e.state === 1) return [1 + Math.sin(e.age * 40) * 0.02, 1 + Math.sin(Math.min(1, e.t2) * Math.PI) * 0.1, Math.sin(Math.min(1, e.t2) * Math.PI) * 10];
+    if (e.kind === 'quencher' && e.state === 1) return [1 + Math.sin(e.age * 30) * 0.015, 1.04];
+    if (e.kind === 'stag' && e.state === 1) return [1 + Math.sin(e.age * 50) * 0.02, 0];
+    if (e.kind === 'coilegg') return [1 + Math.sin(e.age * (e.t < 1.6 ? 40 : 6)) * 0.04, 0];
     return null;
   }
 
@@ -577,6 +617,7 @@ class RimepassView implements ModeView {
   }
 
   poolArt(kind: string) {
+    if (kind === 'steam') return { tex: 'steam', r: 17, add: false, flame: 0 };
     return kind === 'firewall' ? { tex: 'scorch', r: 30, add: true, flame: 26 } : undefined;
   }
 
@@ -586,7 +627,19 @@ class RimepassView implements ModeView {
       const q = Math.max(0, (p - 0.3) / 0.7);
       return { tex: 'hailstone', x: z.x + (1 - q) * 46, y: z.y - (1 - q * q) * 460, scale: 1.5, rot: time * 7, alpha: Math.min(1, q * 5) };
     }
-    return null;
+    return this.extras.hazardObject(z, p, time);
+  }
+
+  drawHazard(g: Graphics, z: Hazard, p: number, time: number): boolean {
+    return this.extras.drawHazard(g, z, p, time, this.danger.fill, this.danger.hot);
+  }
+
+  drawSpecial(e: Enemy, sim: Sim, dt: number, time: number): boolean {
+    return this.extras.drawSpecial(e, sim, dt, time);
+  }
+
+  endSpecial(): void {
+    this.extras.endSpecial();
   }
 
   event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {
@@ -604,6 +657,8 @@ class RimepassView implements ModeView {
       }
       case 'gem':
         return ev.kind >= 3;
+      case 'bossDown':
+        return true;
       case 'hazardHit':
         if (ev.kind === HZ.hail) {
           fx.tween(at.get('ring'), ev.x, ev.y, 0.35, C_ICE3, 0.3, ev.r / 56, 1, 0, 1);
@@ -612,9 +667,10 @@ class RimepassView implements ModeView {
           R.shake(3, 0.18);
           return true;
         }
+        if (ev.kind >= 20) this.extras.hazardHit(ev, low);
         return ev.kind >= 20;
       case 'm':
-        this.modeEvent(ev, sim, low, calm);
+        if (!this.extras.event(ev, sim, low, calm)) this.modeEvent(ev, sim, low, calm);
         return true;
       default:
         return false;
@@ -722,6 +778,7 @@ class RimepassView implements ModeView {
 
   destroy(): void {
     this.scenery.destroy();
+    this.extras.destroy();
     this.wain.destroy();
     this.ringGlow.destroy();
     this.ringG.destroy();
@@ -742,7 +799,7 @@ class RimepassView implements ModeView {
 
 export const RIMEPASS_VIEW: ModeViewDef = {
   background: hex(RP.snow3),
-  sprites: () => ({ ...RIME_ENEMY_SPRITES, ...RIME_WORLD_SPRITES }),
+  sprites: () => ({ ...RIME_ENEMY_SPRITES, ...RIME_WORLD_SPRITES, ...RIME_MIDBOSS_SPRITES, ...RIME_COIL_SPRITES }),
   groundTile: () => drawSnowTile(1024),
   vignette: () => drawRimeVignette(256),
   create: (ctx) => new RimepassView(ctx),

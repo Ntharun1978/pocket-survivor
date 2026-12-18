@@ -51,8 +51,9 @@ function chunkItems(i: number, blocked: (x: number, y: number) => boolean): Item
     // Pinefoot: the wood still stands close to the road
     for (let n = 0; n < 3; n++) put(rnd() < 0.6 ? 'pine_small' : rnd() < 0.5 ? 'pine_a' : 'pine_b', u0 + rnd() * CHUNK, sideOff(170, 410), 0.85 + rnd() * 0.3);
   } else if (leg === 1) {
-    // the Frozen Tarn: sheets of bare ice, hardly a tree
-    for (let n = 0; n < 3; n++) put('ice_patch', u0 + rnd() * CHUNK, sideOff(96, 400), 0.8 + rnd() * 0.7, true, rnd() * 6.28, 0.75);
+    // the Frozen Tarn: bare and windswept, hardly a tree
+    // (the black ice itself is part of the play, drawn by the view: no look-alikes here)
+    for (let n = 0; n < 2; n++) put(rnd() < 0.5 ? 'rock_a' : 'tuft_a', u0 + rnd() * CHUNK, sideOff(200, 410), 0.8 + rnd() * 0.4);
     if (rnd() < 0.4) put('pine_small', u0 + rnd() * CHUNK, sideOff(300, 410), 0.9 + rnd() * 0.3);
   } else if (leg === 2) {
     // the Howling Shelf: scoured rock

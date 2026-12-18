@@ -1,7 +1,7 @@
 // Mode 2, the Rimepass: its world rules, enemies, skills and card pool.
 // Platform: Node (vitest), cloud machine. Nothing here ran on Android.
 import { describe, expect, it } from 'vitest';
-import { CALLER, GIFTS, HZ, LEASH, LEGS, PICK, PICK_COAL, RIME, RIME_ACTIVES, RIME_EXCLUSIVE, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, THIEF, WAIN, roadX } from '../src/modes/rimepass/data';
+import { ARRIVALS, CALLER, GIFTS, HZ, LEASH, LEGS, PICK, PICK_COAL, RIME, RIME_ACTIVES, RIME_EXCLUSIVE, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, THIEF, WAIN, roadX } from '../src/modes/rimepass/data';
 import type { Journey } from '../src/modes/rimepass/journey';
 import { rs } from '../src/modes/rimepass/state';
 import { RIMEPASS_UI } from '../src/modes/rimepass/ui';
@@ -359,7 +359,9 @@ describe('the Rime', () => {
     runBot(sim, 200, undefined, (s) => {
       for (const e of s.enemies) if (!(e.kind in firstAt)) firstAt[e.kind] = rs(s).wain.u;
     });
-    expect(Object.keys(firstAt).sort()).toEqual(['caller', 'rimeling', 'thief']);
+    expect(Object.keys(firstAt).sort().slice(0, 2)).toEqual(['caller', 'rimeling']);
+    expect(Object.keys(firstAt)).toContain('thief');
+    for (const k of Object.keys(firstAt)) expect(firstAt[k]).toBeGreaterThanOrEqual(ARRIVALS.find((a) => a.kind === k)?.from ?? Infinity);
     expect(firstAt.rimeling).toBeLessThan(100);
     expect(firstAt.thief).toBeGreaterThanOrEqual(600);
     expect(firstAt.caller).toBeGreaterThanOrEqual(1300);

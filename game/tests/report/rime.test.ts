@@ -6,7 +6,7 @@ import { rs } from '../../src/modes/rimepass/state';
 
 describe.skipIf(!process.env.RIME_REPORT)('rimepass report', () => {
   it('bot climbs', () => {
-    const starters = (process.env.STARTERS ?? 'emberleash,rimepick,storm').split(',');
+    const starters = (process.env.STARTERS ?? 'emberleash,rimepick,thawburst').split(',');
     const seeds = (process.env.SEEDS ?? '1,2,3').split(',').map(Number);
     const max = Number(process.env.MAXT ?? 600);
     for (const starter of starters) {
@@ -28,8 +28,9 @@ describe.skipIf(!process.env.RIME_REPORT)('rimepass report', () => {
         });
         const st = rs(sim);
         const sum = sim.summary();
+        const s0 = sim.director;
         process.stderr.write(
-          `\n${starter} seed ${seed}: ${r.phase} at ${r.time.toFixed(0)}s, level ${r.level}, first level ${r.firstLevelAt.toFixed(1)}s, height ${Math.round(st.wain.u)}, heat ${Math.round(st.wain.heat)} (min ${Math.round(st.heatMin)}), kills ${sum.kills}, coal ${Math.round(st.coal)}, stolen ${st.stolen}, thawed ${st.thawed}, chilled ${rimeT.toFixed(0)}s, outside ${outT.toFixed(0)}s, gifts ${st.gifts.join('+')}\n  ` +
+          `\n${starter} seed ${seed}: ${r.phase} at ${r.time.toFixed(0)}s, level ${r.level}, first level ${r.firstLevelAt.toFixed(1)}s, height ${Math.round(st.wain.u)}, heat ${Math.round(st.wain.heat)} (min ${Math.round(st.heatMin)}), kills ${sum.kills}, coal ${Math.round(st.coal)}, stolen ${st.stolen}, thawed ${st.thawed}, chilled ${rimeT.toFixed(0)}s, outside ${outT.toFixed(0)}s, gifts ${st.gifts.join('+')}, fights ${st.fightDone}, log ${(s0 as any).log.join('>')}\n  ` +
             marks.join('\n  ') +
             `\n  build: ${sum.skills.map((k) => k.id + k.tier + (k.evolved ? '*' : '')).join(' ')} | ${sum.passives.map((p) => p.id + p.lv).join(' ')}\n  dmg: ${Object.entries(sum.damageBy).map(([k, v]) => k + ':' + Math.round(v as number)).join(' ')}\n  taken: ${Object.entries(sum.takenBy).map(([k, v]) => k + ':' + Math.round(v as number)).join(' ')}`,
         );

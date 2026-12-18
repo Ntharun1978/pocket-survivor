@@ -3,8 +3,9 @@
 import { distToSegment, type Sim } from '../../sim/sim';
 import { registerSkill } from '../../sim/skills';
 import type { Enemy, OwnedSkill } from '../../sim/types';
-import { LEASH, PICK } from './data';
+import { LEASH, PICK, POT, THAW } from './data';
 import { rs, type Chain } from './state';
+import { mev } from './terrain';
 
 const tmp: Enemy[] = [];
 const idx = (s: OwnedSkill) => (s.evolved ? 5 : s.tier - 1);
@@ -42,6 +43,19 @@ function updateLeash(sim: Sim, s: OwnedSkill, dt: number): void {
   chains.length = 0;
   const d = Math.hypot(h.x - w.x, h.y - w.y);
   if (d <= len) chains.push({ x1: h.x, y1: h.y, x2: w.x, y2: w.y, main: true });
+  // Web of Embers: a chain to every live Coalpot as well
+  if (st.pots.length > 0 && sim.skill('coalpot')) {
+    for (const p of st.pots) {
+      if (Math.hypot(h.x - p.x, h.y - p.y) > len) continue;
+      chains.push({ x1: h.x, y1: h.y, x2: p.x, y2: p.y, main: false });
+      if (!st.webbed) {
+        st.webbed = true;
+        sim.stats.extra.web = 1;
+        sim.emit({ t: 'announce', text: 'Web of Embers', sub: 'The Emberleash reaches your Coalpots too', tone: 'good' });
+        mev(sim, 'web', p.x, p.y);
+      }
+    }
+  }
   // the Sunwheel: spokes turning around the hearth
   const spokes = LEASH.spokes[i];
   if (spokes > 0) {
@@ -249,5 +263,129 @@ function shards(sim: Sim, x: number, y: number, n: number, dmg: number): void {
   }
 }
 
+// ------------------------------------------------------------------- Thawburst
+
+/**
+ * The cold is the fuel. Charge builds fast outside the warmth and slowly in
+ * it; stepping back into warmth lets it all go as steam around Wick. Nothing
+ * else in either mode pays the player for leaving safety.
+ */
+function updateThaw(sim: Sim, s: OwnedSkill, dt: number): void {
+  const st = rs(sim);
+  const h = sim.hero;
+  const i = idx(s);
+  const r = THAW.r[i] * h.areaMul;
+  if (!st.warm) {
+    s.t = Math.min(100, s.t + (THAW.cold / h.cdMul) * dt);
+    s.a2 = 1;
+    if (s.evolved) {
+      // Geyser Heart: out in the cold, a scalding jet every second
+      s.cd -= dt;
+      if (s.cd <= 0) {
+        const e = sim.nearest(h.x, h.y, THAW.jetRange);
+        if (!e) s.cd = 0.2;
+        else {
+          s.cd = THAW.jetEvery * h.cdMul;
+          mev(sim, 'jet', h.x, h.y - 18, e.x, e.y - e.r);
+          heat(e);
+          sim.damage(e, THAW.jetDmg * h.dmgMul, 'thawburst');
+        }
+      }
+    }
+    return;
+  }
+  s.t = Math.min(100, s.t + (THAW.warm[i] / h.cdMul) * dt);
+  const back = s.a2 === 1 && s.t >= THAW.min;
+  // by the fire it waits, full, until there is something to scald
+  if (!back && (s.t < 100 || sim.query(h.x, h.y, r * 0.8, tmp).length === 0)) return;
+  const charge = s.t / 100;
+  const over = st.rime >= 40;
+  const dmg = THAW.dmg[i] * charge * (over ? THAW.over : 1) * h.dmgMul;
+  s.t = 0;
+  s.a2 = 0;
+  s.beat++;
+  h.castT = 0.3;
+  mev(sim, 'thaw', h.x, h.y, r, charge, i, over ? 'over' : '');
+  for (const e of sim.query(h.x, h.y, r, []).slice()) {
+    if (THAW.burn[i] > 0) {
+      e.burnT = THAW.burn[i];
+      e.burnDps = THAW.burnDps;
+      e.burnSrc = 'thawburst';
+    }
+    sim.knock(e, h.x, h.y, 150 * charge);
+    sim.damage(e, dmg, 'thawburst', charge > 0.7);
+  }
+  if (THAW.cloud[i] > 0) {
+    sim.pools.push({ id: sim.id(), kind: 'steam', x: h.x, y: h.y, r: r * 0.85, t: 0, dur: THAW.cloud[i], dps: 3 * h.dmgMul, slow: 1, tick: 0, src: 'thawburst' });
+  }
+  if (THAW.hold[i] > 0) {
+    st.rime = 0;
+    st.holdT = THAW.hold[i];
+  }
+  if (s.evolved && back) {
+    // three geysers along the way he came in
+    const al = Math.hypot(h.aimX, h.aimY) || 1;
+    for (let k = 1; k <= THAW.geysers; k++) {
+      st.delayed.push({
+        t: 0.12 * k,
+        x: h.x - (h.aimX / al) * THAW.geyserGap * k,
+        y: h.y - (h.aimY / al) * THAW.geyserGap * k,
+        r: THAW.geyserR * h.areaMul,
+        dmg: THAW.dmg[i] * THAW.geyserMul * (0.5 + 0.5 * charge) * h.dmgMul,
+        src: 'thawburst',
+        k: 'geyser',
+      });
+    }
+  }
+}
+
+// --------------------------------------------------------------------- Coalpot
+
+/** A pot of live coals set down where Wick stands: a second, small ring of warmth that he chooses the place of. */
+function updatePot(sim: Sim, s: OwnedSkill, dt: number): void {
+  const st = rs(sim);
+  const h = sim.hero;
+  const i = s.tier - 1;
+  const burst = (x: number, y: number) => {
+    if (POT.burst[i] <= 0) return;
+    mev(sim, 'potBurst', x, y, POT.burstR);
+    for (const e of sim.query(x, y, POT.burstR * h.areaMul, []).slice()) sim.damage(e, POT.burst[i] * h.dmgMul, 'coalpot', true);
+  };
+  for (let k = st.pots.length - 1; k >= 0; k--) {
+    const p = st.pots[k];
+    p.t += dt;
+    p.tick -= dt;
+    if (p.tick <= 0) {
+      p.tick = 0.25;
+      for (const e of sim.query(p.x, p.y, p.r, []).slice()) sim.damage(e, POT.dps[i] * 0.25 * h.dmgMul, 'coalpot');
+    }
+    if (p.t >= p.dur) {
+      st.pots.splice(k, 1);
+      mev(sim, 'potEnd', p.x, p.y, p.r);
+      burst(p.x, p.y);
+    }
+  }
+  s.cd -= dt;
+  if (s.cd > 0) return;
+  // not on top of another pot, and not in the middle of the Hearthring where it adds nothing
+  if (st.pots.some((p) => Math.hypot(p.x - h.x, p.y - h.y) < p.r * 0.8) || Math.hypot(h.x - st.ringX, h.y - st.ringY) < st.wain.ring * 0.55) {
+    s.cd = 0.2;
+    return;
+  }
+  s.cd = POT.cd[i] * h.cdMul;
+  s.beat++;
+  if (st.pots.length >= POT.live[i]) {
+    const old = st.pots.shift()!;
+    mev(sim, 'potEnd', old.x, old.y, old.r);
+    burst(old.x, old.y);
+  }
+  const r = POT.r[i] * h.areaMul;
+  st.pots.push({ id: sim.id(), x: h.x, y: h.y, r, t: 0, dur: POT.dur[i], tick: 0.1 });
+  h.castT = 0.25;
+  mev(sim, 'pot', h.x, h.y, r, POT.dur[i]);
+}
+
+registerSkill('thawburst', updateThaw);
+registerSkill('coalpot', updatePot);
 registerSkill('emberleash', updateLeash);
 registerSkill('rimepick', updatePick);

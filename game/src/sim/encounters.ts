@@ -46,6 +46,12 @@ export class EncounterScript<C> {
    * Runs everything progress has reached. Returns the mark progress must not
    * pass yet: the gate being held, or Infinity when the way is clear.
    */
+  /** Passes over every encounter below `progress` without running it (test scenarios, a run that starts part-way). */
+  skip(progress: number): void {
+    while (this.next < this.list.length && this.list[this.next].at < progress) this.next++;
+    this.started = false;
+  }
+
   advance(progress: number, ctx: C): number {
     while (this.next < this.list.length) {
       const e = this.list[this.next];

@@ -4,23 +4,16 @@
 import { HERO_R, type Sim } from '../../sim/sim';
 import { registerRules, type ModeRuntime } from '../../sim/mode';
 import type { Card, Enemy, Gem } from '../../sim/types';
-import { CACHE, GIFT, GIFTS, PICK_COAL, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, WAIN } from './data';
+import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, TARN, WAIN } from './data';
 import { behave, onEnemyDeath } from './enemies';
 import { giftCards, Journey } from './journey';
 import './skills';
 import { heat } from './skills';
 import { newState, rs, type RimeState } from './state';
+import { collide, inHole, onIce, rebuildZones, terrainLate, warmAt } from './terrain';
 
 /** Damage sources that count as fire: they leave a foe heated for Thermal Shock. */
-const FIRE = new Set(['emberleash', 'flask', 'flashfire', 'coalpot', 'thawburst', 'wain']);
-
-/** Is this point inside something warm? (The ring; later, pots and braziers.) */
-export function warmAt(st: RimeState, x: number, y: number): boolean {
-  const w = st.wain;
-  const dx = x - w.x;
-  const dy = y - w.y;
-  return dx * dx + dy * dy <= w.ring * w.ring;
-}
+const FIRE = new Set(['emberleash', 'flask', 'flashfire', 'coalpot', 'thawburst', 'wain', 'brazier']);
 
 function moveHero(sim: Sim, mx: number, my: number, ml: number, dt: number): void {
   const st = rs(sim);
@@ -31,10 +24,25 @@ function moveHero(sim: Sim, mx: number, my: number, ml: number, dt: number): voi
   if (!st.onRoad) sp *= 1 - (1 - SNOW.hero) * st.mods.snow;
   if (st.rime >= RIME.numb) sp *= 1 - RIME.slowNumb;
   else if (st.rime >= RIME.chilled) sp *= 1 - RIME.slowChilled;
-  h.vx = mx * sp;
-  h.vy = my * sp;
-  h.x += h.vx * dt;
-  h.y += h.vy * dt;
+  if (st.holes.length > 0 && inHole(st, h.x, h.y)) sp *= TARN.holeSlow;
+  st.onIce = st.ice.length > 0 && onIce(st, h.x, h.y);
+  if (st.onIce) {
+    // black ice: his feet follow the stick slowly
+    const k = Math.min(1, ICE.grip * st.mods.grip * dt);
+    h.vx += (mx * sp - h.vx) * k;
+    h.vy += (my * sp - h.vy) * k;
+  } else {
+    h.vx = mx * sp;
+    h.vy = my * sp;
+  }
+  // shoves die away; pulls last only as long as whatever is pulling
+  h.x += (h.vx + st.pushX + st.dragX) * dt;
+  h.y += (h.vy + st.pushY + st.dragY) * dt;
+  const decay = Math.max(0, 1 - 4.5 * dt);
+  st.pushX *= decay;
+  st.pushY *= decay;
+  st.dragX = 0;
+  st.dragY = 0;
 
   // the storm closes the pass behind and ahead of the fire
   const lo = -(w.u + ROAD.ahead);
@@ -59,6 +67,7 @@ function moveHero(sim: Sim, mx: number, my: number, ml: number, dt: number): voi
       h.y = w.y + dy * k;
     }
   }
+  collide(sim, st);
   if (h.moving) {
     if (Math.abs(mx) > 0.15) h.face = mx > 0 ? 1 : -1;
     h.aimX = mx / (ml > 1 ? 1 : ml || 1);
@@ -82,7 +91,9 @@ function late(sim: Sim, dt: number): void {
   const m = st.mods;
 
   // ---- the ring
+  w.ringMul = (st.white > 0 ? EVENTS.whiteout.ring : 1) * (st.chokeT > 0 ? QUENCH.ringMul : 1);
   w.ring = (WAIN.ringBase + WAIN.ringPerHeat * w.heat) * m.ring * w.ringMul;
+  rebuildZones(sim, st);
   const hd = Math.hypot(h.x - w.x, h.y - w.y);
   const inRing = hd <= w.ring;
 
@@ -133,6 +144,8 @@ function late(sim: Sim, dt: number): void {
     }
     if (p.t >= 0 && Math.hypot(h.x - p.x, h.y - p.y) < p.r) cold += 15;
   }
+  if (st.holes.length > 0 && inHole(st, h.x, h.y)) cold += TARN.holeRime;
+  const gain = RIME.gain * m.rimeGain * (st.white > 0 ? EVENTS.whiteout.rime : 1);
   const warm = warmAt(st, h.x, h.y);
   if (warm !== st.warm) {
     st.warm = warm;
@@ -140,9 +153,10 @@ function late(sim: Sim, dt: number): void {
   }
   if (warm) st.graceT = m.grace;
   else if (st.graceT > 0) st.graceT -= dt;
-  if (cold > 0) st.rime += cold * m.rimeGain * dt + (warm ? 0 : RIME.gain * m.rimeGain * dt);
+  if (st.holdT > 0) st.rime = 0;
+  else if (cold > 0) st.rime += cold * m.rimeGain * dt + (warm ? 0 : gain * dt);
   else if (warm) st.rime -= RIME.thaw * m.thaw * dt;
-  else if (st.graceT <= 0) st.rime += RIME.gain * m.rimeGain * soft * dt;
+  else if (st.graceT <= 0) st.rime += gain * soft * dt;
   st.rime = Math.max(0, Math.min(100, st.rime));
   const stage = st.rime >= 100 ? 3 : st.rime >= RIME.numb ? 2 : st.rime >= RIME.chilled ? 1 : 0;
   if (stage !== st.rimeStage) {
@@ -195,6 +209,8 @@ function late(sim: Sim, dt: number): void {
       }
     }
   }
+
+  terrainLate(sim, st, dt);
 
   // ---- gifts that act on their own
   if (m.trample > 0 && w.moving) {
@@ -250,8 +266,11 @@ function onPickup(sim: Sim, g: Gem): void {
   sim.emit({ t: 'm', k: 'coal', x: h.x, y: h.y, a: g.value, b: 0, c: 0, s: '' });
 }
 
-function damageMod(_sim: Sim, e: Enemy, amount: number, src: string): number {
+function damageMod(sim: Sim, e: Enemy, amount: number, src: string): number {
   if (FIRE.has(src)) heat(e);
+  // the pick goes through plate and cold stone as if they were not there
+  if (src === 'rimepick' && e.armor >= 0.2 && e.armor < 1) amount /= e.armor;
+  if (rs(sim).shielded.has(e.id)) amount *= FLAKE.shield;
   return amount;
 }
 
@@ -281,6 +300,8 @@ function applyCard(sim: Sim, card: Card): boolean {
   if (card.kind === 'gift') {
     if (!st.gifts.includes(card.id)) st.gifts.push(card.id);
     st.stationOpen = false;
+    // a rest by the fire
+    sim.heal(GIFT.rest);
     recompute(sim);
     sim.emit({ t: 'm', k: 'gift', x: st.wain.x, y: st.wain.y, a: 0, b: 0, c: 0, s: card.id });
     return true;
@@ -328,9 +349,39 @@ function botScore(sim: Sim, px: number, py: number): number {
       score += (best - Math.hypot(bx - px, by - py)) * 0.55;
     }
   }
-  if (!errand) {
-    const edge = w.ring * 0.72;
-    if (d > edge) score -= (d - edge) * (0.25 + st.rime * 0.012);
+  const thaw = sim.skill('thawburst');
+  const k = st.coil;
+  // how far this spot is from the comfortable middle of the nearest warmth
+  let out = Infinity;
+  for (const z of st.zones) out = Math.min(out, Math.max(0, Math.hypot(px - z.x, py - z.y) - z.r * 0.72));
+  if (k && k.still > 0) {
+    // Stillwinter: nothing matters but shelter
+    score -= out * 1.2;
+    errand = true;
+  } else if (st.fight === 'coil' && w.heat >= COIL.brazierCost && st.rime < 55) {
+    // light the nearest dark brazier
+    let best = Infinity;
+    let cur = Infinity;
+    for (const b of st.braziers) {
+      if (b.lit > 0) continue;
+      const bd = Math.hypot(b.x - px, b.y - py);
+      if (bd < best) {
+        best = bd;
+        cur = Math.hypot(b.x - h.x, b.y - h.y);
+      }
+    }
+    if (best < Infinity) {
+      errand = true;
+      score += (cur - best) * 0.5;
+    }
+  }
+  for (const o of st.holes) if (Math.hypot(px - o.x, py - o.y) < o.r + 8) score -= 30;
+  if (!errand && thaw && thaw.t >= 40 && thaw.t < 85 && st.rime < 38 && st.fight !== 'coil' && sim.nearest(h.x, h.y, 240)) {
+    // Thawburst wants a moment in the cold: stand just outside the ring until it is charged
+    const rd = Math.hypot(px - st.ringX, py - st.ringY);
+    score -= Math.abs(rd - (w.ring + 26)) * 0.3;
+  } else if (!errand) {
+    if (out > 0) score -= out * (0.25 + st.rime * 0.012);
     // a little ahead of the wain is the best place to meet what comes down the road
     score -= Math.abs(px - w.x) * 0.01 + Math.max(0, py - w.y - 20) * 0.03;
   } else if (st.rime > 30) score -= Math.max(0, d - w.ring) * 0.004 * st.rime;
@@ -408,6 +459,7 @@ registerRules({
           thawed: x.thawed,
           gifts: x.gifts.length,
           stations: x.stationsDone,
+          fights: x.fightDone,
         };
       },
     };

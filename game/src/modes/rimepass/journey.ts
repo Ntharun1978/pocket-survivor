@@ -4,8 +4,10 @@ import { EncounterScript, type Encounter } from '../../sim/encounters';
 import type { Pacer } from '../../sim/mode';
 import type { Sim } from '../../sim/sim';
 import type { Card } from '../../sim/types';
-import { ARRIVALS, GIFTS, legAt, LEG_NAMES, LEGS, PRESSURE, ROAD, roadX } from './data';
+import { spawnBoss } from './bosses';
+import { ARRIVALS, CAIRN, EVENTS, GIFTS, legAt, LEG_NAMES, LEGS, PRESSURE, QUENCH, ROAD, roadX, STAG, TARN } from './data';
 import { rs, type RimeState } from './state';
+import { startAvalanche, startWhiteout } from './terrain';
 
 /** Three Waystone gifts the wain does not carry yet. */
 export function giftCards(sim: Sim): Card[] {
@@ -58,17 +60,83 @@ function legMark(leg: number): Encounter<Sim> {
 
 const LEG_SUBS = ['', 'Black ice on the road', 'The wind owns this shelf', 'Old stones are watching', 'The Skyhearth is close'];
 
-/** The road, in order. (This build: the first two legs.) */
+/** A gatekeeper: the wain waits until it falls, then a gift is chosen and the road opens. */
+function gate(id: string, at: number, kind: string, title: string, sub: string, fallen: string): Encounter<Sim> {
+  let offerAt = Infinity;
+  return {
+    id,
+    at,
+    start(sim) {
+      spawnBoss(sim, kind);
+      sim.emit({ t: 'announce', text: title, sub, tone: 'boss' });
+    },
+    done(sim) {
+      const st = rs(sim);
+      if (st.fight === id) return false;
+      if (offerAt === Infinity) {
+        // a breath to watch it fall before the choice covers the screen
+        offerAt = sim.time + 2.8;
+        st.stationOpen = true;
+      }
+      if (st.stationOpen && sim.time >= offerAt && sim.phase === 'playing') sim.offerCards(giftCards(sim), fallen, 'A gift for the Emberwain');
+      return !st.stationOpen;
+    },
+    end(sim) {
+      rs(sim).stationsDone++;
+      sim.emit({ t: 'announce', text: 'The road is open', sub: 'The Emberwain walks on', tone: 'good' });
+    },
+  };
+}
+
+function elite(id: string, at: number, kind: string, title: string, sub: string): Encounter<Sim> {
+  return {
+    id,
+    at,
+    start(sim) {
+      const st = rs(sim);
+      const y = -(st.wain.u + 330);
+      // an elite grows with the run, but only half as fast as the pack
+      const e = sim.spawnEnemy(kind, roadX(-y), y, 1 + (sim.director.hpMul() - 1) * 0.5);
+      e.t = 2.5;
+      sim.emit({ t: 'announce', text: title, sub, tone: 'elite' });
+      sim.emit({ t: 'm', k: 'elite', x: e.x, y: e.y, a: 0, b: 0, c: 0, s: kind });
+    },
+  };
+}
+
+/** The whole road, in order. */
 function script(): Encounter<Sim>[] {
+  const W = EVENTS.whiteout.at;
+  const A = EVENTS.avalanche.at;
   return [
     waystone('waystone1', LEGS[1], 'The First Waystone'),
     legMark(1),
+    { id: 'whiteout1', at: W[0], start: (sim) => startWhiteout(sim, rs(sim)) },
+    elite('quencher', QUENCH.at, 'quencher', 'The Quencher', 'It drinks the fire. Hurt it while it inhales and it chokes'),
+    gate('tarn', TARN.at, 'tarnmother', 'Tarnmother', 'Something long turns under the ice', 'The Tarnmother is still'),
+    legMark(2),
+    { id: 'avalanche1', at: A[0], start: (sim) => startAvalanche(sim, rs(sim)) },
+    waystone('waystone2', LEGS[3], 'The Second Waystone'),
+    legMark(3),
+    elite('stag', STAG.at, 'stag', 'The Whitestag', 'Ice rises where it has charged. Warmth melts the pillars'),
+    { id: 'whiteout2', at: W[1], start: (sim) => startWhiteout(sim, rs(sim)) },
+    gate('cairn', CAIRN.at, 'auldcairn', 'Auld Cairn', 'The oldest stones on the pass stand up', 'Auld Cairn is rubble'),
+    legMark(4),
+    { id: 'avalanche2', at: A[1], start: (sim) => startAvalanche(sim, rs(sim)) },
     {
-      // the frozen tarn: the road beyond it opens in the next build
-      id: 'tarn',
-      at: LEGS[2],
+      id: 'summit',
+      at: ROAD.total - 260,
       start(sim) {
-        sim.emit({ t: 'announce', text: 'The Frozen Tarn', sub: 'The ice ahead is still closed. Hold the fire as long as you can', tone: 'boss' });
+        rs(sim).summit = true;
+        sim.emit({ t: 'm', k: 'summit', x: 0, y: 0, a: 0, b: 0, c: 0, s: '' });
+      },
+    },
+    {
+      id: 'coil',
+      at: ROAD.total,
+      start(sim) {
+        spawnBoss(sim, 'vhaldrim');
+        sim.emit({ t: 'announce', text: 'Vhaldrim, the Winter Coil', sub: 'It is wound around the dead hearth. Light the sky-braziers', tone: 'boss' });
       },
       done: () => false,
     },
@@ -90,6 +158,24 @@ export class Journey implements Pacer {
     return this.script.log;
   }
 
+  /** Sets the wain down at a height, as if the road below had been walked (test scenarios and staged captures). */
+  skipTo(u: number): void {
+    const sim = this.sim;
+    const st = rs(sim);
+    this.script.skip(u);
+    st.stationOpen = false;
+    const w = st.wain;
+    w.u = u;
+    w.x = roadX(u);
+    w.y = -u;
+    sim.hero.x = w.x + 44;
+    sim.hero.y = w.y + 52;
+    st.leg = legAt(u);
+    st.legT = 0;
+    st.mawNext = Math.max(st.mawNext, u + 300);
+    if (u >= ROAD.total - 260) st.summit = true;
+  }
+
   hpMul(): number {
     const m = this.sim.time / 60;
     return 1 + 0.16 * m + 0.02 * m * m;
@@ -106,7 +192,8 @@ export class Journey implements Pacer {
     // pressure follows the leg and how long the wain has dawdled in it
     // the first minute is an easy walk: the Rime gathers as the wain leaves the trees
     const open = Math.min(1, PRESSURE.open + (1 - PRESSURE.open) * (sim.time / PRESSURE.openFor));
-    const rate = PRESSURE.base[st.leg] * (1 + PRESSURE.perMin * (st.legT / 60)) * open * (sim.tutorial && sim.time < 25 ? 0.6 : 1);
+    const event = st.fight !== '' ? PRESSURE.fight : st.white > 0 ? EVENTS.whiteout.pressure : 1;
+    const rate = PRESSURE.base[st.leg] * (1 + PRESSURE.perMin * (st.legT / 60)) * open * (sim.tutorial && sim.time < 25 ? 0.6 : 1) * event;
     const cap = PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(30, st.legT / 6);
     if (!this.spawning) return void ((sim.gridX = h.x), (sim.gridY = h.y));
     this.acc += rate * dt;
@@ -127,11 +214,14 @@ export class Journey implements Pacer {
 
   private spawn(st: RimeState): { cost: number; n: number } {
     const sim = this.sim;
-    const open = ARRIVALS.filter((a) => st.wain.u >= a.from);
+    // a fight keeps the heavy and the subtle kinds away; a whiteout is mostly Rimelings
+    const light = st.fight !== '';
+    const open = ARRIVALS.filter((a) => st.wain.u >= a.from && (!light || a.cost < 1.5));
     let total = 0;
     for (const a of open) total += a.weight;
     let r = sim.rng.next() * total;
     let pick = open[0];
+    if (st.white > 0 && sim.rng.chance(0.55)) r = -1;
     for (const a of open) {
       r -= a.weight;
       if (r <= 0) {
