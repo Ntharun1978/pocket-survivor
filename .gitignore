@@ -7,3 +7,4 @@ android/build/
 .DS_Store
 dist-preview*/
 game/dist-audiocheck-*/
+.claude/worktrees/
