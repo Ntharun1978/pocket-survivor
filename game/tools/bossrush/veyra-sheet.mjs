@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'rolldown';
+import { build } from 'vite';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const game = path.resolve(here, '../..');
@@ -20,7 +20,9 @@ import { VEYRA_AUDIO } from ${JSON.stringify(path.join(game, 'src/modes/bossrush
 import { buildSfx, registerSfx } from ${JSON.stringify(path.join(game, 'src/audio/sfx.ts'))};
 import { TrackPlayer, registerSongs } from ${JSON.stringify(path.join(game, 'src/audio/music.ts'))};
 import { makeRng } from ${JSON.stringify(path.join(game, 'src/audio/synth.ts'))};
+import { live } from ${JSON.stringify(path.join(here, 'veyra-live.ts'))};
 (window as any).sheet = () => paintMock(veyraSprites(), veyraGround(), VC);
+(window as any).live = () => live(412, 732).then((c) => ({ width: c.width, height: c.height }));
 const SR = 44100;
 function stats(name: string, buf: AudioBuffer) {
   let peak = 0, sum = 0, last = 0, nan = false;
@@ -58,18 +60,24 @@ function stats(name: string, buf: AudioBuffer) {
   return out;
 };
 `);
-await build({ input: entry, output: { file: path.join(tmp, 'bundle.js'), format: 'iife' }, logLevel: 'silent' });
+await build({
+  configFile: false,
+  root: game,
+  logLevel: 'silent',
+  build: { lib: { entry, formats: ['iife'], name: 'VeyraSheet', fileName: () => 'bundle.js' }, outDir: tmp, emptyOutDir: false, minify: false },
+});
 const js = fs.readFileSync(path.join(tmp, 'bundle.js'), 'utf8');
 const { chromium } = createRequire(import.meta.url)('playwright');
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
+const page = await browser.newPage({ viewport: { width: 1700, height: 1500 } });
 page.on('pageerror', (e) => console.error('page error', e));
 await page.setContent('<html><body style="margin:0;background:#000"></body></html>');
 await page.addScriptTag({ content: js });
 const audio = await page.evaluate(() => (window).audioCheck());
 for (const a of audio) console.log(JSON.stringify(a));
+const lsize = await page.evaluate(() => (window).live());
 const size = await page.evaluate(() => (window).sheet());
-await page.setViewportSize(size);
+await page.setViewportSize({ width: Math.max(size.width, lsize.width), height: size.height + lsize.height + 10 });
 fs.mkdirSync(path.dirname(out), { recursive: true });
 await page.screenshot({ path: out, fullPage: true });
 await browser.close();
