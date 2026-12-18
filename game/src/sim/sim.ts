@@ -1,20 +1,11 @@
-import {
-  ARENA_R,
-  ENEMIES,
-  HERO_BASE_HP,
-  HERO_BASE_PICKUP,
-  HERO_BASE_SPEED,
-  MAX_TIER,
-  PASSIVES,
-  SKILLS,
-  xpForLevel,
-} from './data';
-import { Director } from './director';
-import { onEnemyDeath, updateEnemy } from './enemies';
+import { ENEMIES, HERO_BASE_HP, HERO_BASE_PICKUP, HERO_BASE_SPEED, MAX_TIER, PASSIVES, SKILLS, xpForLevel } from './data';
+import { updateEnemy } from './enemies';
+import { rulesFor, type ModeRules, type ModeRuntime, type Pacer } from './mode';
 import { Rng } from './rng';
 import { updateSkills, updateStrikes, updateShots, updatePools } from './skills';
 import type {
   Card,
+  CardContext,
   DamageSource,
   Enemy,
   EnemyKind,
@@ -36,7 +27,6 @@ import type {
   Wisp,
 } from './types';
 import { applyCard, rollCards } from './upgrades';
-import { LAMP_HEAL, LAMP_REACH, lampLayout, type Lamp } from './world';
 
 export const HERO_R = 12;
 const GRID_CELL = 72;
@@ -44,7 +34,17 @@ const GRID_HALF = 1800;
 const GRID_N = Math.ceil((GRID_HALF * 2) / GRID_CELL);
 const MAX_GEMS = 260;
 
+/** A landmark the hero can light by walking up to it (the Gloamfen's lamps). */
+export interface Lamp {
+  id: number;
+  x: number;
+  y: number;
+  lit: boolean;
+}
+
 export interface SimOptions {
+  /** Which registered mode to play. Defaults to the Gloamfen (Mode 1). */
+  mode?: string;
   seed?: number;
   /** One free card reroll per run (unlocked by a first victory). */
   rerolls?: number;
@@ -52,10 +52,14 @@ export interface SimOptions {
   tutorial?: boolean;
 }
 
-/** Crystals beyond this radius drift back inside the clearing. */
-const GEM_SHORE = ARENA_R - 46;
+const LEVEL_CARDS: CardContext = { source: 'level', title: '', sub: '' };
 
 export class Sim {
+  /** The rules of the mode being played, and their state for this run. */
+  mode: ModeRules;
+  rt: ModeRuntime;
+  /** The active mode's own per-run state (typed inside the mode). */
+  ms: unknown = null;
   rng: Rng;
   seed: number;
   phase: Phase = 'starter';
@@ -74,11 +78,17 @@ export class Sim {
   wisps: Wisp[] = [];
   events: SimEvent[] = [];
   cards: Card[] = [];
+  /** Why the current cards are offered. */
+  cardCtx: CardContext = LEVEL_CARDS;
+  /** Card sets a mode has handed out that are waiting behind the current choice. */
+  private giftQueue: { cards: Card[]; ctx: CardContext }[] = [];
   pendingLevels = 0;
   resumeGrace = 0;
   stats: RunStats;
-  director: Director;
-  lamps: Lamp[] = lampLayout();
+  /** The mode's pacing: a wave director, or a scripted run of encounters. */
+  director: Pacer;
+  /** Landmarks that can be lit (the Gloamfen's lamps; empty elsewhere). */
+  lamps: Lamp[] = [];
   boss: Enemy | null = null;
   bossPhase = 0;
   /** Counts down after the boss falls; victory when it reaches zero. */
@@ -87,6 +97,9 @@ export class Sim {
   /** Half extents of what the player can see, so spawns appear just off-screen. */
   viewHW = 215;
   viewHH = 440;
+  /** Centre of the spatial grid. Fixed for an arena; a travelling mode moves it with the hero. */
+  gridX = 0;
+  gridY = 0;
   private nextId = 1;
   private grid: Enemy[][] = [];
   private scratch: Enemy[] = [];
@@ -137,9 +150,13 @@ export class Sim {
       evolutions: [],
       lamps: 0,
       bossDefeated: false,
+      midBosses: 0,
       starter: null,
+      extra: {},
     };
-    this.director = new Director(this);
+    this.mode = rulesFor(opts.mode ?? 'gloamfen');
+    this.rt = this.mode.init(this);
+    this.director = this.rt.pacer;
   }
 
   id(): number {
@@ -189,6 +206,7 @@ export class Sim {
     h.regen = 0.4 * p('hearth');
     h.pickupR = HERO_BASE_PICKUP * (1 + 0.25 * p('charm'));
     h.xpMul = 1 + 0.06 * p('charm');
+    this.rt.recompute?.(this);
   }
   /** Stacks of the repeatable "Kindle" boon. */
   kindle = 0;
@@ -198,22 +216,48 @@ export class Sim {
     const card = this.cards[index];
     if (!card) return;
     applyCard(this, card);
-    this.pendingLevels--;
-    if (this.pendingLevels > 0) {
+    if (this.cardCtx.source === 'level') this.pendingLevels--;
+    const gift = this.giftQueue.shift();
+    if (gift) {
+      this.cards = gift.cards;
+      this.cardCtx = gift.ctx;
+      this.emit({ t: 'cards', source: 'gift' });
+    } else if (this.pendingLevels > 0) {
       this.cards = rollCards(this);
+      this.cardCtx = LEVEL_CARDS;
       this.emit({ t: 'levelup', level: this.hero.level - this.pendingLevels + 1 });
     } else {
       this.cards = [];
+      this.cardCtx = LEVEL_CARDS;
       this.phase = 'playing';
       this.resumeGrace = 0.7;
     }
   }
 
   reroll(): boolean {
-    if (this.phase !== 'levelup' || this.hero.rerolls <= 0) return false;
+    if (this.phase !== 'levelup' || this.hero.rerolls <= 0 || this.cardCtx.source !== 'level') return false;
     this.hero.rerolls--;
     this.cards = rollCards(this);
     return true;
+  }
+
+  /**
+   * Puts three cards in front of the player outside the level-up loop: a
+   * reward between encounters, a boss's spoils. Combat freezes exactly as it
+   * does for a level-up; several offers queue one behind another.
+   */
+  offerCards(cards: Card[], title: string, sub: string): void {
+    if (cards.length === 0) return;
+    const ctx: CardContext = { source: 'gift', title, sub };
+    if (this.phase === 'levelup') {
+      this.giftQueue.push({ cards, ctx });
+      return;
+    }
+    if (this.phase !== 'playing') return;
+    this.cards = cards;
+    this.cardCtx = ctx;
+    this.phase = 'levelup';
+    this.emit({ t: 'cards', source: 'gift' });
   }
 
   // ------------------------------------------------------------------- step
@@ -233,37 +277,8 @@ export class Sim {
       my /= ml;
     }
     h.moving = ml > 0.08;
-    h.vx = mx * h.speed;
-    h.vy = my * h.speed;
-    h.x += h.vx * dt;
-    h.y += h.vy * dt;
-    const hd = Math.hypot(h.x, h.y);
-    const lim = ARENA_R - 24;
-    if (hd > lim) {
-      h.x *= lim / hd;
-      h.y *= lim / hd;
-    }
-    if (h.moving) {
-      if (Math.abs(mx) > 0.15) h.face = mx > 0 ? 1 : -1;
-      h.aimX = mx / (ml > 1 ? 1 : ml || 1);
-      h.aimY = my / (ml > 1 ? 1 : ml || 1);
-    }
-    // old lamps catch from Wick's lantern as he passes
-    for (const l of this.lamps) {
-      if (l.lit) continue;
-      const lx = l.x - h.x;
-      const ly = l.y - h.y;
-      if (lx * lx + ly * ly < LAMP_REACH * LAMP_REACH) {
-        l.lit = true;
-        this.stats.lamps++;
-        this.heal(LAMP_HEAL);
-        this.emit({ t: 'lamp', x: l.x, y: l.y, n: this.stats.lamps, total: this.lamps.length });
-        if (this.stats.lamps === this.lamps.length) {
-          this.heal(h.maxHp);
-          this.emit({ t: 'announce', text: 'Every lamp burns', sub: 'The fen remembers its light', tone: 'good' });
-        }
-      }
-    }
+    // the mode decides how its ground is walked on and where it ends
+    this.rt.moveHero(this, mx, my, ml, dt);
     if (h.iframes > 0) h.iframes -= dt;
     if (h.hurtT > 0) h.hurtT -= dt;
     if (h.castT > 0) h.castT -= dt;
@@ -285,6 +300,7 @@ export class Sim {
     updateStrikes(this, dt);
     updateShots(this, dt);
     updatePools(this, dt);
+    if (this.rt.late) this.rt.late(this, dt);
     this.updateHazards(dt);
     this.updateEnemyShots(dt);
     this.updateGems(dt);
@@ -316,6 +332,7 @@ export class Sim {
     if (this.pendingLevels > 0 && this.phase === 'playing') {
       this.phase = 'levelup';
       this.cards = rollCards(this);
+      this.cardCtx = LEVEL_CARDS;
       this.emit({ t: 'levelup', level: h.level - this.pendingLevels + 1 });
     }
   }
@@ -323,8 +340,8 @@ export class Sim {
   // ------------------------------------------------------------ spatial grid
 
   private cellIndex(x: number, y: number): number {
-    let cx = Math.floor((x + GRID_HALF) / GRID_CELL);
-    let cy = Math.floor((y + GRID_HALF) / GRID_CELL);
+    let cx = Math.floor((x - this.gridX + GRID_HALF) / GRID_CELL);
+    let cy = Math.floor((y - this.gridY + GRID_HALF) / GRID_CELL);
     if (cx < 0) cx = 0;
     else if (cx >= GRID_N) cx = GRID_N - 1;
     if (cy < 0) cy = 0;
@@ -342,10 +359,12 @@ export class Sim {
   query(x: number, y: number, r: number, out: Enemy[] = this.scratch): Enemy[] {
     out.length = 0;
     const pad = r + 60;
-    let x0 = Math.floor((x - pad + GRID_HALF) / GRID_CELL);
-    let x1 = Math.floor((x + pad + GRID_HALF) / GRID_CELL);
-    let y0 = Math.floor((y - pad + GRID_HALF) / GRID_CELL);
-    let y1 = Math.floor((y + pad + GRID_HALF) / GRID_CELL);
+    const gx = GRID_HALF - this.gridX;
+    const gy = GRID_HALF - this.gridY;
+    let x0 = Math.floor((x - pad + gx) / GRID_CELL);
+    let x1 = Math.floor((x + pad + gx) / GRID_CELL);
+    let y0 = Math.floor((y - pad + gy) / GRID_CELL);
+    let y1 = Math.floor((y + pad + gy) / GRID_CELL);
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
     if (x1 >= GRID_N) x1 = GRID_N - 1;
@@ -419,12 +438,19 @@ export class Sim {
       face: 1,
       seed: this.rng.next(),
       age: 0,
-      elite: kind === 'snuffer',
-      boss: kind === 'moon',
+      elite: !!d.elite,
+      boss: !!d.boss,
       dead: false,
       mothCd: 0,
       poolCd: 0,
       glaiveCd: 0,
+      nosep: false,
+      armor: 1,
+      owner: 0,
+      ownerMul: 1,
+      heatT: 0,
+      u: 0,
+      v: 0,
     };
     this.enemies.push(e);
     return e;
@@ -433,6 +459,16 @@ export class Sim {
   /** Applies damage (already including hero modifiers) and returns what was dealt. */
   damage(e: Enemy, amount: number, src: DamageSource, big = false): number {
     if (e.dead || amount <= 0) return 0;
+    if (e.owner !== 0) {
+      // a body part: the hit shows here, the health comes off the whole creature
+      const o = this.enemyById(e.owner);
+      if (!o) return 0;
+      if (e.flash <= -0.3) e.flash = 0.07;
+      return this.damage(o, amount * e.ownerMul, src, big);
+    }
+    if (this.rt.damageMod) amount = this.rt.damageMod(this, e, amount, src);
+    if (e.armor !== 1) amount *= e.armor;
+    if (amount <= 0) return 0;
     if (e.freezeT > 0 && this.brittle > 0) amount *= 1 + this.brittle;
     const dealt = Math.min(e.hp, amount);
     e.hp -= amount;
@@ -454,7 +490,7 @@ export class Sim {
     if (e.elite) this.stats.eliteKills++;
     this.emit({ t: 'death', x: e.x, y: e.y, kind: e.kind, r: e.r });
     if (e.xp > 0) this.dropGem(e.x, e.y, e.xp);
-    onEnemyDeath(this, e);
+    this.rt.onEnemyDeath(this, e);
   }
 
   onBossDown(e: Enemy): void {
@@ -575,14 +611,7 @@ export class Sim {
       } else {
         g.vx *= Math.max(0, 1 - 5 * dt);
         g.vy *= Math.max(0, 1 - 5 * dt);
-        // crystals that fall in the black water wash back to where Wick can reach them
-        const gd2 = g.x * g.x + g.y * g.y;
-        if (gd2 > GEM_SHORE * GEM_SHORE) {
-          const gd = Math.sqrt(gd2);
-          const wash = Math.min(160, 40 + (gd - GEM_SHORE) * 2.2) * dt;
-          g.x -= (g.x / gd) * wash;
-          g.y -= (g.y / gd) * wash;
-        }
+        if (this.rt.gemDrift) this.rt.gemDrift(this, g, dt);
       }
       g.x += g.vx * dt;
       g.y += g.vy * dt;
@@ -659,9 +688,13 @@ export class Sim {
   summary() {
     const h = this.hero;
     return {
+      mode: this.mode.id,
       time: this.time,
       level: h.level,
+      midBosses: this.stats.midBosses,
+      extra: { ...this.stats.extra, ...(this.rt.summary ? this.rt.summary(this) : {}) },
       victory: this.phase === 'victory',
+      bossDefeated: this.stats.bossDefeated,
       kills: this.stats.kills,
       eliteKills: this.stats.eliteKills,
       damageBy: { ...this.stats.damageBy },
@@ -681,7 +714,7 @@ export class Sim {
         evolved: s.evolved,
         name: s.evolved ? SKILLS[s.id].evoName : SKILLS[s.id].name,
       })),
-      passives: Object.entries(h.passives).map(([id, lv]) => ({ id, lv, name: PASSIVES[id as PassiveId].name })),
+      passives: Object.entries(h.passives).map(([id, lv]) => ({ id, lv, name: PASSIVES[id].name })),
     };
   }
 }
@@ -698,3 +731,6 @@ export function distToSegment(px: number, py: number, x1: number, y1: number, x2
 }
 
 export { MAX_TIER };
+
+// Registers every mode's rules, so `new Sim({ mode })` works wherever the engine is imported.
+import '../modes/rules';

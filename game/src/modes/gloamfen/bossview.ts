@@ -1,8 +1,8 @@
 import { Container, Sprite } from 'pixi.js';
-import type { Atlas } from '../art/atlas';
-import { hex, P } from '../art/palette';
-import type { Sim } from '../sim/sim';
-import type { Enemy } from '../sim/types';
+import type { Atlas } from '../../art/atlas';
+import { hex, P } from '../../art/palette';
+import type { Sim } from '../../sim/sim';
+import type { Enemy } from '../../sim/types';
 
 /** Noctua, the Hollow Moon: body, two flapping wings, a tracking eye, phase-3 cracks. */
 export class BossView {
@@ -37,6 +37,11 @@ export class BossView {
     this.halo.blendMode = 'add';
     this.lift.addChild(this.wingL, this.wingR, this.body, this.crack, this.eye);
     this.root.addChild(this.shadow, this.lift);
+  }
+
+  destroy(): void {
+    this.root.destroy({ children: true });
+    this.halo.destroy();
   }
 
   update(e: Enemy, sim: Sim, dt: number, time: number): void {

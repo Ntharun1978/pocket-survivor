@@ -142,6 +142,15 @@ export class Fx {
     this.flashS.visible = false;
   }
 
+  /** Clears everything and destroys the pooled sprites too (a mode is being unloaded). */
+  purge(): void {
+    this.clear();
+    for (const list of [this.freeAdd, this.freeMid, this.freeGround, this.freeBolts]) {
+      for (const d of list) d.destroy();
+      list.length = 0;
+    }
+  }
+
   /**
    * `where`: true = additive, above everything; false = normal blend among the shots;
    * 'ground' = additive bloom underneath the characters, so silhouettes stay readable.

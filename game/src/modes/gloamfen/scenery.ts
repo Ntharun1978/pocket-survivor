@@ -1,9 +1,9 @@
 import { Container, Sprite } from 'pixi.js';
-import type { Atlas } from '../art/atlas';
-import { seeded } from '../art/draw';
-import { hex, P } from '../art/palette';
-import { ARENA_R } from '../sim/data';
-import type { Lamp } from '../sim/world';
+import type { Atlas } from '../../art/atlas';
+import { seeded } from '../../art/draw';
+import { hex, P } from '../../art/palette';
+import { ARENA_R } from '../../sim/data';
+import type { Lamp } from './world';
 
 interface Item {
   s: Sprite;
@@ -172,6 +172,18 @@ export class Scenery {
       this.add.addChild(halo);
       this.lamps.push({ lamp, post, pool, halo, lit: lamp.lit, k: lamp.lit ? 1 : 0 });
     }
+  }
+
+  /** Removes every sprite this scenery put into the world. */
+  destroy(): void {
+    for (const it of this.items) it.s.destroy();
+    for (const v of this.lamps) {
+      v.post.destroy();
+      v.pool.destroy();
+      v.halo.destroy();
+    }
+    for (const f of this.flies) f.s.destroy();
+    this.items.length = this.lamps.length = this.flies.length = 0;
   }
 
   update(dt: number, camX: number, camY: number, hw: number, up: number, down: number, low: boolean): void {

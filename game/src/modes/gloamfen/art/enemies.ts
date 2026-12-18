@@ -3,9 +3,9 @@
  * Same house style as sprites.ts: thick dark outline, gloam3 -> gloam1 body,
  * magenta rim-light on the upper-left edge, glowing pale-pink eyes. All face right.
  */
-import type { SpriteDef } from './atlas';
-import { circle, ellipse, glow, linear, radial, withAlpha, type Ctx } from './draw';
-import { P } from './palette';
+import type { SpriteDef } from '../../../art/atlas';
+import { circle, ellipse, glow, linear, radial, withAlpha, type Ctx } from '../../../art/draw';
+import { P } from '../../../art/palette';
 
 const OUT = '#12081c';
 

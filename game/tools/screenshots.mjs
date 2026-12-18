@@ -1,7 +1,7 @@
 // Captures the review screenshots from one ordinary bot-played run (no cheats: the bot only steers and
 // picks cards) plus the menu screens.
 // Platform: headless Chromium on the cloud machine, dev bundle (dist-dev). These are NOT Android captures.
-//   node tools/screenshots.mjs <outDir> <width> <height> [seed] [starterIndex]
+//   node tools/screenshots.mjs <outDir> <width> <height> [seed] [starterIndex] [mode]
 import fs from 'node:fs';
 import path from 'node:path';
 import { launch } from './drive.mjs';
@@ -11,6 +11,7 @@ const width = Number(process.argv[3] || 412);
 const height = Number(process.argv[4] || 915);
 const seeds = process.argv[5] ? [Number(process.argv[5])] : [11, 5, 23, 42, 7];
 const starter = Number(process.argv[6] || 0);
+const mode = process.argv[7] || 'gloamfen';
 fs.mkdirSync(out, { recursive: true });
 const f = (n) => path.join(out, n + '.png');
 const state = (g) => g.page.evaluate(() => {
@@ -31,10 +32,10 @@ async function run(seed) {
   const g = await launch({ width, height, dsf: 2, save: { v: 1, tutorialDone: true } });
   const log = [];
   await g.wait(1200);
-  await g.shot(f('01-title'));
+  await g.shot(f('01-modes'));
   await g.hooks({ seed });
-  await g.tapText('Light the lantern');
-  await g.wait(900);
+  await g.enter(mode);
+  await g.wait(400);
   await g.shot(f('02-starter-choice'));
   await g.page.locator('.card').nth(starter).tap();
   await g.wait(400);
@@ -93,15 +94,15 @@ async function run(seed) {
   log.push('run ended: ' + s.phase + ' at ' + s.t.toFixed(0) + ' s, level ' + s.level);
 
   // menus
-  await g.tapText('Title');
+  await g.tapText('Modes');
   await g.wait(500);
-  await g.tapText('Grimoire');
+  await g.page.locator(`.mode-card[data-mode="${mode}"] .mode-ach`).tap();
   await g.wait(500);
   await g.shot(f('11-grimoire'));
   await g.page.evaluate(() => window.__ww.game.back());
   await g.wait(400);
   await g.hooks({ seed: seed + 1, bot: false, autoCards: false });
-  await g.start(1);
+  await g.start(1, mode);
   await g.hooks({ bot: true });
   await g.wait(5000);
   await g.page.locator('.hud-pause').tap();

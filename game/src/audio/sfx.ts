@@ -2,7 +2,6 @@
 // v.t. Levels inside a recipe aim for a dry peak of roughly 0.3-0.8; the
 // engine scales by the spec gain and the effects volume, and the master chain
 // compresses and limits the sum.
-import type { SfxName } from './audio';
 import {
   BELL, CELESTA, MUSICBOX, Voice, bell, choirNote, clamp, fmBell, glide, noiseHit, perc, pluck, swell, tone,
 } from './synth';
@@ -30,7 +29,7 @@ export interface SfxSpec {
   prio: number;
 }
 
-type Recipe = (v: Voice, k: SfxCtx) => void;
+export type Recipe = (v: Voice, k: SfxCtx) => void;
 
 // Major pentatonic run for gem pickups, C5 upwards: the reward loop.
 const PENTA = [0, 2, 4, 7, 9];
@@ -76,7 +75,7 @@ function shards(v: Voice, t: number, n: number, spread: number, peak: number, k:
   }
 }
 
-const R: Record<SfxName, Recipe> = {
+const R: Record<string, Recipe> = {
   // ---------------------------------------------------------------- UI / hero
   ui_tap: (v, { p }) => {
     fmBell(v, 1046 * p, v.t, 0.12, 0.35, 2, 0.6);
@@ -501,8 +500,8 @@ const R: Record<SfxName, Recipe> = {
 };
 
 /** Per-name limits. Durations are the intended maximum length. */
-const S = (gap: number, max: number, len: number, gain = 1, jitter = 30, prio = 1): SfxSpec => ({ gap, max, len, gain, jitter, prio });
-export const SPECS: Record<SfxName, SfxSpec> = {
+export const S = (gap: number, max: number, len: number, gain = 1, jitter = 30, prio = 1): SfxSpec => ({ gap, max, len, gain, jitter, prio });
+export const SPECS: Record<string, SfxSpec> = {
   ui_tap: S(40, 2, 0.2, 0.8, 10, 3),
   ui_back: S(40, 2, 0.3, 0.8, 10, 3),
   card_show: S(80, 1, 0.7, 0.8, 0, 3),
@@ -551,20 +550,39 @@ export const SPECS: Record<SfxName, SfxSpec> = {
   defeat: S(500, 1, 1.5, 0.9, 0, 4),
 };
 
-export const SFX_NAMES = Object.keys(R) as SfxName[];
+/** The effects every mode shares (the ones built in at start). */
+export const SFX_NAMES = Object.keys(R);
+
+/**
+ * Adds a mode's own effects for as long as that mode is loaded. Returns the
+ * function that removes them again.
+ */
+export function registerSfx(set: Record<string, [Recipe, SfxSpec]>): () => void {
+  const names = Object.keys(set);
+  for (const n of names) {
+    R[n] = set[n][0];
+    SPECS[n] = set[n][1];
+  }
+  return () => {
+    for (const n of names) {
+      delete R[n];
+      delete SPECS[n];
+    }
+  };
+}
 
 /**
  * Build one effect into a new Voice on `dest` at `t`. Returns the Voice
  * (already armed to disconnect itself when it ends).
  */
-export function buildSfx(ac: BaseAudioContext, dest: AudioNode, t: number, name: SfxName, k: SfxCtx, level: number, pan = 0): Voice {
+export function buildSfx(ac: BaseAudioContext, dest: AudioNode, t: number, name: string, k: SfxCtx, level: number, pan = 0): Voice {
   const v = new Voice(ac, dest, t, clamp(level, 0, 4));
   if (pan) {
     // Re-route the voice output through a panner.
     v.out.disconnect();
     v.out.connect(v.pan(pan, dest));
   }
-  R[name](v, k);
+  R[name]?.(v, k);
   v.done();
   return v;
 }

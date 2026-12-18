@@ -1,6 +1,6 @@
-import type { SpriteDef } from './atlas';
-import { circle, ellipse, glow, linear, poly, radial, seeded, TAU, withAlpha, type Ctx } from './draw';
-import { P } from './palette';
+import type { SpriteDef } from '../../../art/atlas';
+import { circle, ellipse, glow, linear, poly, radial, seeded, TAU, withAlpha, type Ctx } from '../../../art/draw';
+import { P } from '../../../art/palette';
 
 /**
  * Elite (The Snuffer) and boss (Noctua, the Hollow Moon) art.

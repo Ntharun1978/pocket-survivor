@@ -7,13 +7,14 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 export async function launch({ width = 412, height = 915, dsf = 1, save = null, video = null } = {}) {
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--js-flags=--expose-gc', '--enable-precise-memory-info'] });
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dsf, hasTouch: true, isMobile: true, ...(video ? { recordVideo: { dir: video, size: { width, height } } } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  if (save) await page.addInitScript((s) => localStorage.setItem('wickwarden.save.v1', JSON.stringify(s)), save);
+  // a save shaped like v1.0.0's goes under the v1 key (the game migrates it), a v2 one under the v2 key
+  if (save) await page.addInitScript((s) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); localStorage.setItem(s.v === 2 ? 'wickwarden.save.v2' : 'wickwarden.save.v1', JSON.stringify(s)); } }, save);
   await page.goto('file://' + path.resolve(here, '../dist-dev/index.html'));
   await page.waitForSelector('.btn');
   await page.waitForTimeout(400);
@@ -21,10 +22,18 @@ export async function launch({ width = 412, height = 915, dsf = 1, save = null, 
     browser, page, errors, ctx,
     shot: (file) => page.screenshot({ path: file }),
     tapText: async (text) => { await page.locator('#overlay button', { hasText: text }).first().tap(); await page.waitForTimeout(250); },
-    /** Title → starter choice → run with the given starter (0..2). */
-    start: async (starter = 0) => {
-      await api.tapText('Light the lantern');
+    /** Mode selection → the mode's starter choice. */
+    enter: async (mode = 'gloamfen') => {
+      const card = page.locator(`.mode-card[data-mode="${mode}"]`);
+      await card.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(350);
+      await card.locator('.mode-play').tap();
+      await page.waitForSelector('.card.starter');
       await page.waitForTimeout(500);
+    },
+    /** Mode selection → starter choice → run with the given starter (0..2). */
+    start: async (starter = 0, mode = 'gloamfen') => {
+      await api.enter(mode);
       await page.locator('.card').nth(starter).tap();
       await page.waitForTimeout(450);
     },

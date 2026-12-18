@@ -1,4 +1,5 @@
 import type { AudioEngine, SfxName } from './audio/audio';
+import type { ModeAudio } from './modes/types';
 import type { Sim } from './sim/sim';
 import type { SimEvent } from './sim/types';
 
@@ -6,6 +7,10 @@ import type { SimEvent } from './sim/types';
 export class SoundMap {
   private stepT = 0;
   private later: { t: number; name: SfxName; pan: number }[] = [];
+
+  /** The loaded mode's own sounds get the first look at every event. */
+  mode: ModeAudio | null = null;
+  private play = (name: string, opts?: { pan?: number; gain?: number; pitch?: number }) => this.audio.play(name, opts);
 
   constructor(private audio: AudioEngine) {}
 
@@ -38,7 +43,9 @@ export class SoundMap {
     const a = this.audio;
     const hx = sim.hero.x;
     const pan = (x: number) => Math.max(-0.7, Math.min(0.7, (x - hx) / 300));
+    const mode = this.mode;
     for (const ev of events) {
+      if (mode?.event && mode.event(ev, sim, this.play)) continue;
       switch (ev.t) {
         case 'boltCharge':
           a.play('bolt_charge', { pan: pan(ev.x) });
@@ -56,8 +63,7 @@ export class SoundMap {
           if (!ev.kill) a.play(ev.src === 'moths' ? 'moth_hit' : 'enemy_hit', { pan: pan(ev.x) });
           break;
         case 'death':
-          if (ev.kind === 'snuffer') a.play('enemy_die', { pitch: 0.45, gain: 1.8 });
-          else a.play('enemy_die', { pan: pan(ev.x), pitch: ev.r > 15 ? 0.75 : 1 });
+          a.play('enemy_die', { pan: pan(ev.x), pitch: ev.r > 15 ? 0.75 : 1 });
           break;
         case 'gem':
           a.play(ev.kind === 1 ? 'heart' : 'gem');
@@ -95,15 +101,10 @@ export class SoundMap {
           a.play('shatter', { pan: pan(ev.x) });
           break;
         case 'hazardHit':
-          if (ev.kind === 4) a.play('elite_slam', { pan: pan(ev.x) });
-          else if (ev.kind === 3) a.play('bloat_pop', { pan: pan(ev.x) });
-          else if (ev.kind === 2) a.play('boar_charge', { pan: pan(ev.x) });
-          else if (ev.kind === 6) a.play('boss_dive');
-          else if (ev.kind === 7) a.play('boss_beam');
-          else a.play('hazard_hit', { pan: pan(ev.x) });
+          a.play('hazard_hit', { pan: pan(ev.x) });
           break;
         case 'enemyShot':
-          a.play(sim.boss && Math.hypot(ev.x - sim.boss.x, ev.y - sim.boss.y) < 90 ? 'boss_shot' : 'spit', { pan: pan(ev.x) });
+          a.play('spit', { pan: pan(ev.x) });
           break;
         case 'announce':
           a.play(ev.tone === 'boss' ? 'boss_arrive' : ev.tone === 'elite' ? 'elite_arrive' : 'announce');
@@ -113,9 +114,6 @@ export class SoundMap {
           break;
         case 'bossDown':
           a.play('boss_down');
-          break;
-        case 'lamp':
-          a.play('heart', { pitch: 1 + Math.min(12, ev.n) * 0.03, gain: 0.8 });
           break;
         case 'evolve':
           a.play('evolve');

@@ -1,6 +1,8 @@
 // Deterministic checks of the whole run. Platform: Node (vitest) on the cloud machine.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defaultSave, loadSave, recordRun, storeSave } from '../src/save';
+import { GLOAMFEN_UI } from '../src/modes/gloamfen/ui';
+import { runRules } from '../src/modes/records';
+import { defaultSave, loadSave, modeSave, recordRun, storeSave } from '../src/save';
 import { greedyPolicy, runBot } from '../src/sim/bot';
 import { ACTIVE_POOL, BOSS_TIME, MAX_ACTIVE_SLOTS, MAX_PASSIVE, MAX_PASSIVE_SLOTS, MAX_TIER, PASSIVE_IDS, STORM, STARTERS } from '../src/sim/data';
 import { Sim } from '../src/sim/sim';
@@ -427,6 +429,7 @@ describe('all three starters carry a run on their own', () => {
 });
 
 describe('saving', () => {
+  // v2.0.0 keeps one record per mode; these are the v1.0.0 saving tests moved to that shape.
   const store = new Map<string, string>();
   beforeEach(() => {
     store.clear();
@@ -443,36 +446,42 @@ describe('saving', () => {
     s.settings.music = 0.25;
     s.settings.reducedEffects = true;
     s.settings.showFps = true;
-    s.tutorialDone = true;
+    modeSave(s, 'gloamfen').coachDone = true;
     expect(storeSave(s)).toBe(true);
 
     const sim = new Sim({ seed: 4 });
     sim.chooseStarter('storm');
     runBot(sim, 40);
-    const sum = { ...sim.summary(), victory: true, evolutions: ['storm' as SkillId], shatters: 2, flashfires: 0 };
-    const rec = recordRun(s, sum);
+    const sum = { ...sim.summary(), victory: true, bossDefeated: true, evolutions: ['storm' as SkillId], shatters: 2, flashfires: 0 };
+    const rec = recordRun(s, sum, runRules(GLOAMFEN_UI, sum));
     expect(rec.firstVictory).toBe(true);
     expect(rec.newEvolutions).toEqual(['storm']);
     expect(rec.newSecrets).toEqual(['shatter']);
+    expect(rec.newUnlocks).toEqual(['second_thoughts']);
+    expect(rec.newAchievements.sort()).toEqual(['dawn', 'evo_storm', 'shatter']);
 
     const back = loadSave();
     expect(back.settings.music).toBe(0.25);
     expect(back.settings.reducedEffects).toBe(true);
     expect(back.settings.showFps).toBe(true);
-    expect(back.tutorialDone).toBe(true);
-    expect(back.runs).toBe(1);
-    expect(back.victories).toBe(1);
-    expect(back.bestTime).toBeCloseTo(sum.time);
-    expect(back.bestLevel).toBe(sum.level);
-    expect(back.evolutions).toEqual(['storm']);
-    expect(back.secrets).toEqual(['shatter']);
-    expect(back.starterWins.storm).toBe(1);
+    const m = back.modes.gloamfen;
+    expect(m.coachDone).toBe(true);
+    expect(m.runs).toBe(1);
+    expect(m.victories).toBe(1);
+    expect(m.finalBosses).toBe(1);
+    expect(m.bestTime).toBeCloseTo(sum.time);
+    expect(m.bestLevel).toBe(sum.level);
+    expect(m.evolutions).toEqual(['storm']);
+    expect(m.secrets).toEqual(['shatter']);
+    expect(m.starterWins.storm).toBe(1);
 
     // a worse run does not lower the records and reports nothing new
-    const rec2 = recordRun(back, { ...sum, victory: false, time: 1, level: 1, kills: 0, evolutions: [], shatters: 0, flashfires: 0 });
+    const sum2 = { ...sum, victory: false, bossDefeated: false, time: 1, level: 1, kills: 0, evolutions: [], shatters: 0, flashfires: 0 };
+    const rec2 = recordRun(back, sum2, runRules(GLOAMFEN_UI, sum2));
     expect(rec2.newBestTime || rec2.newBestLevel || rec2.newBestKills || rec2.firstVictory).toBe(false);
-    expect(loadSave().bestTime).toBeCloseTo(sum.time);
-    expect(loadSave().runs).toBe(2);
+    expect(rec2.newAchievements).toEqual([]);
+    expect(loadSave().modes.gloamfen.bestTime).toBeCloseTo(sum.time);
+    expect(loadSave().modes.gloamfen.runs).toBe(2);
   });
 
   it('survives a damaged or missing save', () => {
@@ -483,8 +492,8 @@ describe('saving', () => {
     expect(s.settings.music).toBeGreaterThanOrEqual(0);
     expect(s.settings.music).toBeLessThanOrEqual(1);
     expect(s.settings.sfx).toBe(1);
-    expect(s.runs).toBe(0);
-    expect(s.evolutions).toEqual([]);
+    expect(s.modes.gloamfen.runs).toBe(0);
+    expect(s.modes.gloamfen.evolutions).toEqual([]);
     expect(s.settings.shake).toBe(true);
     (globalThis as unknown as { localStorage: unknown }).localStorage = undefined;
     expect(loadSave()).toEqual(defaultSave());

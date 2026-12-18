@@ -456,10 +456,6 @@ export const SPRITES: Record<string, SpriteDef> = {
   hero_staff: { w: 22, h: 62, ax: 5 / 22, ay: 47 / 62, draw: heroStaff },
   hero_lantern: { w: 14, h: 20, ax: 0.5, ay: 0.08, draw: heroLantern },
   hero_scarf: { w: 22, h: 10, ax: 0.08, ay: 0.5, draw: heroScarf },
-  shade_a: { w: 34, h: 40, ax: 0.5, ay: 33 / 40, draw: shade(0), flash: true, shadow: 15 },
-  shade_b: { w: 34, h: 40, ax: 0.5, ay: 33 / 40, draw: shade(1), flash: true, shadow: 15 },
-  flit_a: { w: 30, h: 24, ax: 0.5, ay: 0.55, draw: flit(0), flash: true },
-  flit_b: { w: 30, h: 24, ax: 0.5, ay: 0.55, draw: flit(1), flash: true },
   gem1: { w: 26, h: 26, ax: 0.5, ay: 0.5, draw: gem(7, '#c8fff0', P.mint, P.mintDark) },
   gem5: { w: 34, h: 34, ax: 0.5, ay: 0.5, draw: gem(10, '#fff6c4', P.gold, '#c98a1c') },
   gem25: { w: 44, h: 44, ax: 0.5, ay: 0.5, draw: gem(13, '#ffe0f0', '#ff8fd0', '#b23a8a') },
@@ -473,6 +469,14 @@ export const SPRITES: Record<string, SpriteDef> = {
   dot: { w: 8, h: 8, ax: 0.5, ay: 0.5, draw: dot },
   shadow: { w: 34, h: 18, ax: 0.5, ay: 0.5, draw: shadow },
   star: { w: 22, h: 22, ax: 0.5, ay: 0.5, draw: starFx },
+};
+
+/** The Gloam's first wave. Drawn here beside the hero they were designed against; loaded with the Gloamfen mode only. */
+export const GLOAM_FIRST: Record<string, SpriteDef> = {
+  shade_a: { w: 34, h: 40, ax: 0.5, ay: 33 / 40, draw: shade(0), flash: true, shadow: 15 },
+  shade_b: { w: 34, h: 40, ax: 0.5, ay: 33 / 40, draw: shade(1), flash: true, shadow: 15 },
+  flit_a: { w: 30, h: 24, ax: 0.5, ay: 0.55, draw: flit(0), flash: true },
+  flit_b: { w: 30, h: 24, ax: 0.5, ay: 0.55, draw: flit(1), flash: true },
 };
 
 // ------------------------------------------------------------------- ground

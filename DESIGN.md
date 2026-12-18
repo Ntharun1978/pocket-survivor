@@ -1,6 +1,6 @@
 # Wickwarden — design sheet
 
-Source of truth for numbers is `game/src/sim/data.ts`; this file mirrors it so a reset can pick up fast.
+Source of truth for numbers is `game/src/sim/data.ts` (shared skills, Mode 1 enemies) and each mode's own data file; this file mirrors them so a reset can pick up fast. Everything down to *Audio* describes **Mode 1, the Gloamfen**, unchanged since v1.0.0 except for the saving and screens sections.
 
 ## Identity
 
@@ -99,11 +99,17 @@ Evolution: skill at Tier 5 + partner passive owned (any level) → evolution car
 
 ## Saving (localStorage)
 
-Key `wickwarden.save.v1`. Settings (music, effects, shake, reduced flashes, reduced effects — fewer particles and fireflies, no trails, render scale capped at 1.5× instead of 2× — show FPS, vibration), longest night / best level / most banished / fastest dawn, victories, runs, victories per starter, discovered evolutions and secrets (Grimoire), tutorial seen. First victory unlocks the boon *Second Thoughts*: one card redraw per run.
+Key `wickwarden.save.v2` (since v1.1.0): `{ v: 2, settings, lastMode, modes: { <modeId>: record } }`. Settings are shared (music, effects, shake, reduced flashes, reduced effects — fewer particles and fireflies, no trails, render scale capped at 1.5× instead of 2× — show FPS, vibration). Each mode's record: runs, victories, best time / level / kills, fastest win, elites felled, mid-bosses felled, final bosses felled, evolutions, secrets, wins per starter, achievements, unlocks, coach seen, last run. A v1.0.0 save (`wickwarden.save.v1`, flat) is migrated into the Gloamfen's record on first launch and left in place as the fallback. Gloamfen unlock: the first dawn grants *Second Thoughts* (one card redraw per night).
 
 ## Screens
 
-Title (live clearing behind it) → starter choice (3 illustrated cards; nothing runs until one is picked) → run (HUD: XP bar, level, health, clock, pause, carried powers with tiers, boss bar with phase ticks, announcement banner, first-run coach) → level-up cards → pause (build, settings, give up) → results (stats, records, unlock news, damage by power, build) → replay or title. Grimoire: records, evolutions with recipes, secrets, boon.
+Mode selection (one illustrated card per mode: description, difficulty, best time, most kills, boss status, achievement medals, play) → starter choice (3 illustrated cards; the mode's world is loaded behind it and nothing runs until one is picked) → run (HUD: XP bar, level, health, clock, pause, carried powers with tiers, boss bar with phase ticks, announcement banner, first-run coach, the mode's own HUD) → level-up cards (and gift cards a mode offers between encounters) → pause (build, settings, give up) → results (stats, records, unlocks, achievements, damage by power, build) → replay or mode selection. Journal per mode (the Gloamfen's is the Grimoire): records, achievements, evolutions with recipes, secrets, unlock.
+
+## Code map (since v1.1.0)
+
+- `game/src/sim/` — the engine every mode shares: hero, combat, skills, crystals, level-ups and card flow, hazards. `sim/mode.ts` is the contract a mode's rules implement.
+- `game/src/modes/<id>/` — one mode: `rules.ts` (pacing, enemy behaviour, world, pool), `view.ts` + `art/` (sprites, scenery, boss puppet), `ui.ts` (menu strings, achievements, card illustration), `index.ts` (the `ModeDef`, including sound mapping). `modes/rules.ts` and `modes/index.ts` list the modes.
+- `game/src/render/` — renderer with a core atlas and one mode atlas loaded at a time. `game/src/audio/` — synth engine; a mode can register its own effects, songs and an ambience bed while loaded.
 
 ## Audio (all synthesized, `game/src/audio`)
 

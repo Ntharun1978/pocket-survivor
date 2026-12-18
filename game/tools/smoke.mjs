@@ -19,8 +19,9 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 await page.goto(url);
 await page.waitForSelector('.btn');
 await page.waitForTimeout(300);
-await page.screenshot({ path: out + '1-title.png' });
-await page.tap('.btn');
+await page.screenshot({ path: out + '1-modes.png' });
+const leavesApp = (await page.evaluate(() => window.__wwBack())) === false; // Back on mode selection is left to Android
+await page.tap('.mode-play');
 await page.waitForSelector('.card.starter');
 await page.waitForTimeout(500);
 await page.screenshot({ path: out + '1b-starter.png' });
@@ -74,7 +75,9 @@ if (!(await page.$('#overlay.results'))) {
   checks.backPauses = (await page.evaluate(() => window.__wwBack())) === true && (await heading()) === 'Paused';
   await page.reload();
   await page.waitForSelector('.btn');
-  checks.saveSurvivesRestart = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wickwarden.save.v1')).tutorialDone === true; } catch { return false; } });
+  checks.saveSurvivesRestart = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wickwarden.save.v2')).modes.gloamfen.coachDone === true; } catch { return false; } });
+  checks.backOnModeSelectionLeavesApp = leavesApp;
+  checks.noTestHooks = await page.evaluate(() => typeof window.__ww === 'undefined');
 }
 const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
 console.log(JSON.stringify({ cards, firstCardAt, endedAt, checks, errors }));

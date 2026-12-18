@@ -4,9 +4,9 @@
  * Everything here sits UNDER the characters, so it stays cool, dark and
  * low-contrast; the only warm thing is a lit lamp (and the firefly light).
  */
-import type { SpriteDef } from './atlas';
-import { circle, ellipse, glow, linear, poly, radial, seeded, TAU, withAlpha, type Ctx } from './draw';
-import { P } from './palette';
+import type { SpriteDef } from '../../../art/atlas';
+import { circle, ellipse, glow, linear, poly, radial, seeded, TAU, withAlpha, type Ctx } from '../../../art/draw';
+import { P } from '../../../art/palette';
 
 const OUT = '#0b1020'; // outline for world things
 

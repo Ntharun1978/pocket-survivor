@@ -1,4 +1,11 @@
+import type { EnemyDef } from './mode';
 import type { EnemyKind, PassiveId, SkillId } from './types';
+
+/**
+ * The shared skill library and the Gloamfen's numbers. Other modes add their
+ * own skills, passives and enemies to SKILLS / PASSIVES / ENEMIES from their
+ * own folders; the pools below are the Gloamfen's.
+ */
 
 export const ARENA_R = 1000;
 export const MAX_TIER = 5;
@@ -311,18 +318,10 @@ export const PASSIVES: Record<PassiveId, PassiveDef> = {
     evoFor: null,
   },
 };
+/** The Gloamfen's passive pool (captured before any other mode registers its own). */
 export const PASSIVE_IDS = Object.keys(PASSIVES) as PassiveId[];
 
-export interface EnemyDef {
-  kind: EnemyKind;
-  name: string;
-  hp: number;
-  speed: number;
-  dmg: number;
-  r: number;
-  xp: number;
-  mass: number; // knockback resistance
-}
+export type { EnemyDef };
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   shade: { kind: 'shade', name: 'Gloam Shade', hp: 16, speed: 46, dmg: 8, r: 13, xp: 1, mass: 1 },
@@ -332,8 +331,8 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   bloat: { kind: 'bloat', name: 'Mire Bloat', hp: 60, speed: 34, dmg: 6, r: 20, xp: 5, mass: 2 },
   tangle: { kind: 'tangle', name: 'Tangle', hp: 80, speed: 42, dmg: 12, r: 18, xp: 4, mass: 2 },
   tanglet: { kind: 'tanglet', name: 'Tanglet', hp: 18, speed: 74, dmg: 6, r: 9, xp: 1, mass: 0.6 },
-  snuffer: { kind: 'snuffer', name: 'The Snuffer', hp: 1500, speed: 46, dmg: 22, r: 34, xp: 60, mass: 12 },
-  moon: { kind: 'moon', name: 'Noctua, the Hollow Moon', hp: 48000, speed: 40, dmg: 26, r: 58, xp: 0, mass: 40 },
+  snuffer: { kind: 'snuffer', name: 'The Snuffer', hp: 1500, speed: 46, dmg: 22, r: 34, xp: 60, mass: 12, elite: true },
+  moon: { kind: 'moon', name: 'Noctua, the Hollow Moon', hp: 48000, speed: 40, dmg: 26, r: 58, xp: 0, mass: 40, boss: true },
 };
 
 export function xpForLevel(level: number): number {

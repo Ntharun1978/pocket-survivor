@@ -1,16 +1,15 @@
 import { Application, CanvasSource, Container, Graphics, Sprite, Texture, TilingSprite } from 'pixi.js';
-import { buildAtlas, type Atlas, type SpriteDef } from '../art/atlas';
+import { AtlasSet, buildAtlas, type SpriteDef } from '../art/atlas';
 import { hex, P } from '../art/palette';
-import { drawGroundTile, drawVignette } from '../art/sprites';
-import { ARENA_R } from '../sim/data';
+import type { ModeView, ModeViewDef } from '../modes/types';
 import type { Sim } from '../sim/sim';
-import type { Enemy, EnemyKind, Hazard, SimEvent } from '../sim/types';
-import { BossView } from './boss';
-import { Scenery } from './scenery';
+import type { Enemy, Hazard, SimEvent } from '../sim/types';
 import { Fx } from './fx';
 import { HeroView } from './hero';
 
-// Every art module exports one or more `*SPRITES` records; collect them all.
+// The core atlas: every `*SPRITES` record exported from src/art (the hero, the
+// shared powers, effects, pickups). A mode's own sprites live in its folder
+// and are loaded with it.
 const artModules = import.meta.glob('../art/*.ts', { eager: true }) as Record<string, Record<string, unknown>>;
 export const ALL_SPRITES: Record<string, SpriteDef> = {};
 for (const m of Object.values(artModules)) {
@@ -18,27 +17,6 @@ for (const m of Object.values(artModules)) {
     if (k.endsWith('SPRITES') && v && typeof v === 'object') Object.assign(ALL_SPRITES, v);
   }
 }
-
-interface EnemyArt {
-  /** Frames for the walk cycle. */
-  frames: string[];
-  fps: number;
-  bob: number;
-  /** Frame shown for a given state (wind-up, charge, swollen...). */
-  states?: Record<number, string>;
-}
-
-const ENEMY_ART: Record<EnemyKind, EnemyArt> = {
-  shade: { frames: ['shade_a', 'shade_b'], fps: 3.2, bob: 0.05 },
-  flit: { frames: ['flit_a', 'flit_b'], fps: 11, bob: 0 },
-  spitter: { frames: ['spitter_a', 'spitter_b'], fps: 3, bob: 0.04, states: { 1: 'spitter_c' } },
-  boar: { frames: ['boar_a', 'boar_b'], fps: 5, bob: 0.03, states: { 1: 'boar_c', 2: 'boar_d' } },
-  bloat: { frames: ['bloat_a', 'bloat_b'], fps: 2.4, bob: 0.06, states: { 1: 'bloat_c' } },
-  tangle: { frames: ['tangle_a', 'tangle_b'], fps: 3.4, bob: 0.04 },
-  tanglet: { frames: ['tanglet_a', 'tanglet_b'], fps: 8, bob: 0.05 },
-  snuffer: { frames: ['snuffer_a', 'snuffer_b'], fps: 2.2, bob: 0.02, states: { 1: 'snuffer_c' } },
-  moon: { frames: ['moon_body'], fps: 1, bob: 0 },
-};
 
 export interface RenderSettings {
   shake: boolean;
@@ -48,13 +26,14 @@ export interface RenderSettings {
 
 type V = Sprite & { _stamp?: number; _new?: boolean; _tex?: string };
 
-const C_DANGER = hex(P.danger);
-const C_DANGER_HOT = hex(P.dangerHot);
-
 export class Renderer {
   app = new Application();
-  atlas!: Atlas;
+  atlas!: AtlasSet;
   fx!: Fx;
+  /** The world of the mode being played (null between modes, on the menu). */
+  mv: ModeView | null = null;
+  private groundTex: Texture | null = null;
+  private vignetteTex: Texture | null = null;
   settings: RenderSettings = { shake: true, reducedFlashes: false, reducedEffects: false };
 
   private ground!: TilingSprite;
@@ -63,7 +42,7 @@ export class Renderer {
   private groundFx = new Container();
   private rim = new Graphics();
   private rimDecor = new Container();
-  private scenery!: Scenery;
+  private screenFx = new Container();
   private heroTop = new Container();
   private gemLayer = new Container();
   private ents = new Container();
@@ -75,7 +54,6 @@ export class Renderer {
   private vignette!: Sprite;
   private heroLight!: Sprite;
   hero!: HeroView;
-  private bossView!: BossView;
 
   private enemyViews = new Map<number, V>();
   private enemyFree: V[] = [];
@@ -122,11 +100,10 @@ export class Renderer {
       sharedTicker: false,
     });
     this.app.ticker.stop();
-    this.atlas = buildAtlas(ALL_SPRITES);
+    this.atlas = new AtlasSet(buildAtlas(ALL_SPRITES));
 
-    const tile = drawGroundTile(1024);
-    const groundTex = new Texture({ source: new CanvasSource({ resource: tile, resolution: 2, addressMode: 'repeat' }) });
-    this.ground = new TilingSprite({ texture: groundTex, width, height });
+    this.ground = new TilingSprite({ texture: Texture.EMPTY, width, height });
+    this.ground.visible = false;
     this.app.stage.addChild(this.ground);
 
     this.app.stage.addChild(this.world);
@@ -145,8 +122,6 @@ export class Renderer {
       this.teleSprites,
       this.bars,
     );
-    this.drawRim();
-
     this.hero = new HeroView(this.atlas);
     // Wick is drawn over the glow of every effect, so the eye never loses him in a storm
     this.heroTop.addChild(this.hero.root);
@@ -156,28 +131,96 @@ export class Renderer {
     this.addLayer.addChild(this.heroLight);
 
     this.fx = new Fx(this.atlas, this.groundFx, this.addLayer, this.shotLayer);
-    this.scenery = new Scenery(this.atlas, this.decals, this.rimDecor, this.ents, this.groundFx, this.addLayer);
-    this.bossView = new BossView(this.atlas);
-    this.bossView.root.visible = false;
-    this.ents.addChild(this.bossView.root);
-    this.addLayer.addChild(this.bossView.halo);
 
-    const vig = new Texture({ source: new CanvasSource({ resource: drawVignette(256) }) });
-    this.vignette = new Sprite(vig);
+    this.app.stage.addChild(this.screenFx);
+    this.vignette = new Sprite(Texture.EMPTY);
     this.vignette.anchor.set(0.5);
+    this.vignette.visible = false;
     this.app.stage.addChild(this.vignette);
     this.resize(width, height, resolution);
   }
 
-  private drawRim(): void {
-    // The clearing ends in black water: a soft dark band, then nothing.
-    const g = this.rim;
-    g.clear();
-    for (let i = 0; i < 16; i++) {
-      g.circle(0, 0, ARENA_R + 14 + i * 22).stroke({ width: 26, color: hex(P.void), alpha: 0.1 + i * 0.058 });
+  // ---------------------------------------------------------- mode content
+
+  /**
+   * Builds one mode's world: its sprite atlas, ground, light and scenery.
+   * Only one mode is ever loaded; entering another releases the first.
+   */
+  loadMode(def: ModeViewDef): void {
+    this.unloadMode();
+    this.atlas.mode = buildAtlas(def.sprites());
+    this.groundTex = new Texture({ source: new CanvasSource({ resource: def.groundTile(), resolution: 2, addressMode: 'repeat' }) });
+    this.ground.texture = this.groundTex;
+    this.ground.visible = true;
+    this.vignetteTex = new Texture({ source: new CanvasSource({ resource: def.vignette() }) });
+    this.vignette.texture = this.vignetteTex;
+    this.vignette.visible = true;
+    this.app.renderer.background.color = def.background;
+    this.mv = def.create({
+      atlas: this.atlas,
+      fx: this.fx,
+      renderer: this,
+      layers: {
+        decals: this.decals,
+        rim: this.rim,
+        rimDecor: this.rimDecor,
+        groundFx: this.groundFx,
+        ents: this.ents,
+        shots: this.shotLayer,
+        add: this.addLayer,
+        top: this.heroTop,
+        screen: this.screenFx,
+      },
+    });
+  }
+
+  /** Releases the loaded mode's textures, scenery and pooled sprites. */
+  unloadMode(): void {
+    if (!this.mv && !this.atlas.mode) return;
+    // pooled views are sized by the busiest moment of the mode that used them: none of them outlive it
+    this.fx.purge();
+    for (const [map, free] of this.pools()) {
+      for (const v of map.values()) v.destroy();
+      for (const v of free) v.destroy();
+      map.clear();
+      free.length = 0;
     }
-    g.circle(0, 0, ARENA_R + 760).stroke({ width: 800, color: hex(P.void), alpha: 1 });
-    g.circle(0, 0, ARENA_R - 2).stroke({ width: 2.5, color: hex(P.fen3), alpha: 0.45 });
+    for (const v of [...this.mothViews, ...this.wispViews]) v.destroy();
+    this.mothViews.length = 0;
+    this.wispViews.length = 0;
+    this.tele.clear();
+    this.bars.clear();
+    this.rim.clear();
+    this.mv?.destroy();
+    this.mv = null;
+    this.ground.texture = Texture.EMPTY;
+    this.ground.visible = false;
+    this.vignette.texture = Texture.EMPTY;
+    this.vignette.visible = false;
+    this.groundTex?.destroy(true);
+    this.vignetteTex?.destroy(true);
+    this.groundTex = this.vignetteTex = null;
+    this.atlas.mode?.destroy();
+    this.atlas.mode = null;
+  }
+
+  private pools(): [Map<number, V>, V[]][] {
+    return [
+      [this.enemyViews, this.enemyFree],
+      [this.gemViews, this.gemFree],
+      [this.shotViews, this.shotFree],
+      [this.poolViews, this.poolFree],
+      [this.eshotViews, this.eshotFree],
+      [this.hazViews, this.hazFree],
+    ];
+  }
+
+  /** Counts of live display objects and textures, for the leak test. */
+  census(): { textures: number; modeLoaded: boolean; pooled: number; children: number } {
+    let pooled = 0;
+    for (const [map, free] of this.pools()) pooled += map.size + free.length;
+    const count = (c: Container): number => c.children.reduce((n, k) => n + 1 + (k instanceof Container ? count(k) : 0), 0);
+    return { textures: Object.keys(this.atlas.mode?.tex ?? {}).length, modeLoaded: !!this.mv, pooled, children: count(this.app.stage) };
   }
 
   resize(width: number, height: number, resolution: number): void {
@@ -218,10 +261,8 @@ export class Renderer {
     this.camX = sim.hero.x;
     this.camY = sim.hero.y;
     this.fx.clear();
-    this.scenery.setLamps(sim.lamps);
+    this.mv?.reset(sim);
     this.hero.reset();
-    this.bossView.root.visible = false;
-    this.bossView.halo.visible = false;
     this.stamp++;
     this.sweep(this.enemyViews, this.enemyFree);
     this.sweep(this.gemViews, this.gemFree);
@@ -239,6 +280,7 @@ export class Renderer {
     const calm = this.settings.reducedFlashes;
     const h = sim.hero;
     for (const ev of events) {
+      if (this.mv?.event && this.mv.event(ev, sim, low, calm)) continue;
       switch (ev.t) {
         case 'boltCharge':
           fx.boltCharge(ev.x, ev.y, ev.big > 0);
@@ -265,7 +307,7 @@ export class Renderer {
         case 'heroHurt':
           this.shake(6, 0.2);
           fx.hurt(h.x, h.y);
-          if (!calm) fx.screenFlash(0.28, C_DANGER, h.x, h.y);
+          if (!calm) fx.screenFlash(0.28, hex(P.danger), h.x, h.y);
           break;
         case 'levelup':
           this.hero.levelUp();
@@ -407,7 +449,12 @@ export class Renderer {
     const hw = this.width / 2 / s + 70;
     const top = (this.height * this.heroAnchorY) / s + 110;
     const bot = (this.height * (1 - this.heroAnchorY)) / s + 70;
-    this.scenery.update(dt, this.camX, this.camY, hw, top, bot, low);
+    const mv = this.mv;
+    if (!mv) {
+      this.app.renderer.render(this.app.stage);
+      return;
+    }
+    mv.update(sim, dt, { camX: this.camX, camY: this.camY, hw, top, bot }, low, this.time);
     const seen = (x: number, y: number, pad = 0) => {
       const dx = x - this.camX;
       const dy = y - this.camY;
@@ -441,22 +488,16 @@ export class Renderer {
 
     // enemies
     this.bars.clear();
-    let bossSeen = false;
     const es = sim.enemies;
     for (let i = 0; i < es.length; i++) {
       const e = es[i];
       if (e.dead) continue;
-      if (e.boss) {
-        bossSeen = true;
-        this.bossView.update(e, sim, dt, this.time);
-        continue;
-      }
+      if (mv.drawSpecial && mv.drawSpecial(e, sim, dt, this.time)) continue;
       if (!seen(e.x, e.y, e.elite ? 60 : 0)) continue;
-      this.drawEnemy(e);
+      this.drawEnemy(e, mv);
     }
     this.sweep(this.enemyViews, this.enemyFree);
-    this.bossView.root.visible = bossSeen;
-    this.bossView.halo.visible = bossSeen;
+    mv.endSpecial?.();
 
     // crystals and pickups
     for (const g of sim.gems) {
@@ -542,7 +583,7 @@ export class Renderer {
       const v = this.view(this.eshotViews, this.eshotFree, this.teleSprites, sh.id);
       if (v._new) {
         v._new = false;
-        this.setTex(v, 'orb');
+        this.setTex(v, mv.eshotTex);
       }
       v.position.set(sh.x, sh.y);
       v.rotation = this.time * 5 + sh.id;
@@ -551,7 +592,7 @@ export class Renderer {
     this.sweep(this.eshotViews, this.eshotFree);
 
     // telegraphed attacks: always drawn on top of effects so they are never hidden
-    this.drawHazards(sim.hazards);
+    this.drawHazards(sim.hazards, mv);
 
     // hero
     this.hero.update(h, dt, defeated);
@@ -566,8 +607,9 @@ export class Renderer {
     } else this.stepT = 0.08;
     this.heroLight.position.set(this.hero.lanternX, this.hero.lanternY + 8);
     const flick = 1 + Math.sin(this.time * 9) * 0.04 + Math.sin(this.time * 23) * 0.03;
-    this.heroLight.scale.set((defeated ? 0.9 : 2.3) * flick);
-    this.heroLight.alpha = defeated ? 0.25 : 0.42 + (h.castT > 0 ? 0.25 : 0);
+    this.heroLight.tint = mv.heroLight.tint;
+    this.heroLight.scale.set((defeated ? 0.9 : mv.heroLight.scale) * flick);
+    this.heroLight.alpha = defeated ? mv.heroLight.alpha * 0.6 : mv.heroLight.alpha + (h.castT > 0 ? 0.25 : 0);
 
     this.fx.update(dt);
 
@@ -576,24 +618,21 @@ export class Renderer {
     this.app.renderer.render(this.app.stage);
   }
 
-  private drawEnemy(e: Enemy): void {
+  private drawEnemy(e: Enemy, mv: ModeView): void {
+    const art = mv.enemyArt[e.kind];
+    if (!art) return;
     const v = this.view(this.enemyViews, this.enemyFree, this.ents, e.id);
-    const art = ENEMY_ART[e.kind];
     v._new = false;
     let frame = art.states?.[e.state];
     if (!frame || !this.atlas.has(frame)) frame = art.frames[Math.floor(e.age * art.fps + e.seed * 7) % art.frames.length];
-    if (!this.atlas.has(frame)) frame = 'shade_a';
     this.setTex(v, e.flash > 0 && this.atlas.has(frame + '_f') ? frame + '_f' : frame);
     const grow = Math.min(1, e.age * 5);
     let wob = 1 + Math.sin(e.age * 6 + e.seed * 9) * art.bob;
     let sx = 1;
-    if (e.kind === 'bloat' && e.state === 1) {
-      // swelling before the blast
-      const p = 1 - Math.max(0, e.t) / 0.9;
-      sx = 1 + p * 0.28 + Math.sin(e.age * 40) * 0.03;
-      wob = sx;
-    } else if (e.kind === 'boar' && e.state === 1) {
-      sx = 1 + Math.sin(e.age * 50) * 0.03; // trembling wind-up
+    const pose = mv.pose ? mv.pose(e) : null;
+    if (pose) {
+      sx = pose[0];
+      wob = pose[1] === 0 ? wob : pose[1];
     }
     v.position.set(e.x, e.y);
     v.scale.set(e.face * grow * (2 - wob) * sx, grow * wob);
@@ -609,41 +648,34 @@ export class Renderer {
     }
   }
 
-  private drawHazards(hazards: Hazard[]): void {
+  private drawHazards(hazards: Hazard[], mv: ModeView): void {
     const g = this.tele;
     g.clear();
+    const C_DANGER = mv.danger.fill;
+    const C_DANGER_HOT = mv.danger.hot;
     const pulse = 0.75 + Math.sin(this.time * 16) * 0.25;
     // many overlapping marks would stack into a solid sheet; thin the fills as they pile up
     const thin = hazards.length > 3 ? Math.max(0.3, 1.75 / Math.sqrt(hazards.length)) : 1;
     for (const z of hazards) {
       const p = Math.min(1, z.t / z.warn);
       const late = p > 0.7;
+      if (mv.drawHazard && mv.drawHazard(g, z, p, this.time)) continue;
       if (z.shape === 'circle') {
         // fills stay thin so whoever stands inside is still easy to see; the rim carries the warning
         g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: (0.08 + p * 0.05) * thin });
         g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: C_DANGER, alpha: (0.1 + (late ? 0.07 * pulse : 0)) * thin });
         g.circle(z.x, z.y, Math.max(1, z.r * p)).stroke({ width: 1.5, color: C_DANGER_HOT, alpha: 0.5 });
         g.circle(z.x, z.y, z.r).stroke({ width: late ? 3.5 : 2.5, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.75 + 0.25 * pulse });
-        // incoming object: a lobbed glob or a falling moon shard
-        if (z.kind === 1 || z.kind === 5) {
+        // incoming object: whatever this mode throws at a marked spot
+        const o = mv.hazardObject ? mv.hazardObject(z, p, this.time) : null;
+        if (o) {
           const v = this.view(this.hazViews, this.hazFree, this.teleSprites, z.id);
-          if (v._new) {
-            v._new = false;
-            this.setTex(v, z.kind === 5 ? 'moon_shard' : 'orb');
-          }
-          if (z.kind === 1) {
-            const x = z.x2 + (z.x - z.x2) * p;
-            const y = z.y2 + (z.y - z.y2) * p - Math.sin(p * Math.PI) * 90;
-            v.position.set(x, y);
-            v.scale.set(1.15 + Math.sin(p * Math.PI) * 0.5);
-            v.rotation = this.time * 9;
-          } else {
-            const q = Math.max(0, (p - 0.35) / 0.65);
-            v.position.set(z.x + (1 - q) * 60, z.y - (1 - q * q) * 520);
-            v.alpha = Math.min(1, q * 4);
-            v.rotation = 0.12;
-            v.scale.set(1.5);
-          }
+          v._new = false;
+          this.setTex(v, o.tex);
+          v.position.set(o.x, o.y);
+          v.scale.set(o.scale);
+          v.rotation = o.rot;
+          v.alpha = o.alpha;
         }
       } else if (z.shape === 'line') {
         const dx = z.x2 - z.x;

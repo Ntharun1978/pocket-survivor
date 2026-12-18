@@ -22,6 +22,7 @@ A newer build installs over an older one and keeps your save, because every buil
 |---|---|---|
 | Game | `game/` | TypeScript + PixiJS 8, bundled by Vite into one self-contained `game/dist/index.html` |
 | Simulation | `game/src/sim` | Deterministic and seedable; no rendering, so whole runs are played in tests |
+| Modes | `game/src/modes` | One folder per mode (rules, world, sprites, sounds, menu text); `modes/index.ts` lists them. The game opens on a mode selection screen and loads only the mode being played |
 | Art | `game/src/art` | Every sprite is drawn by code (Canvas2D) into an atlas when the game starts |
 | Audio | `game/src/audio` | Every sound and all music is synthesised with WebAudio |
 | Android shell | `android/` | A dependency-free Java `WebView` activity that loads the page from the APK's assets |
@@ -73,10 +74,12 @@ cd game && npm ci && npm run dev
 
 | Command (in `game/`) | What it does | Platform |
 |---|---|---|
-| `npm test` | Simulation tests: skills, tiers, enemies, boss, level-up freeze, saving | Node |
+| `npm test` | Simulation tests: skills, tiers, enemies, boss, level-up freeze, saving and the v1 save migration, the mode registry, and exact replays of the recorded v1.0.0 nights | Node |
 | `BALANCE=1 SEEDS=1,2,3 npx vitest run tests/report --reporter=verbose --silent=false` | Automated player runs whole nights and prints a balance table | Node |
 | `npm run build:dev` | Bundle with test hooks (`dist-dev/`, never packaged) | — |
 | `node tools/smoke.mjs` | Plays the production bundle with real touch events | headless Chromium |
+| `node tools/shell-check.mjs [dir]` | Mode selection, entering and leaving every mode, pause / Back / background, leaks, a v1.0.0 save arriving | headless Chromium |
+| `node tools/mode1-shots.mjs <dir>` | Mode 1 at the same moments as the v1.0.0 reference screenshots | headless Chromium |
 | `node tools/screenshots.mjs <dir> <w> <h>` | One bot-played night, captured for review | headless Chromium |
 | `node tools/record.mjs <out.webm>` | Short recording of ordinary play | headless Chromium |
 | `node tools/perf.mjs 1 full` | Stress test: 200+ enemies, five maxed skills, the boss | headless Chromium |

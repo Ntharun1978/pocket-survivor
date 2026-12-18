@@ -8,9 +8,9 @@ import {
   BELL, CELESTA, MUSICBOX, Voice, bell, brush, choirNote, clamp, fmBell, hat, kick, makeRng, mtof, padNote, pluck,
 } from './synth';
 
-export type SongName = 'title' | 'night' | 'boss' | 'victory' | 'defeat';
+export type SongName = string;
 
-interface StepCtx {
+export interface StepCtx {
   ac: BaseAudioContext;
   out: AudioNode;
   /** Context time of this step. */
@@ -24,7 +24,7 @@ interface StepCtx {
   rng: () => number;
 }
 
-interface Song {
+export interface Song {
   /** Tempo in beats per minute for a given intensity. */
   bpm(inten: number): number;
   /** Sequencer steps per beat (4 = 16ths, 2 = 8ths). */
@@ -35,7 +35,7 @@ interface Song {
 }
 
 /** Build one note (or a few nodes) as a self-cleaning Voice. */
-function note(c: StepCtx, t: number, build: (v: Voice) => void): void {
+export function note(c: StepCtx, t: number, build: (v: Voice) => void): void {
   const v = new Voice(c.ac, c.out, t);
   build(v);
   v.done();
@@ -379,10 +379,32 @@ function defeatStinger(c: StepCtx, t: number): void {
   for (const m of [53, 56, 60]) note(c, t + 2.1, (v) => padNote(v, mtof(m), t + 2.1, 0.6, 0.6, 2.0, 0.04, 650));
 }
 
+/** Songs a loaded mode brings with it (name -> factory). */
+const EXTRA: Record<string, (seed: number) => Song> = {};
+
+/** Adds a mode's songs and ambience beds while that mode is loaded. Returns the function that removes them. */
+export function registerSongs(set: Record<string, (seed: number) => Song>): () => void {
+  const names = Object.keys(set);
+  for (const n of names) EXTRA[n] = set[n];
+  return () => {
+    for (const n of names) delete EXTRA[n];
+  };
+}
+
+export function hasSong(name: SongName): boolean {
+  return name in EXTRA || ['title', 'night', 'boss', 'victory', 'defeat'].includes(name);
+}
+
+/** One-shot tracks (they cut in fast and never loop). */
+const STINGERS = new Set(['victory', 'defeat']);
+export function registerStinger(name: string): void {
+  STINGERS.add(name);
+}
+export const isStinger = (name: string): boolean => STINGERS.has(name);
+
 export function makeSong(name: SongName, seed: number): Song {
+  if (EXTRA[name]) return EXTRA[name](seed);
   switch (name) {
-    case 'title':
-      return makeTitle();
     case 'night':
       return makeNight(seed);
     case 'boss':
@@ -390,6 +412,8 @@ export function makeSong(name: SongName, seed: number): Song {
     case 'victory':
     case 'defeat':
       return makeStinger(name);
+    default:
+      return makeTitle();
   }
 }
 

@@ -1,7 +1,7 @@
-import { ARENA_R } from './data';
-import { hold, moveToward } from './enemies';
-import type { Sim } from './sim';
-import type { Enemy } from './types';
+import { ARENA_R } from '../../sim/data';
+import { hold, moveToward } from '../../sim/enemies';
+import type { Sim } from '../../sim/sim';
+import type { Enemy } from '../../sim/types';
 
 /**
  * Noctua, the Hollow Moon.

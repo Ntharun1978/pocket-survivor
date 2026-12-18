@@ -1,6 +1,8 @@
 // Milestone-1 capture, run once against the untouched v1.0.0 source (dev bundle):
 //  - reference screenshots of Mode 1 at fixed clock times of one seeded, bot-played night
 //  - the save file that v1.0.0 itself wrote after real nights (the migration test fixture)
+// It only works on the v1.0.0 source (branch release/v1.0.0): later versions open on mode selection,
+// where tools/mode1-shots.mjs takes the matching pictures.
 // Platform: headless Chromium on the cloud machine. These are NOT Android captures.
 //   node tools/baseline-v1.mjs <shotDir> <saveFile>
 import fs from 'node:fs';

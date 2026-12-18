@@ -1,13 +1,4 @@
-import {
-  ACTIVE_POOL,
-  MAX_ACTIVE_SLOTS,
-  MAX_PASSIVE,
-  MAX_PASSIVE_SLOTS,
-  MAX_TIER,
-  PASSIVES,
-  PASSIVE_IDS,
-  SKILLS,
-} from './data';
+import { MAX_ACTIVE_SLOTS, MAX_PASSIVE, MAX_PASSIVE_SLOTS, MAX_TIER, PASSIVES, SKILLS } from './data';
 import type { Sim } from './sim';
 import type { Card, PassiveId, SkillId } from './types';
 
@@ -99,7 +90,7 @@ export function rollCards(sim: Sim): Card[] {
   const ownedActives = h.skills.length;
   const ownedPassives = Object.keys(h.passives).length;
 
-  for (const id of ACTIVE_POOL) {
+  for (const id of sim.mode.actives) {
     const s = sim.skill(id);
     if (s) {
       if (evolutionReady(sim, id)) pool.push({ card: evolveCard(id), w: 1000 });
@@ -108,7 +99,7 @@ export function rollCards(sim: Sim): Card[] {
       pool.push({ card: skillCard(sim, id), w: ownedActives < 3 ? 2.6 : 1.4 });
     }
   }
-  for (const id of PASSIVE_IDS) {
+  for (const id of sim.mode.passives) {
     const lv = sim.passive(id);
     const partner = PASSIVES[id].evoFor;
     const wanted = partner && sim.skill(partner) && !sim.skill(partner)!.evolved ? 1.4 : 0;
@@ -136,7 +127,7 @@ export function rollCards(sim: Sim): Card[] {
     pool.splice(pick, 1);
   }
   // Pool exhausted: top up with useful repeatable rewards.
-  for (const b of BOONS) {
+  for (const b of sim.mode.boons ?? BOONS) {
     if (out.length >= 3) break;
     out.push({ ...b });
   }
@@ -145,6 +136,7 @@ export function rollCards(sim: Sim): Card[] {
 
 export function applyCard(sim: Sim, card: Card): void {
   const h = sim.hero;
+  if (sim.rt.applyCard && sim.rt.applyCard(sim, card)) return;
   if (card.kind === 'skill') {
     const id = card.id as SkillId;
     const s = sim.skill(id);

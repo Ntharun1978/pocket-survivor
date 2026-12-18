@@ -1,19 +1,15 @@
 export type Phase = 'starter' | 'playing' | 'levelup' | 'victory' | 'defeat';
 
-export type SkillId = 'storm' | 'moths' | 'wick' | 'bell' | 'wisps' | 'lance' | 'flask' | 'glaive';
-export type PassiveId = 'bright' | 'quick' | 'wide' | 'fleet' | 'hearth' | 'charm';
-export type EnemyKind =
-  | 'shade'
-  | 'flit'
-  | 'spitter'
-  | 'boar'
-  | 'bloat'
-  | 'tangle'
-  | 'tanglet'
-  | 'snuffer'
-  | 'moon';
-/** Damage sources tracked on the statistics screen. */
-export type DamageSource = SkillId | 'flashfire' | 'shatter' | 'other';
+/**
+ * Skills, passives and enemy kinds are open sets: each mode registers its own
+ * (see sim/mode.ts and src/modes). The engine never switches on a mode's ids.
+ */
+export type ModeId = string;
+export type SkillId = string;
+export type PassiveId = string;
+export type EnemyKind = string;
+/** Damage sources tracked on the statistics screen (a skill id, a named interaction, or 'other'). */
+export type DamageSource = string;
 
 export interface Input {
   /** Movement vector, length 0..1. */
@@ -50,7 +46,7 @@ export interface Hero {
   castT: number; // recent-cast timer for animation
   moving: boolean;
   skills: OwnedSkill[];
-  passives: Partial<Record<PassiveId, number>>;
+  passives: Record<PassiveId, number>;
   // derived modifiers (recomputed when passives change)
   dmgMul: number;
   cdMul: number;
@@ -98,6 +94,19 @@ export interface Enemy {
   mothCd: number; // per-enemy hit cooldowns for persistent sources
   poolCd: number;
   glaiveCd: number;
+  /** Set by a behaviour for a frame in which crowd separation must not move this enemy (a charge in progress). */
+  nosep: boolean;
+  /** Multiplier on damage taken (armour, shields). 1 = none. */
+  armor: number;
+  /** Id of the enemy that really takes this one's damage (a body part of a larger foe). 0 = itself. */
+  owner: number;
+  /** Fraction of a hit that reaches the owner when `owner` is set. */
+  ownerMul: number;
+  /** Recently heated by a fire source (seconds left). Used by mode interactions. */
+  heatT: number;
+  /** Free slots for mode behaviours. */
+  u: number;
+  v: number;
 }
 
 export interface Gem {
@@ -236,10 +245,21 @@ export type SimEvent =
   | { t: 'pickup'; kind: string; x: number; y: number }
   | { t: 'evolve'; skill: SkillId }
   | { t: 'lamp'; x: number; y: number; n: number; total: number }
+  | { t: 'bossIntro'; kind: EnemyKind; x: number; y: number }
+  | { t: 'cards'; source: 'level' | 'gift' }
+  /** A mode's own cosmetic event: the engine only carries it to that mode's view and sound map. */
+  | { t: 'm'; k: string; x: number; y: number; a: number; b: number; c: number; s: string }
   | { t: 'victory' }
   | { t: 'defeat' };
 
-export type CardKind = 'skill' | 'passive' | 'evolve' | 'boon';
+export type CardKind = 'skill' | 'passive' | 'evolve' | 'boon' | 'gift';
+
+/** Why the three cards are on screen: a level-up, or a reward handed out between encounters. */
+export interface CardContext {
+  source: 'level' | 'gift';
+  title: string;
+  sub: string;
+}
 
 export interface Card {
   kind: CardKind;
@@ -266,5 +286,9 @@ export interface RunStats {
   /** Old lamps relit this night. */
   lamps: number;
   bossDefeated: boolean;
+  /** Mid-bosses felled this run. */
+  midBosses: number;
   starter: SkillId | null;
+  /** Counters owned by the active mode (its interactions, objectives, achievements). */
+  extra: Record<string, number>;
 }

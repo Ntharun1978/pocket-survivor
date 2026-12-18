@@ -27,6 +27,34 @@ export interface Atlas {
   pages: HTMLCanvasElement[];
   get(name: string): Texture;
   has(name: string): boolean;
+  /** Frees the textures and their canvases. */
+  destroy(): void;
+}
+
+/**
+ * What the game draws from: the core atlas (hero, shared powers, effects),
+ * which lives as long as the app, and the atlas of whichever mode is being
+ * played, which is built when that mode is entered and destroyed on leaving.
+ */
+export class AtlasSet implements Atlas {
+  mode: Atlas | null = null;
+  constructor(public core: Atlas) {}
+  get tex(): Record<string, Texture> {
+    return this.mode ? { ...this.core.tex, ...this.mode.tex } : this.core.tex;
+  }
+  get pages(): HTMLCanvasElement[] {
+    return this.mode ? [...this.core.pages, ...this.mode.pages] : this.core.pages;
+  }
+  get(name: string): Texture {
+    return this.mode?.tex[name] ?? this.core.tex[name] ?? this.core.tex.glow;
+  }
+  has(name: string): boolean {
+    return (!!this.mode && name in this.mode.tex) || name in this.core.tex;
+  }
+  destroy(): void {
+    this.mode?.destroy();
+    this.mode = null;
+  }
 }
 
 interface Placed {
@@ -147,6 +175,15 @@ export function buildAtlas(defs: Record<string, SpriteDef>): Atlas {
     },
     has(name: string): boolean {
       return name in tex;
+    },
+    destroy(): void {
+      for (const k of Object.keys(tex)) {
+        tex[k].destroy(false);
+        delete tex[k];
+      }
+      for (const s of sources) s.destroy();
+      for (const cv of pages) cv.width = cv.height = 0; // hand the pixel memory back at once
+      pages.length = 0;
     },
   };
 }

@@ -1,6 +1,7 @@
-import { BOSS_TIME, ENEMIES } from './data';
-import type { Sim } from './sim';
-import type { EnemyKind } from './types';
+import { BOSS_TIME } from '../../sim/data';
+import type { Pacer } from '../../sim/mode';
+import type { Sim } from '../../sim/sim';
+import type { EnemyKind } from '../../sim/types';
 
 interface Unlock {
   kind: EnemyKind;
@@ -31,7 +32,7 @@ interface Scripted {
  * player's level can only unlock a new enemy type early, never add density,
  * so a fast leveller is not buried.
  */
-export class Director {
+export class Director implements Pacer {
   private acc = 0;
   private gapAngle: number;
   private introduced = new Set<EnemyKind>();

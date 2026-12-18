@@ -373,7 +373,7 @@ export function hasIcon(id: string): boolean {
 }
 
 /** Paints the framed icon for `id` into a square canvas of `px` device pixels. */
-export function iconCanvas(id: string, px: number, frame: 'skill' | 'passive' | 'evolve' | 'boon' = 'skill'): HTMLCanvasElement {
+export function iconCanvas(id: string, px: number, frame: 'skill' | 'passive' | 'evolve' | 'boon' | 'gift' = 'skill'): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = px;
   cv.height = px;
@@ -383,7 +383,7 @@ export function iconCanvas(id: string, px: number, frame: 'skill' | 'passive' | 
   c.lineJoin = 'round';
   c.lineCap = 'round';
   // frame
-  const edge = frame === 'evolve' ? P.amber3 : frame === 'passive' ? P.fen3 : frame === 'boon' ? P.mint : P.storm1;
+  const edge = frame === 'evolve' ? P.amber3 : frame === 'passive' ? P.fen3 : frame === 'boon' ? P.mint : frame === 'gift' ? P.gold : P.storm1;
   roundRect(c, -34, -34, 68, 68, 14);
   c.fillStyle = radial(c, 0, -6, 4, 50, [
     [0, frame === 'evolve' ? '#3a2a52' : '#243066'],

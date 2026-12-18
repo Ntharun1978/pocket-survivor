@@ -1,4 +1,3 @@
-import { ARENA_R } from './data';
 import { distToSegment, type Sim } from './sim';
 import type { Card, Input } from './types';
 
@@ -93,8 +92,7 @@ export function botInput(sim: Sim, out: Input = { mx: 0, my: 0 }): Input {
       const d = distToSegment(px, py, s.x, s.y, sx, sy);
       if (d < 34) score -= 55 * (1 - d / 34) + 10;
     }
-    const rim = Math.hypot(px, py);
-    if (rim > ARENA_R - 200) score -= ((rim - (ARENA_R - 200)) / 200) * 30;
+    if (sim.rt.botScore) score += sim.rt.botScore(sim, px, py);
     if (gemD < Infinity) score += (gemD - Math.hypot(gemX - px, gemY - py)) * 0.13;
     if (boss) {
       // stay close enough for skills to reach, far enough to dodge

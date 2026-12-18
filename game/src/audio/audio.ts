@@ -5,10 +5,11 @@
 // All public methods are silent no-ops until unlock() has created the
 // context from a user gesture, and stay no-ops if Web Audio is missing.
 import { SPECS, buildSfx } from './sfx';
-import { TrackPlayer, type SongName } from './music';
+import { TrackPlayer, hasSong, isStinger } from './music';
 import { type MixChain, type Voice, clamp, createMixChain } from './synth';
 
-export type SfxName =
+/** The effects built in at start. A loaded mode can add more by name (see registerSfx). */
+export type CoreSfx =
   | 'ui_tap' | 'ui_back' | 'card_show' | 'card_pick' | 'evolve' | 'level_up'
   | 'gem' | 'heart' | 'hero_hurt' | 'hero_down' | 'step'
   | 'bolt_charge' | 'bolt' | 'bolt_big' | 'thunder_roll' | 'arc'
@@ -17,7 +18,9 @@ export type SfxName =
   | 'enemy_hit' | 'enemy_die' | 'spit' | 'hazard_hit' | 'boar_charge' | 'bloat_pop'
   | 'elite_arrive' | 'elite_slam' | 'boss_arrive' | 'boss_roar' | 'boss_shot' | 'boss_dive' | 'boss_beam' | 'boss_down'
   | 'announce' | 'victory' | 'defeat';
-export type MusicTrack = 'none' | 'title' | 'night' | 'boss' | 'victory' | 'defeat';
+export type SfxName = CoreSfx | (string & {});
+/** 'none', a built-in song, or a song a loaded mode registered. */
+export type MusicTrack = string;
 export interface SfxOpts { pan?: number /* -1..1 */; gain?: number /* multiplier */; pitch?: number /* multiplier */ }
 
 /** Global cap on simultaneous effect voices. */
@@ -58,6 +61,8 @@ export class AudioEngine {
 
   private wantTrack: MusicTrack = 'none';
   private track: TrackPlayer | null = null;
+  private wantAmb = '';
+  private amb: TrackPlayer | null = null;
   private fading: Array<{ p: TrackPlayer; until: number }> = [];
   private intensity = 0;
   private seed = (Math.random() * 1e9) | 0;
@@ -86,6 +91,7 @@ export class AudioEngine {
         s.onended = () => s.disconnect();
         s.start();
         if (this.wantTrack !== 'none') this.startTrack(this.wantTrack);
+        if (this.wantAmb) this.startAmbience(this.wantAmb);
       }
       if (!this.suspended) {
         void this.ac.resume().catch(() => undefined);
@@ -185,6 +191,23 @@ export class AudioEngine {
     }
   }
 
+  /** A looping bed of weather under the music ('' = none). It follows the music volume. */
+  setAmbience(name: string): void {
+    if (name === this.wantAmb) return;
+    this.wantAmb = name;
+    if (!this.ac || !this.mix) return;
+    try {
+      this.startAmbience(name);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  /** Names of what is playing or wanted (diagnostics and the mode-switch tests). */
+  get nowPlaying(): { music: string; ambience: string } {
+    return { music: this.wantTrack, ambience: this.wantAmb };
+  }
+
   setIntensity(x: number): void {
     this.intensity = clamp(Number.isFinite(x) ? x : 0, 0, 1);
   }
@@ -229,14 +252,29 @@ export class AudioEngine {
     if (!ac || !mix) return;
     if (this.track) {
       // Stingers cut in fast; loops crossfade.
-      const fade = track === 'victory' || track === 'defeat' ? 0.6 : CROSSFADE;
+      const fade = isStinger(track) ? 0.6 : CROSSFADE;
       this.track.fadeOut(fade);
       this.fading.push({ p: this.track, until: ac.currentTime + fade + 0.1 });
       this.track = null;
     }
-    if (track === 'none') return;
+    if (track === 'none' || !hasSong(track)) return;
     this.seed = (this.seed * 1103515245 + 12345) >>> 0;
-    this.track = new TrackPlayer(ac, mix.music, track as SongName, ac.currentTime + 0.05, this.seed, this.intensity);
+    this.track = new TrackPlayer(ac, mix.music, track, ac.currentTime + 0.05, this.seed, this.intensity);
+    this.tick();
+  }
+
+  private startAmbience(name: string): void {
+    const ac = this.ac;
+    const mix = this.mix;
+    if (!ac || !mix) return;
+    if (this.amb) {
+      this.amb.fadeOut(1.5);
+      this.fading.push({ p: this.amb, until: ac.currentTime + 1.6 });
+      this.amb = null;
+    }
+    if (!name || !hasSong(name)) return;
+    this.seed = (this.seed * 1103515245 + 12345) >>> 0;
+    this.amb = new TrackPlayer(ac, mix.music, name, ac.currentTime + 0.05, this.seed, this.intensity);
     this.tick();
   }
 
@@ -247,6 +285,7 @@ export class AudioEngine {
       const now = ac.currentTime;
       this.prune(now);
       if (this.track) this.track.scheduleUntil(now + LOOKAHEAD, this.intensity, this.musicVol <= 0);
+      if (this.amb) this.amb.scheduleUntil(now + LOOKAHEAD, this.intensity, this.musicVol <= 0);
       for (let i = this.fading.length - 1; i >= 0; i--) {
         const f = this.fading[i];
         if (now >= f.until) {

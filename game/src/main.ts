@@ -5,15 +5,19 @@ import { iconCanvas } from './art/icons';
 import { AudioEngine } from './audio/audio';
 import { Joystick } from './input';
 import { Renderer } from './render/renderer';
-import { loadSave, recordRun, storeSave, type RunRecord, type SaveData } from './save';
+import { MODES, loadGameSave, modeById } from './modes';
+import { runRules } from './modes/records';
+import type { ModeDef } from './modes/types';
+import { modeSave, recordRun, storeSave, type ModeSave, type RunRecord, type SaveData } from './save';
 import { botInput, greedyPolicy } from './sim/bot';
-import { BOSS_TIME, MAX_PASSIVE, MAX_TIER, PASSIVES, SKILLS, STARTERS } from './sim/data';
+import { MAX_PASSIVE, MAX_TIER, PASSIVES, SKILLS } from './sim/data';
 import { Sim, type RunSummary } from './sim/sim';
-import type { Card, Input, PassiveId, SimEvent, SkillId } from './sim/types';
+import type { Card, Input, SimEvent, SkillId } from './sim/types';
 import { SoundMap } from './sound';
 import { $, button, cardEl, el, fmtNum, fmtTime, pips, slider, toggle, uiSound } from './ui/dom';
 
-type Screen = 'title' | 'starter' | 'run' | 'cards' | 'paused' | 'settings' | 'grimoire' | 'results';
+/** 'hub' is the mode selection screen: the only screen where no mode is loaded. */
+type Screen = 'hub' | 'starter' | 'run' | 'cards' | 'paused' | 'settings' | 'journal' | 'results';
 
 interface DevHooks {
   game: Game;
@@ -32,19 +36,21 @@ interface DevHooks {
   atlasPages: () => string[];
 }
 
-const EXTRA_SOURCES: Record<string, { name: string; icon: string }> = {
-  flashfire: { name: 'Flashfire', icon: 'flask' },
-  shatter: { name: 'Shatter', icon: 'bell' },
-};
+/** Mode card illustrations are painted in this many logical units across, whatever the screen. */
+const PREVIEW_W = 320;
 
 class Game {
   renderer = new Renderer();
   audio = new AudioEngine();
   sound = new SoundMap(this.audio);
-  save: SaveData = loadSave();
-  sim = new Sim({ seed: 1 });
+  save: SaveData = loadGameSave();
+  /** The mode being played, or the one whose card is in front on the mode selection screen. */
+  mode: ModeDef = modeById(this.save.lastMode);
+  /** Id of the mode whose world, sprites and sounds are loaded right now (null on the mode selection screen). */
+  loaded: string | null = null;
+  sim = new Sim({ seed: 1, mode: this.mode.id });
   joy!: Joystick;
-  screen: Screen = 'title';
+  screen: Screen = 'hub';
   hooks: DevHooks | null = null;
 
   private input: Input = { mx: 0, my: 0 };
@@ -54,11 +60,19 @@ class Game {
   private banner = $('banner');
   private coach = $('coach');
   private fpsEl = $('fps');
-  private settingsFrom: 'title' | 'paused' = 'title';
+  private settingsFrom: 'hub' | 'paused' = 'hub';
+  private unloadAudio: (() => void) | null = null;
+  /** Mode card illustrations currently on screen. */
+  private previews: { mode: ModeDef; cv: HTMLCanvasElement; c: CanvasRenderingContext2D }[] = [];
+  private hubT = 0;
+  private hubRail: HTMLElement | null = null;
+  private hubDots: HTMLElement[] = [];
   private endT = -1; // countdown to the results screen once a run is decided
   private cardsT = 0; // lets the level-up flourish play before the field freezes
   private bannerT = 0;
-  private musicBoss = false;
+  /** The run's music has been stopped for its ending; the mode no longer chooses the track. */
+  private musicHeld = false;
+  private bossKind = '';
   private lastRecord: RunRecord | null = null;
   private lastSummary: RunSummary | null = null;
 
@@ -72,6 +86,9 @@ class Game {
   private hudBuild!: HTMLElement;
   private hudBoss!: HTMLElement;
   private hudBossFill!: HTMLElement;
+  private hudBossName!: HTMLElement;
+  private hudBossBar!: HTMLElement;
+  private hudMode!: HTMLElement;
   private shown = { xp: -1, level: -1, hp: -1, maxHp: -1, sec: -1, build: '', boss: -2 };
 
   // tutorial
@@ -136,7 +153,7 @@ class Game {
       };
       w2.__ww = this.hooks;
     }
-    this.showTitle();
+    this.showHub();
     requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -155,6 +172,11 @@ class Game {
     this.sim.viewHH = v.hh;
     this.joy.release();
     this.renderer.frame(this.sim, 0);
+    if (this.screen === 'hub') this.showHub();
+  }
+
+  private get ms(): ModeSave {
+    return modeSave(this.save, this.mode.id);
   }
 
   private applySettings(): void {
@@ -200,70 +222,233 @@ class Game {
     this.overlay.replaceChildren();
   }
 
-  // ------------------------------------------------------------------- title
+  // --------------------------------------------------------- mode selection
 
-  private showTitle(): void {
-    this.screen = 'title';
+  /**
+   * The mode selection screen. Coming here releases whatever mode was loaded:
+   * its sprites, scenery, pooled views, sounds and simulation.
+   */
+  private showHub(): void {
+    this.screen = 'hub';
+    this.leaveMode();
     this.hud.classList.add('hidden');
     this.hideCoach();
     this.banner.className = '';
     this.joy.setEnabled(false);
-    // a quiet clearing with Wick standing in it is the title backdrop
-    this.sim = new Sim({ seed: 7 });
-    this.sim.lamps[0].lit = true; // one lamp already burning beside him
-    this.renderer.reset(this.sim);
     this.audio.setMusic('title');
 
-    const top = el('div', 'title-top');
-    top.append(el('div', 'title-kicker', 'The last lamplighter of the Gloamfen'), el('h1', 'title-xl', 'Wickwarden'));
-    const bottom = el('div', 'title-bottom');
-    const s = this.save;
-    if (s.runs > 0) {
-      const rec = el('div', 'title-record');
-      rec.append(
-        stat('Longest night', fmtTime(s.bestTime)),
-        stat('Best level', String(s.bestLevel)),
-        stat('Dawns', String(s.victories)),
-      );
-      bottom.append(rec);
-    } else bottom.append(el('p', 'sub', 'Hold the clearing until dawn. One thumb is all you need.'));
-    bottom.append(button('Light the lantern', 'btn', () => this.showStarter()));
-    const row = el('div', 'btn-row');
-    row.append(
-      button('Grimoire', 'btn ghost', () => this.showGrimoire()),
-      button('Settings', 'btn ghost', () => this.showSettings('title')),
+    const top = el('div', 'hub-top');
+    top.append(el('div', 'title-kicker', 'Wick, the last lamplighter'), el('h1', 'title-xl hub-title', 'Wickwarden'));
+
+    const rail = el('div', 'hub-rail' + (MODES.length === 1 ? ' single' : ''));
+    this.previews = [];
+    this.hubRail = rail;
+    for (const mode of MODES) rail.append(this.modeCard(mode));
+
+    const foot = el('div', 'hub-foot');
+    this.hubDots = [];
+    if (MODES.length > 1) {
+      const dots = el('div', 'hub-dots');
+      for (const mode of MODES) {
+        const d = el('i', mode.id === this.mode.id ? 'on' : '');
+        this.hubDots.push(d);
+        dots.append(d);
+      }
+      foot.append(dots);
+    }
+    foot.append(button('Settings', 'btn ghost small', () => this.showSettings('hub')), el('div', 'version', `v${__VERSION_NAME__}`));
+    this.open('hub', top, rail, foot);
+
+    // open on the mode played last
+    const i = Math.max(0, MODES.indexOf(this.mode));
+    const card = rail.children[i] as HTMLElement | undefined;
+    if (card) rail.scrollLeft = card.offsetLeft - (rail.clientWidth - card.offsetWidth) / 2;
+    rail.addEventListener('scroll', () => this.hubScrolled(), { passive: true });
+    this.paintPreviews(0);
+  }
+
+  /** Which card sits in the middle of the rail: that is the mode Back, the dots and the next launch remember. */
+  private hubScrolled(): void {
+    const rail = this.hubRail;
+    if (!rail) return;
+    const mid = rail.scrollLeft + rail.clientWidth / 2;
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < rail.children.length; i++) {
+      const k = rail.children[i] as HTMLElement;
+      const d = Math.abs(k.offsetLeft + k.offsetWidth / 2 - mid);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    }
+    if (MODES[best] && MODES[best] !== this.mode) {
+      this.mode = MODES[best];
+      this.hubDots.forEach((d, i) => d.classList.toggle('on', i === best));
+    }
+  }
+
+  private modeCard(mode: ModeDef): HTMLElement {
+    const ui = mode.ui;
+    const m = modeSave(this.save, mode.id);
+    const card = el('section', 'mode-card');
+    card.dataset.mode = mode.id;
+
+    const art = el('div', 'mode-art');
+    const cv = document.createElement('canvas');
+    art.append(cv);
+    const c = cv.getContext('2d');
+    if (c) this.previews.push({ mode, cv, c });
+    const head = el('div', 'mode-head');
+    head.append(el('div', 'mode-kicker', ui.kicker), el('h2', 'mode-title', ui.title));
+    art.append(head);
+    if (m.victories > 0) art.append(el('div', 'mode-done', m.victories === 1 ? `${ui.words.victory} seen` : `${m.victories} ${ui.words.victories.toLowerCase()}`));
+
+    const body = el('div', 'mode-body');
+    body.append(el('p', 'mode-text', ui.description));
+    const diff = el('div', 'mode-diff');
+    const dp = el('span', 'mode-pips');
+    for (let i = 1; i <= 5; i++) dp.append(el('i', i <= ui.difficultyPips ? 'on' : ''));
+    diff.append(el('span', 'mode-diff-l', 'Difficulty'), dp, el('span', 'mode-diff-v', ui.difficulty));
+    body.append(diff);
+
+    const stats = el('div', 'mode-stats');
+    stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
+    const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
+    boss.append(
+      el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
+      el('div', 'stat-l', ui.bossShort),
     );
-    bottom.append(row, el('div', 'version', `v${__VERSION_NAME__}`));
-    this.open('scene', top, bottom);
+    stats.append(boss);
+    body.append(stats);
+
+    // achievements: one small medal each, lit when earned; the row opens the mode's journal
+    const ach = el('button', 'mode-ach') as HTMLButtonElement;
+    ach.type = 'button';
+    const medals = el('span', 'mode-medals');
+    let got = 0;
+    for (const a of ui.achievements) {
+      const on = m.achievements.includes(a.id);
+      if (on) got++;
+      const w = el('i', on ? 'on' : '');
+      w.append(iconCanvas(a.icon, 48, on ? 'evolve' : 'skill'));
+      medals.append(w);
+    }
+    ach.append(medals, el('span', 'mode-ach-n', `${got} / ${ui.achievements.length}`), el('span', 'mode-ach-go', ui.journal));
+    ach.addEventListener('click', () => {
+      uiSound.tap();
+      this.mode = mode;
+      this.showJournal();
+    });
+    body.append(ach);
+
+    const play = button(ui.playLabel, 'btn mode-play', () => {
+      if (this.screen !== 'hub') return;
+      play.classList.add('locked');
+      play.textContent = 'One moment…';
+      this.mode = mode;
+      // let the button repaint before the world is drawn into its atlas
+      setTimeout(() => {
+        if (this.screen === 'hub') this.showStarter();
+      }, 30);
+    });
+    body.append(play);
+    card.append(art, body);
+    return card;
+  }
+
+  /** Repaints the mode card illustrations that are on screen. */
+  private paintPreviews(dt: number): void {
+    this.hubT += dt;
+    const vw = window.innerWidth;
+    for (const p of this.previews) {
+      const r = p.cv.getBoundingClientRect();
+      if (r.width < 8 || r.right < 0 || r.left > vw) continue;
+      const k = (r.width / PREVIEW_W) * Math.min(window.devicePixelRatio || 1, this.dprCap);
+      const pw = Math.round(PREVIEW_W * k);
+      const ph = Math.round(r.height * (pw / r.width));
+      if (p.cv.width !== pw || p.cv.height !== ph) {
+        p.cv.width = pw;
+        p.cv.height = ph;
+      }
+      p.c.setTransform(k, 0, 0, k, 0, 0);
+      p.mode.ui.preview(p.c, PREVIEW_W, ph / k, this.hubT, k);
+    }
+  }
+
+  /** Loads a mode's world, sprites and sounds (only one mode is ever loaded). */
+  private enterMode(mode: ModeDef): void {
+    this.mode = mode;
+    if (this.loaded === mode.id) return;
+    this.leaveMode();
+    this.renderer.loadMode(mode.view);
+    this.unloadAudio = mode.audio.load ? mode.audio.load() : null;
+    this.sound.mode = mode.audio;
+    this.audio.setAmbience(mode.audio.ambience);
+    this.loaded = mode.id;
+    this.hudMode.replaceChildren();
+    mode.ui.hud?.build(this.hudMode);
+    if (this.save.lastMode !== mode.id) {
+      this.save.lastMode = mode.id;
+      storeSave(this.save);
+    }
+  }
+
+  /** Releases the loaded mode completely. */
+  private leaveMode(): void {
+    this.previews = [];
+    this.hubRail = null;
+    if (!this.loaded) return;
+    this.renderer.unloadMode();
+    this.audio.setAmbience('');
+    this.sound.mode = null;
+    this.sound.reset();
+    this.unloadAudio?.();
+    this.unloadAudio = null;
+    this.hudMode.replaceChildren();
+    this.loaded = null;
+    this.endT = -1;
+    this.tutStep = -1;
+    this.bossKind = '';
+    this.lastRecord = null;
+    this.lastSummary = null;
+    // nothing of the finished run stays reachable
+    this.sim = new Sim({ seed: 1, mode: this.mode.id });
   }
 
   // ----------------------------------------------------------------- starter
 
   private showStarter(): void {
+    this.enterMode(this.mode);
+    const ui = this.mode.ui;
+    const ms = this.ms;
     this.screen = 'starter';
     this.hud.classList.add('hidden');
     this.joy.setEnabled(false);
     this.sim = new Sim({
+      mode: this.mode.id,
       seed: (__DEVHOOKS__ && this.hooks?.seed) || (Date.now() & 0x7fffffff) || 1,
-      rerolls: this.save.victories > 0 ? 1 : 0,
-      tutorial: !this.save.tutorialDone,
+      tutorial: !ms.coachDone,
+      ...ui.simOptions(ms),
     });
     const v = this.renderer.viewHalf();
     this.sim.viewHW = v.hw;
     this.sim.viewHH = v.hh;
     this.renderer.reset(this.sim);
     this.sound.reset();
-    this.musicBoss = false;
+    this.musicHeld = false;
+    this.bossKind = '';
     this.endT = -1;
+    this.audio.setMusic('title');
 
     const wrap = el('div', 'cards');
     const els: HTMLButtonElement[] = [];
-    STARTERS.forEach((id, i) => {
+    this.sim.mode.starters.forEach((id, i) => {
       const d = SKILLS[id];
       const card: Card = { kind: 'skill', id, title: d.name, tag: d.role, from: 0, to: 1, text: d.blurb, hint: '' };
       const c = cardEl(card, 'starter');
-      const wins = this.save.starterWins[id] ?? 0;
-      if (wins > 0) c.append(el('div', 'card-badge', wins === 1 ? 'Seen the dawn' : `${wins} dawns`));
+      const wins = ms.starterWins[id] ?? 0;
+      if (wins > 0) c.append(el('div', 'card-badge', wins === 1 ? `Seen the ${ui.words.victory.toLowerCase()}` : `${wins} ${ui.words.victories.toLowerCase()}`));
       c.addEventListener('click', () => {
         if (els.some((x) => x.classList.contains('locked'))) return;
         els.forEach((x, j) => x.classList.add('locked', j === i ? 'picked' : 'faded'));
@@ -273,13 +458,7 @@ class Game {
       els.push(c);
       wrap.append(c);
     });
-    this.open(
-      'dim',
-      el('h2', 'title-md', 'Choose your first light'),
-      el('p', 'sub', 'Nothing stirs until you choose. More powers come as you grow.'),
-      wrap,
-      button('Back', 'btn ghost small', () => this.showTitle(), true),
-    );
+    this.open('dim', el('h2', 'title-md', ui.starterTitle), el('p', 'sub', ui.starterSub), wrap, button('Back', 'btn ghost small', () => this.showHub(), true));
     this.audio.play('card_show');
   }
 
@@ -292,10 +471,10 @@ class Game {
     this.screen = 'run';
     this.joy.setEnabled(true);
     this.last = 0;
-    this.audio.setMusic('night');
     this.audio.setIntensity(0);
+    this.audio.setMusic(this.mode.audio.music(this.sim));
     this.tutMoved = 0;
-    if (!this.save.tutorialDone) this.tutorial(0);
+    if (!this.ms.coachDone) this.tutorial(0);
     else this.tutStep = -1;
   }
 
@@ -305,21 +484,18 @@ class Game {
     this.tutStep = step;
     this.tutT = 0;
     const c = this.coach;
-    if (step > 3) {
+    const lines = this.mode.ui.coach;
+    if (step >= lines.length) {
       this.hideCoach();
       this.tutStep = -1;
-      if (!this.save.tutorialDone) {
-        this.save.tutorialDone = true;
+      const ms = this.ms;
+      if (!ms.coachDone) {
+        ms.coachDone = true;
         storeSave(this.save);
       }
       return;
     }
-    const text = [
-      'Touch anywhere and drag to walk',
-      'Your powers strike on their own. Keep moving.',
-      'Gather the crystals that fall to grow stronger',
-      'Pink marks show where danger will land. Step out of them.',
-    ][step];
+    const text = lines[step];
     c.replaceChildren();
     if (step === 0) {
       const demo = el('div', 'coach-demo');
@@ -350,7 +526,8 @@ class Game {
         if (sim.stats.gems >= 2 || this.tutT > 14) this.tutorial(3);
         break;
       default:
-        if (this.tutT > 5) this.tutorial(4);
+        // a mode's own extra lessons follow the four shared ones
+        if (this.tutT > (this.tutStep > 3 ? 6.5 : 5)) this.tutorial(this.tutStep + 1);
     }
   }
 
@@ -367,9 +544,10 @@ class Game {
   private showPause(): void {
     const sim = this.sim;
     const info = el('div', 'stat-row');
-    info.append(stat('Time', fmtTime(sim.time)), stat('Level', String(sim.hero.level)), stat('Banished', fmtNum(sim.stats.kills)));
+    const words = this.mode.ui.words;
+    info.append(stat('Time', fmtTime(sim.time)), stat('Level', String(sim.hero.level)), stat(words.kills, fmtNum(sim.stats.kills)));
     let armed = false;
-    const quit = button('Give up the night', 'btn ghost small', () => {
+    const quit = button(words.giveUp, 'btn ghost small', () => {
       if (!armed) {
         armed = true;
         quit.textContent = 'Tap again to give up';
@@ -381,7 +559,7 @@ class Game {
     this.open(
       'dim',
       el('h2', 'title-md', 'Paused'),
-      el('p', 'sub', 'The night waits for you.'),
+      el('p', 'sub', words.pausedSub),
       info,
       this.buildPanel(),
       button('Resume', 'btn', () => this.resume()),
@@ -402,7 +580,7 @@ class Game {
       it.append(el('div', 'build-name', s.evolved ? d.evoName : d.name));
       panel.append(it);
     }
-    for (const [id, lv] of Object.entries(h.passives) as [PassiveId, number][]) {
+    for (const [id, lv] of Object.entries(h.passives)) {
       const it = el('div', 'build-item');
       it.append(iconCanvas(id, 96, 'passive'), pips(lv, 0, MAX_PASSIVE), el('div', 'build-name', PASSIVES[id].name));
       panel.append(it);
@@ -446,19 +624,19 @@ class Game {
         this.leaveSettings();
         return true;
       case 'starter':
-      case 'grimoire':
+      case 'journal':
       case 'results':
         this.audio.play('ui_back');
-        this.showTitle();
+        this.showHub();
         return true;
       default:
-        return false; // title: leave the app
+        return false; // mode selection: leave the app
     }
   }
 
   // ---------------------------------------------------------------- settings
 
-  private showSettings(from: 'title' | 'paused'): void {
+  private showSettings(from: 'hub' | 'paused'): void {
     this.settingsFrom = from;
     this.screen = 'settings';
     const s = this.save.settings;
@@ -522,45 +700,59 @@ class Game {
     if (this.settingsFrom === 'paused') {
       this.screen = 'paused';
       this.showPause();
-    } else this.showTitle();
+    } else this.showHub();
   }
 
-  // ---------------------------------------------------------------- grimoire
+  // ----------------------------------------------------------------- journal
 
-  private showGrimoire(): void {
-    this.screen = 'grimoire';
-    const s = this.save;
+  /** A mode's book of records: statistics, achievements, evolutions, secrets and its unlock. */
+  private showJournal(): void {
+    this.screen = 'journal';
+    const ui = this.mode.ui;
+    const w = ui.words;
+    const m = this.ms;
+    const rules = new Sim({ seed: 1, mode: this.mode.id }).mode;
     const rec = el('div', 'stat-grid');
     rec.append(
-      stat('Nights', String(s.runs)),
-      stat('Dawns', String(s.victories)),
-      stat('Longest night', s.runs ? fmtTime(s.bestTime) : '-'),
-      stat('Best level', s.runs ? String(s.bestLevel) : '-'),
-      stat('Most banished', s.runs ? fmtNum(s.bestKills) : '-'),
-      stat('Fastest dawn', s.fastestWin ? fmtTime(s.fastestWin) : '-'),
+      stat(w.runs, String(m.runs)),
+      stat(w.victories, String(m.victories)),
+      stat(w.bestTime, m.runs ? fmtTime(m.bestTime) : '-'),
+      stat('Best level', m.runs ? String(m.bestLevel) : '-'),
+      stat('Most ' + w.kills.toLowerCase(), m.runs ? fmtNum(m.bestKills) : '-'),
+      stat(w.fastest, m.fastestWin ? fmtTime(m.fastestWin) : '-'),
     );
+    if (ui.midBossCount > 0) rec.append(stat('Mid-bosses felled', String(m.midBosses)));
+    rec.append(stat(`${ui.bossShort} felled`, String(m.finalBosses)));
+
+    const ach = el('div', 'grim-list');
+    for (const a of ui.achievements) {
+      const found = m.achievements.includes(a.id);
+      const it = el('div', 'grim-item' + (found ? ' found' : ''));
+      it.append(iconCanvas(a.icon, 112, found ? 'evolve' : 'skill'));
+      const b = el('div', 'grim-body');
+      b.append(el('div', 'grim-name', a.name), el('div', 'grim-text', a.text));
+      it.append(b);
+      ach.append(it);
+    }
     const evo = el('div', 'grim-list');
-    for (const id of STARTERS) {
+    for (const id of rules.actives) {
       const d = SKILLS[id];
-      const found = s.evolutions.includes(id);
+      if (!d.evoWith) continue;
+      const found = m.evolutions.includes(id);
       const it = el('div', 'grim-item' + (found ? ' found' : ''));
       it.append(iconCanvas(found ? id + '_evo' : id, 112, found ? 'evolve' : 'skill'));
       const b = el('div', 'grim-body');
       b.append(
         el('div', 'grim-name', found ? d.evoName : 'Undiscovered'),
         el('div', 'grim-text', found ? d.evoText : `${d.name} has a greater form.`),
-        el('div', 'card-hint', `${d.name} at Tier ${MAX_TIER} + ${d.evoWith ? PASSIVES[d.evoWith].name : ''}`),
+        el('div', 'card-hint', `${d.name} at Tier ${MAX_TIER} + ${PASSIVES[d.evoWith].name}`),
       );
       it.append(b);
       evo.append(it);
     }
     const sec = el('div', 'grim-list');
-    const secrets: [string, string, string, string, string][] = [
-      ['shatter', 'Shatter', 'Lightning that lands on a chilled or frozen foe bursts the ice for half again the damage.', 'Something happens when the storm meets the cold.', 'bell'],
-      ['flashfire', 'Flashfire', 'Lightning that lands in a Cinder Flask pool detonates it in a wide blue blast.', 'Something happens when the storm meets burning oil.', 'flask'],
-    ];
-    for (const [key, name, text, tease, icon] of secrets) {
-      const found = s.secrets.includes(key);
+    for (const [key, name, text, tease, icon] of ui.secrets) {
+      const found = m.secrets.includes(key);
       const it = el('div', 'grim-item' + (found ? ' found' : ''));
       it.append(iconCanvas(icon, 112, 'skill'));
       const b = el('div', 'grim-body');
@@ -568,22 +760,25 @@ class Game {
       it.append(b);
       sec.append(it);
     }
-    const perk = el('div', 'grim-perk' + (s.victories > 0 ? ' found' : ''));
-    perk.append(
-      el('div', 'grim-name', s.victories > 0 ? 'Second Thoughts' : 'Locked'),
-      el('div', 'grim-text', s.victories > 0 ? 'Once a night, redraw the three cards you are offered.' : 'See one dawn to earn a card redraw every night.'),
-    );
+    const [unlockId, unlockName, unlockText, unlockTease] = ui.unlock;
+    const has = m.unlocks.includes(unlockId);
+    const perk = el('div', 'grim-perk' + (has ? ' found' : ''));
+    perk.append(el('div', 'grim-name', has ? unlockName : 'Locked'), el('div', 'grim-text', has ? unlockText : unlockTease));
+    const got = ui.achievements.filter((a) => m.achievements.includes(a.id)).length;
     this.open(
       'dim scroll',
-      el('h2', 'title-md', 'Grimoire'),
+      el('h2', 'title-md', ui.journal),
+      el('p', 'sub', ui.title),
       rec,
+      el('h3', 'title-sm', `Achievements · ${got} / ${ui.achievements.length}`),
+      ach,
       el('h3', 'title-sm', 'Evolutions'),
       evo,
       el('h3', 'title-sm', 'Secrets'),
       sec,
-      el('h3', 'title-sm', 'Boon'),
+      el('h3', 'title-sm', 'Unlocked'),
       perk,
-      button('Back', 'btn', () => this.showTitle(), true),
+      button('Back', 'btn', () => this.showHub(), true),
     );
   }
 
@@ -596,6 +791,7 @@ class Game {
     const sim = this.sim;
     const cards = sim.cards;
     const evolving = cards.some((c) => c.kind === 'evolve');
+    const ctx = sim.cardCtx;
     const level = sim.hero.level - sim.pendingLevels + 1;
     const wrap = el('div', 'cards');
     const els: HTMLButtonElement[] = [];
@@ -610,13 +806,16 @@ class Game {
       els.push(c);
       wrap.append(c);
     });
-    const nodes: (Node | string)[] = [
-      el('h2', 'title-md', evolving ? 'A power awakens' : `Level ${level}`),
-      el('p', 'sub', sim.pendingLevels > 1 ? `Choose one power. ${sim.pendingLevels - 1} more to come.` : 'Choose one power'),
-      wrap,
-    ];
+    const nodes: (Node | string)[] =
+      ctx.source === 'level'
+        ? [
+            el('h2', 'title-md', evolving ? 'A power awakens' : `Level ${level}`),
+            el('p', 'sub', sim.pendingLevels > 1 ? `Choose one power. ${sim.pendingLevels - 1} more to come.` : 'Choose one power'),
+            wrap,
+          ]
+        : [el('h2', 'title-md', ctx.title), el('p', 'sub', ctx.sub), wrap];
     let rr: HTMLButtonElement | null = null;
-    if (sim.hero.rerolls > 0) {
+    if (sim.hero.rerolls > 0 && ctx.source === 'level') {
       rr = button('Redraw cards', 'btn ghost small locked', () => {
         if (rr!.classList.contains('locked')) return;
         if (sim.reroll()) this.showCards();
@@ -644,45 +843,43 @@ class Game {
     this.screen = 'run';
     this.joy.setEnabled(true);
     this.last = 0;
-    if (this.tutStep >= 0) this.tutorial(4);
+    if (this.tutStep >= 0 && this.tutStep <= 3) this.tutorial(4);
   }
 
   // ----------------------------------------------------------------- results
 
   private finishRun(): void {
     const sum = this.sim.summary();
+    const ui = this.mode.ui;
     this.lastSummary = sum;
-    this.lastRecord = recordRun(this.save, sum);
+    this.lastRecord = recordRun(this.save, sum, runRules(ui, sum));
     this.showResults(sum, this.lastRecord);
   }
 
   private showResults(s: RunSummary, rec: RunRecord): void {
     this.screen = 'results';
+    const ui = this.mode.ui;
+    const w = ui.words;
     this.joy.setEnabled(false);
     this.hud.classList.add('hidden');
     this.hideCoach();
     this.banner.className = '';
-    this.audio.setMusic(s.victory ? 'victory' : 'defeat');
-    const head = el('h2', 'title-lg' + (s.victory ? ' win' : ''), s.victory ? 'Dawn breaks' : 'The lantern gutters');
-    const sub = el(
-      'p',
-      'sub',
-      s.victory ? 'Noctua is put out. The Gloamfen sleeps until tomorrow.' : s.time >= BOSS_TIME ? 'The Hollow Moon still hangs over the fen.' : 'The Gloam closes in. Another night, lamplighter.',
-    );
+    this.audio.setMusic(s.victory ? this.mode.audio.victory : this.mode.audio.defeat);
+    const head = el('h2', 'title-lg' + (s.victory ? ' win' : ''), ui.resultsTitle(s));
+    const sub = el('p', 'sub', ui.resultsSub(s));
     const grid = el('div', 'stat-grid');
-    grid.append(
-      stat('Survived', fmtTime(s.time), rec.newBestTime),
-      stat('Level', String(s.level), rec.newBestLevel),
-      stat('Banished', fmtNum(s.kills), rec.newBestKills),
-      stat('Elites felled', String(s.eliteKills)),
-      stat('Lamps relit', `${s.lamps} / ${s.lampTotal}`),
-      stat('Damage taken', fmtNum(s.damageTaken)),
-    );
+    grid.append(stat('Survived', fmtTime(s.time), rec.newBestTime), stat('Level', String(s.level), rec.newBestLevel), stat(w.kills, fmtNum(s.kills), rec.newBestKills));
+    for (const [label, value] of ui.resultsStats(s)) grid.append(stat(label, value));
+    grid.append(stat('Damage taken', fmtNum(s.damageTaken)));
     const news = el('div', 'news');
-    if (rec.firstVictory) news.append(newsLine('Boon earned: Second Thoughts', 'Redraw your cards once every night.'));
-    if (rec.fastestWin) news.append(newsLine('Fastest dawn yet', fmtTime(s.time)));
-    for (const e of rec.newEvolutions) news.append(newsLine('New in the Grimoire', SKILLS[e].evoName));
-    for (const k of rec.newSecrets) news.append(newsLine('Secret found', EXTRA_SOURCES[k]?.name ?? k));
+    for (const id of rec.newUnlocks) if (id === ui.unlock[0]) news.append(newsLine(`Unlocked: ${ui.unlock[1]}`, ui.unlock[2]));
+    if (rec.fastestWin) news.append(newsLine(`${w.fastest} yet`, fmtTime(s.time)));
+    for (const id of rec.newAchievements) {
+      const a = ui.achievements.find((x) => x.id === id);
+      if (a) news.append(newsLine('Achievement', a.name));
+    }
+    for (const e of rec.newEvolutions) news.append(newsLine(`New in the ${ui.journal}`, SKILLS[e].evoName));
+    for (const k of rec.newSecrets) news.append(newsLine('Secret found', ui.sources[k]?.name ?? ui.secrets.find((x) => x[0] === k)?.[1] ?? k));
 
     // damage by power
     const dmg = el('div', 'dmg');
@@ -693,8 +890,8 @@ class Game {
     const top = rows.length ? rows[0][1] : 1;
     for (const [k, v] of rows) {
       const sk = s.skills.find((x) => x.id === k);
-      const name = sk ? sk.name : (EXTRA_SOURCES[k]?.name ?? (SKILLS[k as SkillId]?.name || k));
-      const icon = sk ? (sk.evolved ? k + '_evo' : k) : (EXTRA_SOURCES[k]?.icon ?? k);
+      const name = sk ? sk.name : (ui.sources[k]?.name ?? (SKILLS[k]?.name || k));
+      const icon = sk ? (sk.evolved ? k + '_evo' : k) : (ui.sources[k]?.icon ?? k);
       const r = el('div', 'dmg-row');
       const bar = el('div', 'dmg-bar');
       const fill = el('i');
@@ -713,8 +910,8 @@ class Game {
     nodes.push(el('h3', 'title-sm', 'Carried'), this.buildPanel());
     const row = el('div', 'btn-row');
     row.append(
-      button('Title', 'btn ghost', () => this.showTitle(), true),
-      button(s.victory ? 'Another night' : 'Relight', 'btn', () => this.showStarter()),
+      button('Modes', 'btn ghost', () => this.showHub(), true),
+      button(s.victory ? w.replayWin : w.replayLoss, 'btn', () => this.showStarter()),
     );
     nodes.push(row);
     this.open('dim scroll results' + (s.victory ? ' win' : ''), ...nodes);
@@ -743,11 +940,27 @@ class Game {
     row.append(this.hudLevel, this.hudHp, this.hudTime, pause);
     this.hudBuild = el('div', 'hud-build');
     this.hudBoss = el('div', 'hud-boss hidden');
-    const bar = el('div', 'hud-boss-bar');
+    this.hudBossBar = el('div', 'hud-boss-bar');
     this.hudBossFill = el('i', 'hud-boss-fill');
-    bar.append(this.hudBossFill, el('i', 'tick t1'), el('i', 'tick t2'));
-    this.hudBoss.append(el('div', 'hud-boss-name', 'Noctua, the Hollow Moon'), bar);
-    this.hud.append(xp, row, this.hudBuild, this.hudBoss);
+    this.hudBossBar.append(this.hudBossFill);
+    this.hudBossName = el('div', 'hud-boss-name');
+    this.hudBoss.append(this.hudBossName, this.hudBossBar);
+    this.hudMode = el('div', 'hud-mode');
+    this.hud.append(xp, row, this.hudBuild, this.hudBoss, this.hudMode);
+  }
+
+  /** Names the boss bar and places its phase ticks for the boss now on the field. */
+  private dressBossBar(kind: string): void {
+    this.bossKind = kind;
+    const bar = this.mode.ui.bossBar(kind);
+    this.hudBossName.textContent = bar.name;
+    this.hudBoss.dataset.kind = kind;
+    this.hudBossBar.replaceChildren(this.hudBossFill);
+    for (const f of bar.ticks) {
+      const t = el('i', 'tick');
+      t.style.left = f * 100 + '%';
+      this.hudBossBar.append(t);
+    }
   }
 
   private updateHud(): void {
@@ -775,11 +988,11 @@ class Game {
     if (sec !== s.sec) {
       s.sec = sec;
       this.hudTime.textContent = fmtTime(sec);
-      this.hudTime.classList.toggle('late', sec >= BOSS_TIME - 60 && sec < BOSS_TIME);
+      this.hudTime.classList.toggle('late', this.mode.ui.clockLate(sim));
     }
     let sig = '';
     for (const k of h.skills) sig += k.id + k.tier + (k.evolved ? 'e' : '') + ',';
-    for (const id in h.passives) sig += id + h.passives[id as PassiveId] + ',';
+    for (const id in h.passives) sig += id + h.passives[id] + ',';
     if (sig !== s.build) {
       s.build = sig;
       const kids: HTMLElement[] = [];
@@ -798,6 +1011,8 @@ class Game {
     }
     const b = sim.boss;
     const bv = b && b.hp > 0 ? Math.round((b.hp / b.maxHp) * 300) : -1;
+    if (b && b.kind !== this.bossKind) this.dressBossBar(b.kind);
+    this.mode.ui.hud?.update(sim);
     if (bv !== s.boss) {
       s.boss = bv;
       this.hudBoss.classList.toggle('hidden', bv < 0);
@@ -850,19 +1065,25 @@ class Game {
       case 'heroHurt':
         this.haptic(25);
         break;
-      case 'bossPhase':
-        if (ev.phase === 2) this.announce('Eclipse', 'The moon dives. Watch the pink line.', 'boss');
-        else if (ev.phase === 3) this.announce('Hollow', 'It anchors and sweeps its beams', 'boss');
+      case 'bossPhase': {
+        const line = this.mode.ui.phaseBanner(this.sim.boss?.kind ?? this.bossKind, ev.phase);
+        if (line) this.announce(line[0], line[1], 'boss');
         this.haptic(50);
         break;
+      }
       case 'bossDown':
-        this.audio.setMusic('none');
+        // the last boss takes the music with it; after a mid-boss the mode's own track returns
+        if (this.sim.stats.bossDefeated) {
+          this.musicHeld = true;
+          this.audio.setMusic('none');
+        }
         this.haptic(120);
         break;
       case 'victory':
         this.endT = 0.5;
         break;
       case 'defeat':
+        this.musicHeld = true;
         this.audio.setMusic('none');
         this.haptic(150);
         this.endT = 1.7;
@@ -909,10 +1130,10 @@ class Game {
           this.bannerT -= dt;
           if (this.bannerT <= 0) this.banner.classList.add('out');
         }
-        if (!this.musicBoss && sim.boss) {
-          this.musicBoss = true;
-          this.audio.setMusic('boss');
-        } else if (!this.musicBoss) this.audio.setIntensity(Math.min(1, sim.time / (BOSS_TIME - 60)));
+        if (!this.musicHeld) {
+          this.audio.setMusic(this.mode.audio.music(sim));
+          this.audio.setIntensity(this.mode.audio.intensity(sim));
+        }
         if (sim.phase === 'levelup') {
           this.showCards();
           if (__DEVHOOKS__ && hooks?.autoCards) {
@@ -946,12 +1167,14 @@ class Game {
       case 'paused':
         break;
       case 'settings':
-        if (this.settingsFrom === 'title') this.renderer.frame(sim, dt);
-        break;
+      case 'journal':
       case 'results':
         break;
+      case 'hub':
+        this.paintPreviews(dt);
+        break;
       default:
-        // title, starter choice, grimoire: the clearing idles behind the menu
+        // starter choice: the world idles behind the menu
         this.renderer.frame(sim, dt);
     }
 
