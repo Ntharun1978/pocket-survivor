@@ -1,7 +1,7 @@
 // Level 10 — Umbra, the Wick Unmade: the fight as data (sim/bossfw.ts) and
 // the Undercroft Heart's rules. Nothing here draws or plays a sound; the view
 // and audio read the arena state and the 'm' events emitted below.
-import type { BossAttack, BossCtx, BossSpec } from '../../../../sim/bossfw';
+import type { BossAttack, BossBrain, BossCtx, BossSpec } from '../../../../sim/bossfw';
 import { moveToward } from '../../../../sim/enemies';
 import type { EnemyDef } from '../../../../sim/mode';
 import { HERO_R, type Sim } from '../../../../sim/sim';
@@ -67,6 +67,8 @@ export interface UmbraArena {
   loCount: number;
   /** A Lights Out is queued (forced) and has not begun yet. */
   loQueued: boolean;
+  /** The boss brain (the view reads what it is doing). */
+  brain: BossBrain<UmbraS> | null;
 }
 
 /** The arena state of the fight running on a Sim (the boss spec has no other way to reach it). */
@@ -125,6 +127,7 @@ export function initArena(sim: Sim): UmbraArena {
     mercy: 0,
     loCount: 0,
     loQueued: false,
+    brain: null,
   };
   ARENAS.set(sim, a);
   return a;
@@ -480,6 +483,7 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
     // it rises out of Wick's own shadow, then steps to its mirrored place
     const h = c.sim.hero;
     const a = arenaOf(c.sim);
+    a.brain = c.brain;
     const [mx, my] = mirrorPoint(c.sim, a);
     const k = Math.min(1, Math.max(0, (t - 1.6) / 1.4));
     const ease = k * k * (3 - 2 * k);
