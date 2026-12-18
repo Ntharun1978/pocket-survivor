@@ -397,7 +397,7 @@ function botScore(sim: Sim, px: number, py: number): number {
     const sd = distToSegment(px, py, e.x, e.y, e.x + e.ax * STAG.len, e.y + e.ay * STAG.len);
     if (sd < half) score -= 80 + 70 * (1 - sd / half);
   }
-  if (!errand && thaw && thaw.t >= 40 && thaw.t < 85 && st.rime < 38 && h.hp > h.maxHp * 0.6 && st.fight !== 'coil' && sim.nearest(h.x, h.y, 240)) {
+  if (!errand && thaw && thaw.t >= 40 && thaw.t < 85 && st.rime < 38 && h.hp > h.maxHp * 0.6 && (st.fight === 'tarn' || st.fight === 'cairn') && sim.nearest(h.x, h.y, 240)) {
     // Thawburst wants a moment in the cold: stand just outside the ring until it is charged
     const rd = Math.hypot(px - st.ringX, py - st.ringY);
     score -= Math.abs(rd - (w.ring + 26)) * 0.3;

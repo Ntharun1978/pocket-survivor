@@ -321,7 +321,7 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
           if (Math.hypot(w.x - e.x, w.y - e.y) < QUENCH.drainR) w.heat = Math.max(0, w.heat - QUENCH.drain * dt);
           e.t2 -= dt;
         }
-        if (e.u - e.hp >= (QUENCH.stagger * e.maxHp) / 1700) {
+        if (e.u - e.hp >= QUENCH.stagger) {
           // enough hurt while its mouth is open and it chokes on the breath
           e.state = 3;
           e.t2 = QUENCH.staggerT;

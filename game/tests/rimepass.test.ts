@@ -693,7 +693,7 @@ describe('whole climbs', () => {
     const sim = new Sim({ seed: 2, mode: RIMEPASS });
     sim.chooseStarter('emberleash');
     sim.hero.maxHp = sim.hero.hp = 1e9;
-    runBot(sim, 260);
+    runBot(sim, 190);
     const st = rs(sim);
     expect(st.gifts.length).toBe(1);
     expect(st.stationsDone).toBe(1);

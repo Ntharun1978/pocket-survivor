@@ -145,6 +145,8 @@ export const PRESSURE = {
   openFor: 70,
   /** Share of the pressure while a gatekeeper or the Coil is being fought. */
   fight: 0.3,
+  /** Share of the pressure while an elite is on the road. */
+  elite: 0.6,
   cap0: 22,
   capPerLeg: 5,
 };
@@ -184,8 +186,8 @@ export const RIME_ENEMIES: Record<string, EnemyDef> = {
   maw: { kind: 'maw', name: 'Driftmaw', hp: 60, speed: 70, dmg: 8, r: 16, xp: 6, mass: 2.5 },
   flake: { kind: 'flake', name: 'Hushflake', hp: 30, speed: 50, dmg: 0, r: 12, xp: 5, mass: 0.7 },
   wing: { kind: 'wing', name: 'Galewing', hp: 34, speed: 150, dmg: 10, r: 13, xp: 4, mass: 0.9 },
-  quencher: { kind: 'quencher', name: 'The Quencher', hp: 1700, speed: 34, dmg: 20, r: 30, xp: 60, mass: 12, elite: true },
-  stag: { kind: 'stag', name: 'The Whitestag', hp: 2100, speed: 60, dmg: 22, r: 26, xp: 70, mass: 12, elite: true },
+  quencher: { kind: 'quencher', name: 'The Quencher', hp: 2000, speed: 34, dmg: 20, r: 30, xp: 60, mass: 12, elite: true },
+  stag: { kind: 'stag', name: 'The Whitestag', hp: 3000, speed: 60, dmg: 22, r: 26, xp: 70, mass: 12, elite: true },
   tarnmother: { kind: 'tarnmother', name: 'Tarnmother', hp: 3400, speed: 150, dmg: 20, r: 44, xp: 0, mass: 40, boss: true },
   auldcairn: { kind: 'auldcairn', name: 'Auld Cairn', hp: 8000, speed: 38, dmg: 24, r: 42, xp: 0, mass: 40, boss: true },
   vhaldrim: { kind: 'vhaldrim', name: 'Vhaldrim, the Winter Coil', hp: 22000, speed: 120, dmg: 22, r: 34, xp: 0, mass: 40, boss: true },
@@ -411,10 +413,10 @@ export const THAW = {
 
 /** Coalpot. Index 0..4 = tiers 1..5. */
 export const POT = {
-  cd: [9, 9, 7, 7, 5.5],
+  cd: [9, 9, 6, 6, 4.5],
   live: [1, 1, 2, 2, 3],
   r: [70, 85, 85, 85, 85],
-  dur: [6, 8, 8, 8, 8],
+  dur: [6, 8, 9, 9, 12],
   dps: [8, 10, 10, 12, 14],
   burst: [0, 0, 0, 40, 46],
   burstR: 110,

@@ -95,8 +95,8 @@ function elite(id: string, at: number, kind: string, title: string, sub: string)
     start(sim) {
       const st = rs(sim);
       const y = -(st.wain.u + 330);
-      // an elite grows with the run, but only half as fast as the pack
-      const e = sim.spawnEnemy(kind, roadX(-y), y, 1 + (sim.director.hpMul() - 1) * 0.5);
+      // an elite's health is its own, like a gatekeeper's: the same fight whenever the wain arrives
+      const e = sim.spawnEnemy(kind, roadX(-y), y, 1);
       e.t = 2.5;
       sim.emit({ t: 'announce', text: title, sub, tone: 'elite' });
       sim.emit({ t: 'm', k: 'elite', x: e.x, y: e.y, a: 0, b: 0, c: 0, s: kind });
@@ -136,7 +136,7 @@ function script(): Encounter<Sim>[] {
       at: ROAD.total,
       start(sim) {
         spawnBoss(sim, 'vhaldrim');
-        sim.emit({ t: 'announce', text: 'Vhaldrim, the Winter Coil', sub: 'It is wound around the dead hearth. Light the sky-braziers', tone: 'boss' });
+        sim.emit({ t: 'announce', text: 'Vhaldrim', sub: 'The Winter Coil is wound around the dead hearth. Light the sky-braziers', tone: 'boss' });
       },
       done: () => false,
     },
@@ -192,10 +192,12 @@ export class Journey implements Pacer {
     // pressure follows the leg and how long the wain has dawdled in it
     // the first minute is an easy walk: the Rime gathers as the wain leaves the trees
     const open = Math.min(1, PRESSURE.open + (1 - PRESSURE.open) * (sim.time / PRESSURE.openFor));
-    const event = st.fight === 'coil' ? 0 : st.fight !== '' ? PRESSURE.fight : st.white > 0 ? EVENTS.whiteout.pressure : 1;
+    const event = st.fight === 'coil' ? 0 : st.fight !== '' ? PRESSURE.fight : this.eliteAlive() ? PRESSURE.elite : st.white > 0 ? EVENTS.whiteout.pressure : 1;
     const rate = PRESSURE.base[st.leg] * (1 + PRESSURE.perMin * (st.legT / 60)) * open * (sim.tutorial && sim.time < 25 ? 0.6 : 1) * event;
     const cap = PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(16, st.legT / 8);
     if (!this.spawning) return void ((sim.gridX = h.x), (sim.gridY = h.y));
+    // nothing gathers while the Coil is fought, and nothing saved up before it arrives late
+    if (rate <= 0) this.acc = 0;
     this.acc += rate * dt;
     let alive = 0;
     for (const e of sim.enemies) if (!e.dead) alive++;
@@ -210,6 +212,11 @@ export class Journey implements Pacer {
     // the spatial grid travels with the hero
     sim.gridX = h.x;
     sim.gridY = h.y;
+  }
+
+  private eliteAlive(): boolean {
+    for (const e of this.sim.enemies) if (e.elite && !e.dead) return true;
+    return false;
   }
 
   private alive(kind: string): number {

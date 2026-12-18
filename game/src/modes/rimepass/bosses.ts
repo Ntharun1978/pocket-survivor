@@ -173,7 +173,7 @@ const TARN_ATTACKS: BossAttack<TarnS>[] = [
       const dx = s.cx - h.x;
       const dy = s.cy - h.y;
       const d = Math.hypot(dx, dy);
-      if (d > 30 && d < TARN.r + 80) {
+      if (d > 30 && d < TARN.r + 160) {
         st.dragX += (dx / d) * TARN.undertowPull;
         st.dragY += (dy / d) * TARN.undertowPull;
       }
