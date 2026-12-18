@@ -6,3 +6,4 @@ android/build/
 *.idsig
 .DS_Store
 dist-preview*/
+game/dist-audiocheck-*/
