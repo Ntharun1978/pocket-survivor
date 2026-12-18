@@ -1,10 +1,10 @@
 // Mode 2 - the Rimepass: Wick walks the Emberwain up a frozen pass. The wain
 // only moves while he stands in its ring of warmth; outside it the Rime takes
 // him. Everything else in the mode leans on that one rule.
-import { HERO_R, type Sim } from '../../sim/sim';
+import { distToSegment, HERO_R, type Sim } from '../../sim/sim';
 import { registerRules, type ModeRuntime } from '../../sim/mode';
 import type { Card, Enemy, Gem } from '../../sim/types';
-import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, TARN, WAIN } from './data';
+import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, STAG, TARN, WAIN } from './data';
 import { behave, onEnemyDeath } from './enemies';
 import { giftCards, Journey } from './journey';
 import './skills';
@@ -176,7 +176,7 @@ function late(sim: Sim, dt: number): void {
       sim.emit({ t: 'm', k: 'bite', x: h.x, y: h.y, a: 0, b: 0, c: 0, s: '' });
     }
   }
-  if (m.kettle > 0 && inRing) sim.heal(m.kettle * dt);
+  if (inRing && (w.heat > 0 || m.kettle > 0)) sim.heal(((w.heat > 0 ? WAIN.mend : 0) + m.kettle) * dt);
 
   // ---- coal on its way to the firebox
   for (let i = st.sparks.length - 1; i >= 0; i--) {
@@ -270,6 +270,8 @@ function damageMod(sim: Sim, e: Enemy, amount: number, src: string): number {
   if (FIRE.has(src)) heat(e);
   // the pick goes through plate and cold stone as if they were not there
   if (src === 'rimepick' && e.armor >= 0.2 && e.armor < 1) amount /= e.armor;
+  // fire softens plate, stone and lake ice: a heated foe has lost half its armour
+  else if (e.heatT > 0 && e.armor > 0 && e.armor < 1) amount *= (1 + e.armor) / (2 * e.armor);
   if (rs(sim).shielded.has(e.id)) amount *= FLAKE.shield;
   return amount;
 }
@@ -376,7 +378,26 @@ function botScore(sim: Sim, px: number, py: number): number {
     }
   }
   for (const o of st.holes) if (Math.hypot(px - o.x, py - o.y) < o.r + 8) score -= 30;
-  if (!errand && thaw && thaw.t >= 40 && thaw.t < 85 && st.rime < 38 && st.fight !== 'coil' && sim.nearest(h.x, h.y, 240)) {
+  if (k && k.beam > 0 && sim.boss) {
+    // the frost breath: be behind where it starts, or beyond its reach
+    const bx = px - sim.boss.x;
+    const by = py - sim.boss.y;
+    const bd = Math.hypot(bx, by);
+    let da = (Math.atan2(by, bx) - k.beamA) * k.beamDir;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    const margin = 46 / Math.max(60, bd);
+    if (bd < COIL.breathLen + 30 && da > -margin && da < k.beamLeft + margin) score -= 70 + 60 * (1 - Math.max(0, da) / (k.beamLeft + margin));
+  }
+  // pillars and boulders are walls: do not plan a step into one
+  for (const b of st.blocks) if (Math.hypot(px - b.x, py - b.y) < b.r + 16) score -= 45;
+  // the Whitestag owns its lane from the mark until the charge is over
+  for (const e of sim.enemies) {
+    if (e.kind !== 'stag' || e.dead || (e.state !== 1 && e.state !== 2)) continue;
+    const half = STAG.half + 30;
+    const sd = distToSegment(px, py, e.x, e.y, e.x + e.ax * STAG.len, e.y + e.ay * STAG.len);
+    if (sd < half) score -= 80 + 70 * (1 - sd / half);
+  }
+  if (!errand && thaw && thaw.t >= 40 && thaw.t < 85 && st.rime < 38 && h.hp > h.maxHp * 0.6 && st.fight !== 'coil' && sim.nearest(h.x, h.y, 240)) {
     // Thawburst wants a moment in the cold: stand just outside the ring until it is charged
     const rd = Math.hypot(px - st.ringX, py - st.ringY);
     score -= Math.abs(rd - (w.ring + 26)) * 0.3;
@@ -386,6 +407,18 @@ function botScore(sim: Sim, px: number, py: number): number {
     score -= Math.abs(px - w.x) * 0.01 + Math.max(0, py - w.y - 20) * 0.03;
   } else if (st.rime > 30) score -= Math.max(0, d - w.ring) * 0.004 * st.rime;
   if (d < WAIN.r + 22) score -= 12;
+  // never brush against an elite or a gatekeeper
+  for (const e of sim.enemies) {
+    if ((!e.elite && !e.boss) || e.dead) continue;
+    const ed = Math.hypot(px - e.x, py - e.y);
+    if (ed < e.r + 54) score -= 30 + (e.r + 54 - ed) * 1.2;
+  }
+  // the pick has to be carried to a gatekeeper while it can be hurt
+  const big = sim.boss;
+  if (big && big.armor >= 1 && (sim.skill('rimepick')?.tier ?? 0) >= 3 && h.hp > h.maxHp * 0.45) {
+    const bd = Math.hypot(px - big.x, py - big.y);
+    score -= Math.max(0, bd - (big.r + 62)) * 0.12;
+  }
   if (!errand && sim.skill('emberleash') && d > 40) {
     // walk around the hearth so the chain sweeps the ring
     const ox = h.x - w.x;

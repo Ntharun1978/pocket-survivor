@@ -522,6 +522,9 @@ body {
 #hud:has(.rp-hud) ~ #banner {
   top: calc(var(--sat) + 176px);
 }
+#hud:has(.rp-hud):has(.hud-boss:not(.hidden)) ~ #banner {
+  top: calc(var(--sat) + 226px);
+}
 
 /* ------------------------------------------------------------------ banner */
 #banner {

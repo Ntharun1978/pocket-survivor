@@ -526,7 +526,7 @@ export function onEnemyDeath(sim: Sim, e: Enemy): void {
           }
         }
       }
-      if (!e.elite && !e.boss && sim.hero.hp < sim.hero.maxHp * 0.75 && sim.rng.chance(0.02)) sim.dropGem(e.x, e.y, 0, 1);
+      if (!e.elite && !e.boss && sim.hero.hp < sim.hero.maxHp * 0.75 && sim.rng.chance(0.03)) sim.dropGem(e.x, e.y, 0, 1);
       break;
     }
   }

@@ -431,9 +431,10 @@ export class Renderer {
     const low = this.settings.reducedEffects;
 
     // camera
-    const k = Math.min(1, dt * 9);
-    this.camX += (h.x - this.camX) * k;
-    this.camY += (h.y - this.camY) * k;
+    const look = this.mv?.focus?.(sim) ?? null;
+    const k = Math.min(1, dt * (look ? 1.6 : 9));
+    this.camX += ((look ? look[0] : h.x) - this.camX) * k;
+    this.camY += ((look ? look[1] : h.y) - this.camY) * k;
     let sx = 0;
     let sy = 0;
     if (this.shakeT > 0) {

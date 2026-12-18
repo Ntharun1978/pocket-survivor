@@ -251,7 +251,7 @@ function updateHud(sim: Sim): void {
             ? 'Stand by a brazier to light it'
             : st.white > 0
               ? 'Whiteout: the ring is smaller'
-              : st.wain.halt === 'far' && sim.time > 2 && st.fight === ''
+              : st.wain.halt === 'far' && sim.time > 2 && st.fight === '' && !sim.stats.bossDefeated
                 ? 'The Emberwain waits for you'
         : st.wain.heat <= 0
           ? 'The fire is out. Find coal'

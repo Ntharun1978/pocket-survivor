@@ -204,6 +204,8 @@ export interface CoilState {
   beam: number;
   beamA: number;
   beamDir: number;
+  /** Radians the beam has still to turn. */
+  beamLeft: number;
   /** 0..1 while the spines charge. */
   glow: number;
   under: boolean;

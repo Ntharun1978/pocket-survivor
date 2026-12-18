@@ -71,6 +71,7 @@ const TARN_ATTACKS: BossAttack<TarnS>[] = [
     id: 'breach',
     phases: [1],
     weight: 3,
+    repeat: true,
     begin(c) {
       const h = c.sim.hero;
       [c.s.tx, c.s.ty] = breachSpot(c, h.x + h.vx * 0.3, h.y + h.vy * 0.3);
@@ -296,6 +297,8 @@ const CAIRN_ATTACKS: BossAttack<CairnS>[] = [
     cooldown: 6,
     begin(c) {
       c.s.leg = 0;
+      // one roll, with its rebounds, can run Wick down once
+      c.s.hit = false;
       rollMark(c, CAIRN.rollWarn);
     },
     tick(c, dt) {
@@ -308,7 +311,6 @@ const CAIRN_ATTACKS: BossAttack<CairnS>[] = [
         if (s.pt <= 0) {
           s.step = 1;
           s.dist = CAIRN.rollLen;
-          s.hit = false;
           e.state = 2;
           e.u = 2;
           mev(sim, 'cairnRoll', e.x, e.y);
@@ -471,7 +473,8 @@ const COIL_ATTACKS: BossAttack<CoilS>[] = [
       const h = sim.hero;
       const dir = sim.rng.chance(0.5) ? 1 : -1;
       k.beamDir = dir;
-      k.beamA = Math.atan2(h.y - e.y, h.x - e.x) - dir * 0.55;
+      k.beamA = Math.atan2(h.y - e.y, h.x - e.x) - dir * COIL.breathLead;
+      k.beamLeft = COIL.breathArc;
       k.beam = 1;
       mev(sim, 'coilBreathWarn', e.x, e.y, k.beamA, dir);
     },
@@ -488,6 +491,7 @@ const COIL_ATTACKS: BossAttack<CoilS>[] = [
         mev(sim, 'coilBreath', e.x, e.y);
       }
       k.beamA += k.beamDir * (COIL.breathArc / COIL.breathSweep) * dt;
+      k.beamLeft -= (COIL.breathArc / COIL.breathSweep) * dt;
       const x1 = e.x + e.ax * 40;
       const y1 = e.y + e.ay * 40;
       if (distToSegment(h.x, h.y, x1, y1, e.x + e.ax * COIL.breathLen, e.y + e.ay * COIL.breathLen) < COIL.breathHalf + HERO_R * 0.6) {
@@ -786,6 +790,8 @@ export const VHALDRIM: BossSpec<CoilS> = {
     const { sim, s } = c;
     const st = rs(sim);
     coalNear(sim, st, 2);
+    // a broken length of the Coil leaves an ember of the old hearth: the fight is long, and this is its rest
+    sim.dropGem(st.wain.x, st.wain.y - 60, 0, 1);
     if (phase === 2) s.radT = COIL.r2;
     if (phase === 3) {
       s.radT = (COIL.r1 + COIL.r2) / 2;
@@ -889,8 +895,10 @@ export function spawnBoss(sim: Sim, kind: string): Enemy {
   // a boss's health is its own: the fight is the same length whenever the wain arrives
   const e = sim.spawnEnemy(kind, x, y, 1);
   if (kind === 'vhaldrim') {
-    st.coil = { cx: roadX(ROAD.total), cy: -(ROAD.total + COIL.ahead), head: e.id, beam: 0, beamA: 0, beamDir: 1, glow: 0, under: false, still: 0, spent: 0 };
+    st.coil = { cx: roadX(ROAD.total), cy: -(ROAD.total + COIL.ahead), head: e.id, beam: 0, beamA: 0, beamDir: 1, beamLeft: 0, glow: 0, under: false, still: 0, spent: 0 };
     st.summit = true;
+    // the lesser Rime does not follow onto the summit: what is left on the road breaks as the Coil wakes
+    for (const o of sim.enemies) if (o !== e && !o.dead) sim.damage(o, 1e9, 'other');
   }
   st.brains.set(e.id, new BossBrain(SPECS[kind], sim, e));
   st.fight = FIGHT[kind];

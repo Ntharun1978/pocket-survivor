@@ -192,9 +192,9 @@ export class Journey implements Pacer {
     // pressure follows the leg and how long the wain has dawdled in it
     // the first minute is an easy walk: the Rime gathers as the wain leaves the trees
     const open = Math.min(1, PRESSURE.open + (1 - PRESSURE.open) * (sim.time / PRESSURE.openFor));
-    const event = st.fight !== '' ? PRESSURE.fight : st.white > 0 ? EVENTS.whiteout.pressure : 1;
+    const event = st.fight === 'coil' ? 0 : st.fight !== '' ? PRESSURE.fight : st.white > 0 ? EVENTS.whiteout.pressure : 1;
     const rate = PRESSURE.base[st.leg] * (1 + PRESSURE.perMin * (st.legT / 60)) * open * (sim.tutorial && sim.time < 25 ? 0.6 : 1) * event;
-    const cap = PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(30, st.legT / 6);
+    const cap = PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(16, st.legT / 8);
     if (!this.spawning) return void ((sim.gridX = h.x), (sim.gridY = h.y));
     this.acc += rate * dt;
     let alive = 0;
@@ -212,11 +212,17 @@ export class Journey implements Pacer {
     sim.gridY = h.y;
   }
 
+  private alive(kind: string): number {
+    let n = 0;
+    for (const e of this.sim.enemies) if (!e.dead && e.kind === kind) n++;
+    return n;
+  }
+
   private spawn(st: RimeState): { cost: number; n: number } {
     const sim = this.sim;
     // a fight keeps the heavy and the subtle kinds away; a whiteout is mostly Rimelings
     const light = st.fight !== '';
-    const open = ARRIVALS.filter((a) => st.wain.u >= a.from && (!light || a.cost < 1.5));
+    const open = ARRIVALS.filter((a) => st.wain.u >= a.from && (!light || (a.cost < 1.5 && a.kind !== 'thief')) && (a.max === undefined || this.alive(a.kind) < a.max));
     let total = 0;
     for (const a of open) total += a.weight;
     let r = sim.rng.next() * total;

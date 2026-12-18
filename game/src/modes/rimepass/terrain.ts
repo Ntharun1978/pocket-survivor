@@ -88,7 +88,7 @@ export function collide(sim: Sim, st: RimeState): void {
     const dx = h.x - c.cx;
     const dy = h.y - c.cy;
     const d = Math.hypot(dx, dy);
-    const lim = COIL.r + 70;
+    const lim = COIL.rim;
     if (d > lim) {
       h.x = c.cx + (dx / d) * lim;
       h.y = c.cy + (dy / d) * lim;

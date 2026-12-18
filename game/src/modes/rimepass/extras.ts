@@ -135,14 +135,14 @@ export class RimeExtras {
     // the summit: a round of old paving around the dead hearth
     const cx = roadX(ROAD.total);
     const cy = -(ROAD.total + COIL.ahead);
-    g.circle(cx, cy, COIL.r + 70).fill({ color: 0xf2f0ff, alpha: 0.32 });
-    g.circle(cx, cy, COIL.r + 70).stroke({ width: 6, color: 0x7f88b8, alpha: 0.45 });
+    g.circle(cx, cy, COIL.rim).fill({ color: 0xf2f0ff, alpha: 0.32 });
+    g.circle(cx, cy, COIL.rim).stroke({ width: 6, color: 0x7f88b8, alpha: 0.45 });
     g.circle(cx, cy, COIL.brazierR).stroke({ width: 3, color: 0x7f88b8, alpha: 0.3 });
     g.circle(cx, cy, 96).fill({ color: 0x7f88b8, alpha: 0.22 });
     for (let k = 0; k < 24; k++) {
       const a = (k / 24) * 6.283;
       g.moveTo(cx + Math.cos(a) * 100, cy + Math.sin(a) * 100)
-        .lineTo(cx + Math.cos(a) * (COIL.r + 60), cy + Math.sin(a) * (COIL.r + 60))
+        .lineTo(cx + Math.cos(a) * (COIL.rim - 10), cy + Math.sin(a) * (COIL.rim - 10))
         .stroke({ width: 1.5, color: 0x7f88b8, alpha: 0.16 });
     }
   }

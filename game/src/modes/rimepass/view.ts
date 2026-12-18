@@ -136,6 +136,11 @@ class RimepassView implements ModeView {
   danger = { fill: hex(RP.danger), hot: hex(RP.dangerHot) };
   eliteBar = C_ICE2;
 
+  /** The closing scene looks at the Skyhearth and the wain below it, not at Wick. */
+  focus(): [number, number] | null {
+    return this.extras.winT >= 0 ? [roadX(ROAD.total), -(ROAD.total + COIL.ahead) + 210] : null;
+  }
+
   private scenery: RimeScenery;
   private extras: RimeExtras;
   private wain: WainView;
@@ -196,7 +201,7 @@ class RimepassView implements ModeView {
     for (const u of STATIONS) if (Math.abs(-y - u) < 90 && Math.abs(x - roadX(u)) < 190) return true;
     // the lake and the summit are open ground
     if (Math.hypot(x - roadX(TARN.at + TARN.ahead), y + TARN.at + TARN.ahead) < TARN.r + 30) return true;
-    if (Math.hypot(x - roadX(ROAD.total), y + ROAD.total + COIL.ahead) < COIL.r + 110) return true;
+    if (Math.hypot(x - roadX(ROAD.total), y + ROAD.total + COIL.ahead) < COIL.rim + 40) return true;
     const st = this.state;
     if (st) for (const c of st.caches) if (Math.abs(c.y - y) < 46 && Math.abs(c.x - x) < 56) return true;
     return Math.abs(x - roadX(-y)) < ROAD.half + 18;

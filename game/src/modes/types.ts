@@ -79,6 +79,8 @@ export interface ModeView {
   danger: { fill: number; hot: number };
   /** Colour of an elite's health bar (defaults to the Gloam's pink). */
   eliteBar?: number;
+  /** A point the camera should look at instead of the hero (a closing scene). */
+  focus?(sim: Sim): [number, number] | null;
   /** Sprite for one of the mode's own pickups (crystal kind 3 or higher). */
   pickupTex?(g: Gem): string;
   /** How to draw a ground effect of the mode's own kind: sprite, the radius it is drawn for, blend, flames per second. */

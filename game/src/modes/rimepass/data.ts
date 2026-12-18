@@ -42,7 +42,9 @@ export const WAIN = {
   r: 26,
   heat0: 60,
   /** Heat burned per second while it walks. */
-  burn: 0.8,
+  burn: 0.7,
+  /** Health mended per second inside the ring while the fire burns. */
+  mend: 0.5,
   coal: 10,
   ringBase: 120,
   ringPerHeat: 1.3,
@@ -124,7 +126,7 @@ export const WIND = {
 };
 
 export const EVENTS = {
-  whiteout: { at: [3000, 8000], warn: 3, dur: 25, ring: 0.7, rime: 1.6, pressure: 1.5 },
+  whiteout: { at: [3000, 8000], warn: 3, dur: 25, ring: 0.7, rime: 1.6, pressure: 1.3 },
   avalanche: { at: [5200, 9000], rumble: 2, lanes: 4, half: 75, warn: 2.2, gap: 0.9, dmg: 30, foes: 400, shove: 260 },
 };
 
@@ -144,7 +146,7 @@ export const PRESSURE = {
   /** Share of the pressure while a gatekeeper or the Coil is being fought. */
   fight: 0.3,
   cap0: 22,
-  capPerLeg: 8,
+  capPerLeg: 5,
 };
 
 export interface Arrival {
@@ -155,18 +157,20 @@ export interface Arrival {
   pack: [number, number];
   /** Spawn weight one pack member costs. */
   cost: number;
+  /** No more than this many alive at once (the ones that wait to be hunted must not pile up). */
+  max?: number;
   title: string;
   sub: string;
 }
 
 export const ARRIVALS: Arrival[] = [
   { kind: 'rimeling', from: 0, weight: 1, pack: [4, 6], cost: 0.42, title: '', sub: '' },
-  { kind: 'thief', from: 600, weight: 0.3, pack: [1, 2], cost: 1.1, title: 'Cinderthieves', sub: 'They steal the fire and run. Catch them before they reach the trees' },
-  { kind: 'caller', from: 1300, weight: 0.24, pack: [1, 1], cost: 1.7, title: 'Hailcallers', sub: 'Their hail leaves cold ground inside your ring. Go and break them' },
-  { kind: 'skater', from: 2300, weight: 0.3, pack: [2, 3], cost: 0.9, title: 'Rimeskaters', sub: 'They cut across the road and leave black ice behind them' },
-  { kind: 'wing', from: 4300, weight: 0.26, pack: [1, 2], cost: 1.3, title: 'Galewings', sub: 'They circle, then dive along a marked line. Their wake throws you' },
-  { kind: 'bergback', from: 4800, weight: 0.16, pack: [1, 1], cost: 3.2, title: 'Bergbacks', sub: 'Their plate only melts in the warmth. Lead them to the fire' },
-  { kind: 'flake', from: 7000, weight: 0.16, pack: [1, 1], cost: 2.0, title: 'Hushflakes', sub: 'Their threads shield the others. Warmth cuts a thread' },
+  { kind: 'thief', from: 600, weight: 0.3, pack: [1, 2], cost: 1.1, max: 3, title: 'Cinderthieves', sub: 'They steal the fire and run. Catch them before they reach the trees' },
+  { kind: 'caller', from: 1300, weight: 0.24, pack: [1, 1], cost: 1.7, max: 2, title: 'Hailcallers', sub: 'Their hail leaves cold ground inside your ring. Go and break them' },
+  { kind: 'skater', from: 2300, weight: 0.3, pack: [2, 3], cost: 0.9, max: 5, title: 'Rimeskaters', sub: 'They cut across the road and leave black ice behind them' },
+  { kind: 'wing', from: 4300, weight: 0.26, pack: [1, 2], cost: 1.3, max: 3, title: 'Galewings', sub: 'They circle, then dive along a marked line. Their wake throws you' },
+  { kind: 'bergback', from: 4800, weight: 0.16, pack: [1, 1], cost: 3.2, max: 2, title: 'Bergbacks', sub: 'Their plate only melts in the warmth. Lead them to the fire' },
+  { kind: 'flake', from: 7000, weight: 0.16, pack: [1, 1], cost: 2.0, max: 2, title: 'Hushflakes', sub: 'Their threads shield the others. Warmth cuts a thread' },
 ];
 
 // -------------------------------------------------------------------- enemies
@@ -182,9 +186,9 @@ export const RIME_ENEMIES: Record<string, EnemyDef> = {
   wing: { kind: 'wing', name: 'Galewing', hp: 34, speed: 150, dmg: 10, r: 13, xp: 4, mass: 0.9 },
   quencher: { kind: 'quencher', name: 'The Quencher', hp: 1700, speed: 34, dmg: 20, r: 30, xp: 60, mass: 12, elite: true },
   stag: { kind: 'stag', name: 'The Whitestag', hp: 2100, speed: 60, dmg: 22, r: 26, xp: 70, mass: 12, elite: true },
-  tarnmother: { kind: 'tarnmother', name: 'Tarnmother', hp: 6000, speed: 150, dmg: 20, r: 44, xp: 0, mass: 40, boss: true },
-  auldcairn: { kind: 'auldcairn', name: 'Auld Cairn', hp: 11000, speed: 38, dmg: 24, r: 42, xp: 0, mass: 40, boss: true },
-  vhaldrim: { kind: 'vhaldrim', name: 'Vhaldrim, the Winter Coil', hp: 30000, speed: 120, dmg: 22, r: 34, xp: 0, mass: 40, boss: true },
+  tarnmother: { kind: 'tarnmother', name: 'Tarnmother', hp: 3400, speed: 150, dmg: 20, r: 44, xp: 0, mass: 40, boss: true },
+  auldcairn: { kind: 'auldcairn', name: 'Auld Cairn', hp: 8000, speed: 38, dmg: 24, r: 42, xp: 0, mass: 40, boss: true },
+  vhaldrim: { kind: 'vhaldrim', name: 'Vhaldrim, the Winter Coil', hp: 22000, speed: 120, dmg: 22, r: 34, xp: 0, mass: 40, boss: true },
   coilseg: { kind: 'coilseg', name: 'the Winter Coil', hp: 1, speed: 0, dmg: 12, r: 24, xp: 0, mass: 40 },
   coilegg: { kind: 'coilegg', name: 'Rime egg', hp: 70, speed: 0, dmg: 0, r: 14, xp: 2, mass: 40 },
 };
@@ -198,7 +202,7 @@ export const QUENCH = {
   at: 3600,
   inhale: 2.2,
   pull: 62,
-  drain: 6,
+  drain: 3,
   drainR: 320,
   stagger: 180,
   staggerT: 2.5,
@@ -219,19 +223,19 @@ export const TARN = {
   /** Centre of the lake above the gate, and its radius. */
   ahead: 440,
   r: 380,
-  under: 0.15,
+  under: 0.3,
   crackR: 70,
   crackWarn: 1.0,
   crackDmg: 24,
-  up: 3.5,
+  up: 4.2,
   fanAt: 0.6,
   fan: 5,
   fanSpread: 0.9,
   shotSpeed: 210,
   shotDmg: 12,
   sweepAt: 1.6,
-  sweepR: 98,
-  sweepW: 64,
+  sweepR: 112,
+  sweepW: 60,
   sweepWarn: 1.0,
   sweepDmg: 22,
   holeR: 60,
@@ -269,7 +273,7 @@ export const CAIRN = {
   rollSpeed: 430,
   rollDmg: 28,
   rebounds: 2,
-  reboundWarn: 0.55,
+  reboundWarn: 0.7,
   scatter: 3,
   scatterMul: 2,
   steal: 12,
@@ -277,8 +281,10 @@ export const CAIRN = {
 
 export const COIL = {
   /** The plateau: its centre above the last stop of the wain, and its radius. */
-  ahead: 400,
+  ahead: 450,
   r: 400,
+  /** Edge of the paving: as far out as Wick can go during the fight. */
+  rim: 520,
   segs: 15,
   gap: 40,
   segMul: 0.35,
@@ -293,15 +299,17 @@ export const COIL = {
   brazierWarm: 110,
   brazierBurnR: 130,
   brazierBurn: 40,
-  breathWarn: 0.9,
-  breathSweep: 2.4,
+  breathWarn: 1.1,
+  breathSweep: 2.8,
   breathArc: 1.57,
-  breathLen: 430,
+  /** The beam starts this far (radians) behind Wick, on the side it turns away from. */
+  breathLead: 0.4,
+  breathLen: 400,
   breathHalf: 22,
   breathDmg: 14,
   breathRime: 30,
-  whipR: 110,
-  whipWarn: 1.0,
+  whipR: 95,
+  whipWarn: 1.1,
   whipDmg: 22,
   spineWarn: 1.0,
   spineSpeed: 190,
@@ -316,10 +324,10 @@ export const COIL = {
   quenchR: 90,
   quenchWarn: 1.2,
   quenchDmg: 20,
-  eruptR: 90,
-  eruptWarn: 1.0,
+  eruptR: 80,
+  eruptWarn: 1.15,
   eruptGap: 0.8,
-  eruptDmg: 28,
+  eruptDmg: 24,
   stillWarn: 4,
   stillDmg: 60,
   stillEvery: 30,
@@ -379,10 +387,10 @@ export const PICK = {
 
 /** Thawburst. Index 0..4 = tiers 1..5, index 5 = Geyser Heart. */
 export const THAW = {
-  dmg: [90, 110, 120, 130, 150, 170],
-  r: [130, 130, 135, 140, 230, 230],
+  dmg: [100, 125, 140, 155, 180, 210],
+  r: [150, 150, 155, 160, 230, 230],
   /** Charge per second by the fire, and out in the cold. */
-  warm: [12.5, 12.5, 20, 20, 20, 22],
+  warm: [20, 20, 25, 25, 25, 28],
   cold: 34,
   /** Released at Chilled or worse, it hits this much harder. */
   over: 1.5,
@@ -541,7 +549,7 @@ export const GIFTS: GiftDef[] = [
   { id: 'gift_scuttle', name: 'Coal Scuttle', text: 'The fire burns 30% slower and every lump of coal gives 4 more Heat.' },
   { id: 'gift_stones', name: 'Warm Stones', text: 'Rime thaws twice as fast, and takes 3 seconds to start building when you leave the ring.' },
   { id: 'gift_lanterns', name: 'Ember Lanterns', text: 'Two lanterns on the wain throw embers at foes inside the ring.' },
-  { id: 'gift_kettle', name: 'Hearth Kettle', text: 'Mend 1 health a second while you are inside the ring.' },
+  { id: 'gift_kettle', name: 'Hearth Kettle', text: 'The fire mends you three times as fast inside the ring.' },
 ];
 
 export const GIFT = {

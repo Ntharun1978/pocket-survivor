@@ -26,6 +26,8 @@ export interface BossAttack<S> {
   /** Phases (1 = first) in which the brain may choose it. Empty = only when forced. */
   phases: number[];
   weight?: number;
+  /** May follow itself (default: never the same thing twice in a row). */
+  repeat?: boolean;
   /** Seconds before it may be chosen again (default: not twice in a row). */
   cooldown?: number;
   /** A reason not to choose it right now (nothing to aim at, no room...). */
@@ -177,7 +179,7 @@ export class BossBrain<S> {
       open.push(a);
     }
     // never the same thing twice in a row while there is a choice
-    const pool = open.length > 1 ? open.filter((a) => a.id !== this.last) : open;
+    const pool = open.length > 1 ? open.filter((a) => a.id !== this.last || a.repeat) : open;
     for (const a of pool) total += a.weight ?? 1;
     if (total <= 0) return null;
     let r = c.sim.rng.next() * total;
