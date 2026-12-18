@@ -316,13 +316,22 @@ class Game {
     body.append(diff);
 
     const stats = el('div', 'mode-stats');
-    stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
-    const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
-    boss.append(
-      el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
-      el('div', 'stat-l', ui.bossShort),
-    );
-    stats.append(boss);
+    if (ui.cardStats) {
+      // a mode that keeps other records shows those
+      for (const c of ui.cardStats(m)) {
+        const t = el('div', 'stat' + (c.won ? ' mode-boss won' : ''));
+        t.append(el('div', 'stat-v', c.value), el('div', 'stat-l', c.label));
+        stats.append(t);
+      }
+    } else {
+      stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
+      const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
+      boss.append(
+        el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
+        el('div', 'stat-l', ui.bossShort),
+      );
+      stats.append(boss);
+    }
     body.append(stats);
 
     // achievements: one small medal each, lit when earned; the row opens the mode's journal

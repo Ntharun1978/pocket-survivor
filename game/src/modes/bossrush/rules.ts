@@ -82,6 +82,7 @@ function beginFight(sim: Sim, i: number): void {
   const f = startFight(sim, lv, BOSS_HP_MUL[lv.level - 1] ?? 1);
   st.fight = f;
   st.level = lv;
+  st.lastCtx = f.ctx;
   st.arenaR = lv.arenaR;
   st.shed = 0;
   st.shardValue = levelXp(lv.level) / SHARDS;
@@ -450,6 +451,7 @@ function newState(sim: Sim, start: BrStart): BrState {
     stageT: 0,
     fight: null,
     level: null,
+    lastCtx: null,
     trophies: [],
     shed: 0,
     shardValue: 0,

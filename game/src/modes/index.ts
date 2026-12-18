@@ -4,9 +4,10 @@ import { loadSave, modeSave, type SaveData } from '../save';
 import { syncAchievements } from './records';
 import { GLOAMFEN_MODE } from './gloamfen';
 import { RIMEPASS_MODE } from './rimepass';
+import { BOSSRUSH_MODE } from './bossrush';
 import type { ModeDef } from './types';
 
-export const MODES: ModeDef[] = [GLOAMFEN_MODE, RIMEPASS_MODE];
+export const MODES: ModeDef[] = [GLOAMFEN_MODE, RIMEPASS_MODE, BOSSRUSH_MODE];
 
 export function modeById(id: string): ModeDef {
   return MODES.find((m) => m.id === id) ?? MODES[0];

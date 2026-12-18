@@ -182,6 +182,8 @@ export interface ModeUi {
   clockLate(sim: Sim): boolean;
   /** Extra HUD for this mode (built once per run, updated every frame). */
   hud?: { build(root: HTMLElement): void; update(sim: Sim): void };
+  /** Optional: the record tiles on the mode card (default: best time, most kills, the final boss). */
+  cardStats?(m: ModeSave): { label: string; value: string; won?: boolean }[];
   /**
    * Optional: a screen of the mode's own shown when Play is pressed, before
    * the starter choice (a level select, a saved run to resume). Modes without

@@ -1,6 +1,6 @@
 // The Ten Wards: per-run state. Plain data wherever it is saved.
 import type { Sim } from '../../sim/sim';
-import type { BossLevel } from './contract';
+import type { BossLevel, LevelCtx } from './contract';
 import type { Fight } from './fight';
 
 export type Stage =
@@ -59,6 +59,8 @@ export interface BrState {
   fight: Fight | null;
   /** The level on the field (stays through its intermission; the view and audio follow it). */
   level: BossLevel | null;
+  /** That level's context (its arena state stays readable after the boss falls). */
+  lastCtx: LevelCtx<any> | null;
   trophies: string[];
   /** Shards already shed this fight, and what one is worth. */
   shed: number;

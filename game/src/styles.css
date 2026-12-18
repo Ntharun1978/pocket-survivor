@@ -1688,3 +1688,189 @@ body {
     font-size: 22px;
   }
 }
+
+/* ------------------------------------------- the Ten Wards (Boss Rush) */
+.br-hud {
+  margin: 6px auto 0;
+  max-width: 420px;
+  text-align: center;
+  pointer-events: none;
+}
+.br-hud-ward {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #8fe9dc;
+  text-shadow: 0 1px 3px #000;
+}
+.br-hud-name {
+  font-family: var(--display);
+  font-size: 19px;
+  line-height: 1.05;
+  color: var(--cream);
+  text-shadow: 0 1px 4px #000;
+}
+#hud:has(.br-hud):has(.hud-boss:not(.hidden)) .br-hud-name {
+  display: none;
+}
+.br-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.br-tile {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 8px 6px 6px;
+  min-width: 0;
+  border-radius: 13px;
+  background: rgba(19, 26, 58, 0.78);
+  border: 1.5px solid var(--line);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.br-tile canvas {
+  flex: 0 0 auto;
+  width: 54px;
+  height: 54px;
+  border-radius: 10px;
+}
+.br-tile.on {
+  border-color: #5fe0d0;
+  box-shadow: 0 0 14px rgba(95, 224, 208, 0.35);
+  background: rgba(24, 48, 70, 0.9);
+}
+.br-tile.won {
+  border-color: rgba(255, 217, 138, 0.7);
+}
+.br-tile.won.on {
+  border-color: #5fe0d0;
+}
+.br-tile.closed {
+  opacity: 0.45;
+  border-style: dashed;
+}
+.br-tile-meta {
+  min-width: 0;
+}
+.br-tile-n {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #8fe9dc;
+}
+.br-tile-name {
+  font-family: var(--display);
+  font-size: 18px;
+  line-height: 1.05;
+  color: var(--cream);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.br-tile-rec {
+  font-size: 11px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.br-go {
+  width: 100%;
+}
+.br-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dim);
+  text-align: center;
+}
+.br-resume {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(30, 70, 80, 0.85), rgba(19, 26, 58, 0.9));
+  border: 1.5px solid #5fe0d0;
+}
+.br-resume-text {
+  flex: 1;
+  min-width: 0;
+}
+.br-resume-title {
+  font-family: var(--display);
+  font-size: 21px;
+  color: var(--cream);
+}
+.br-resume-sub {
+  font-size: 12px;
+  color: #bfe9e2;
+}
+.br-resume .btn {
+  flex: 0 0 auto;
+  padding-left: 16px;
+  padding-right: 16px;
+}
+.br-kicker {
+  margin-top: 4vh;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #8fe9dc;
+}
+.br-carried {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+.br-chip {
+  position: relative;
+}
+.br-chip canvas {
+  width: 44px;
+  height: 44px;
+}
+.br-chip b {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  min-width: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  text-align: center;
+  color: var(--cream);
+}
+.br-chip.evo b {
+  color: var(--amber-hi);
+}
+.br-next {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 14px;
+  background: rgba(11, 15, 36, 0.8);
+  border: 1.5px dashed #3c6f78;
+}
+.br-next canvas {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+}
+.br-next-text {
+  min-width: 0;
+}
