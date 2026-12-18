@@ -1780,9 +1780,23 @@ body {
   }
 }
 @media (max-height: 600px) {
-  /* the smallest phones: the description gives up a line to the level buttons */
+  /* the smallest phones: everything tightens a little so the level buttons fit
+     without cutting the description */
+  .mode-art {
+    min-height: 90px;
+  }
+  .mode-body {
+    gap: 5px;
+    padding: 7px 10px 8px;
+  }
   .mode-text {
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    font-size: 12px;
+    line-height: 1.27;
+  }
+  .mode-stats .stat {
+    padding: 4px 2px 3px;
+  }
+  .mode-stats .stat-v {
+    font-size: 18px;
   }
 }
