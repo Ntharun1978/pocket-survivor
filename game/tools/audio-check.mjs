@@ -31,7 +31,7 @@ try {
   // 1. Effects.
   const sfx = await page.evaluate(() => window.__audioCheck.sfx());
   console.log('\nSFX (dry, offline 44.1 kHz)');
-  console.log(pad('name', 15) + lpad('dur s', 7) + lpad('max s', 7) + lpad('peak', 7) + lpad('rms', 7) + lpad('cent Hz', 9) + '  result');
+  console.log(pad('name', 21) + lpad('dur s', 7) + lpad('max s', 7) + lpad('peak', 7) + lpad('rms', 7) + lpad('cent Hz', 9) + '  result');
   for (const s of sfx) {
     const why = [];
     if (s.bad) why.push('NaN/Inf');
@@ -39,7 +39,7 @@ try {
     if (s.peak < 0.02) why.push('silent');
     if (s.dur > s.len) why.push('too long');
     if (why.length) fails.push(`sfx ${s.name}: ${why.join(', ')}`);
-    console.log(pad(s.name, 15) + lpad(f(s.dur, 2), 7) + lpad(f(s.len, 2), 7) + lpad(f(s.peak), 7) + lpad(f(s.rms), 7) + lpad(Math.round(s.centroid), 9) + '  ' + (why.join(', ') || 'ok'));
+    console.log(pad(s.name, 21) + lpad(f(s.dur, 2), 7) + lpad(f(s.len, 2), 7) + lpad(f(s.peak), 7) + lpad(f(s.rms), 7) + lpad(Math.round(s.centroid), 9) + '  ' + (why.join(', ') || 'ok'));
   }
   const el = await page.$('#sheet');
   if (el) {
@@ -68,6 +68,16 @@ try {
   const r1 = music.find((m) => m.name === 'night@1 (raw)');
   const rawDb = r0 && r1 ? 20 * Math.log10(r1.rms / r0.rms) : NaN;
   console.log(`night intensity 0 -> 1: ${gainDb >= 0 ? '+' : ''}${gainDb.toFixed(1)} dB RMS after master (${rawDb >= 0 ? '+' : ''}${rawDb.toFixed(1)} dB before) ${ok ? 'ok' : 'FAIL (want >= +3 dB)'}`);
+
+  // Rimepass layers must build with intensity too (climb, coil, wind).
+  for (const [song, min] of [['rp_climb', 3], ['rp_coil', 3], ['rp_wind', 3]]) {
+    const a = music.find((m) => m.name === song + '@0');
+    const b = music.find((m) => m.name === song + '@1');
+    const db = 20 * Math.log10(b.rms / a.rms);
+    const good = db >= min;
+    if (!good) fails.push(`${song} intensity 1 only ${db.toFixed(1)} dB above intensity 0`);
+    console.log(`${song} intensity 0 -> 1: ${db >= 0 ? '+' : ''}${db.toFixed(1)} dB RMS after master ${good ? 'ok' : `FAIL (want >= +${min} dB)`}`);
+  }
 
   // 3. Stress test on a live AudioContext.
   const st = await page.evaluate(() => window.__audioCheck.stress());

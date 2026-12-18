@@ -2,9 +2,19 @@
 // and music track through OfflineAudioContext, measures them, draws a
 // contact sheet, and stress-tests the live engine.
 import { AudioEngine, VOICE_CAP, type SfxName } from './audio';
-import { SFX_NAMES, SPECS, buildSfx } from './sfx';
-import { TrackPlayer, type SongName } from './music';
+import { SPECS, buildSfx, registerSfx } from './sfx';
+import { TrackPlayer, registerSongs, registerStinger, type SongName } from './music';
 import { createMixChain, makeRng } from './synth';
+import { RIME_SFX } from '../modes/rimepass/audio/sfx';
+import { RIME_SONGS, RIME_STINGERS } from '../modes/rimepass/audio/songs';
+
+// Mode 2 (the Rimepass) brings its own effects and songs: register them so
+// they are rendered, measured and stress-tested alongside the built-in ones.
+registerSfx(RIME_SFX);
+registerSongs(RIME_SONGS);
+for (const n of RIME_STINGERS) registerStinger(n);
+/** Every effect name, built-in and registered. */
+const SFX_NAMES = Object.keys(SPECS);
 
 const SR = 44100;
 
@@ -126,7 +136,7 @@ async function renderMusic(track: SongName, inten: number, secs: number, master:
   const p = new TrackPlayer(oac, dest, track, 0, 12345, inten);
   p.scheduleUntil(secs, inten, false);
   const buf = await oac.startRendering();
-  return measure(`${track}${track === 'night' ? '@' + inten : ''}${master ? '' : ' (raw)'}`, buf, secs);
+  return measure(`${track}${track === 'night' || track.startsWith('rp_') ? '@' + inten : ''}${master ? '' : ' (raw)'}`, buf, secs);
 }
 
 // ---------------------------------------------------------------------------
@@ -287,6 +297,11 @@ win.__audioCheck = {
     out.push(await renderMusic('title', 0, 40, false));
     for (const i of [0, 1]) out.push(await renderMusic('night', i, 40, false));
     out.push(await renderMusic('boss', 0, 40, false));
+    for (const t of ['rp_gate', 'rp_summit', 'rp_frozen'] as const) out.push(await renderMusic(t, 0, 40, true));
+    for (const i of [0, 0.5, 1]) out.push(await renderMusic('rp_climb', i, 40, true));
+    for (const i of [0, 0.5, 1]) out.push(await renderMusic('rp_coil', i, 40, true));
+    for (const i of [0, 1]) out.push(await renderMusic('rp_wind', i, 40, true));
+    for (const i of [0, 1]) out.push(await renderMusic('rp_climb', i, 40, false));
     return out;
   },
   stress,

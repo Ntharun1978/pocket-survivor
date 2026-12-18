@@ -104,6 +104,10 @@ export interface Enemy {
   ownerMul: number;
   /** Recently heated by a fire source (seconds left). Used by mode interactions. */
   heatT: number;
+  /** Stunned: cannot move or attack (seconds left). Unlike a freeze it is not cold. */
+  stunT: number;
+  /** The power credited with this enemy's burn damage. */
+  burnSrc: DamageSource;
   /** Free slots for mode behaviours. */
   u: number;
   v: number;
@@ -116,7 +120,7 @@ export interface Gem {
   vx: number;
   vy: number;
   value: number;
-  /** 0 = XP crystal, 1 = heart ember (heals), 2 = moth call (pulls every crystal) */
+  /** 0 = XP crystal, 1 = heart ember (heals), 2 = moth call (pulls every crystal), 3+ = the active mode's own pickups */
   kind: number;
   pulled: boolean;
   age: number;
@@ -174,7 +178,8 @@ export interface Hazard {
 /** Hero-side lingering ground effect. */
 export interface Pool {
   id: number;
-  kind: 'cinder' | 'charged' | 'scorch';
+  /** 'cinder' | 'charged' | 'scorch', or a ground effect drawn by the active mode. */
+  kind: string;
   x: number;
   y: number;
   r: number;

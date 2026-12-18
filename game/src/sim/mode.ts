@@ -52,6 +52,8 @@ export interface ModeRuntime {
   recompute?(sim: Sim): void;
   /** Lets the mode change a hit before it lands (armour that depends on the world, for instance). */
   damageMod?(sim: Sim, e: Enemy, amount: number, src: string): number;
+  /** The hero picked up one of this mode's own pickups (crystal kind 3 or higher). */
+  onPickup?(sim: Sim, g: Gem): void;
   /** A crystal lying on the ground, once per tick (the world may move it). */
   gemDrift?(sim: Sim, g: Gem, dt: number): void;
   /** Applies a card kind the engine does not know (a mode's own rewards). Returns true when handled. */

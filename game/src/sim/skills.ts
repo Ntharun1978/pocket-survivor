@@ -7,6 +7,13 @@ const tmpB: Enemy[] = [];
 
 const idx = (s: OwnedSkill) => (s.evolved ? 5 : s.tier - 1);
 
+/** Skills a mode brings with it: how each one acts every tick. The shared library is the switch below. */
+const MODE_SKILLS = new Map<string, (sim: Sim, s: OwnedSkill, dt: number) => void>();
+
+export function registerSkill(id: string, update: (sim: Sim, s: OwnedSkill, dt: number) => void): void {
+  MODE_SKILLS.set(id, update);
+}
+
 export function updateSkills(sim: Sim, dt: number): void {
   for (const s of sim.hero.skills) {
     switch (s.id) {
@@ -38,8 +45,11 @@ export function updateSkills(sim: Sim, dt: number): void {
         s.cd -= dt;
         if (s.cd <= 0) castGlaive(sim, s);
         break;
-      default:
+      default: {
+        const update = MODE_SKILLS.get(s.id);
+        if (update) update(sim, s, dt);
         break;
+      }
     }
   }
 }

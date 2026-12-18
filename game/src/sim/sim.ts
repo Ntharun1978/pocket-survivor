@@ -50,6 +50,8 @@ export interface SimOptions {
   rerolls?: number;
   /** Gentler opening while the controls are being taught. */
   tutorial?: boolean;
+  /** What the mode's saved record has unlocked for this run (the mode reads them). */
+  perks?: string[];
 }
 
 const LEVEL_CARDS: CardContext = { source: 'level', title: '', sub: '' };
@@ -94,6 +96,7 @@ export class Sim {
   /** Counts down after the boss falls; victory when it reaches zero. */
   winT = 0;
   tutorial: boolean;
+  perks: string[];
   /** Half extents of what the player can see, so spawns appear just off-screen. */
   viewHW = 215;
   viewHH = 440;
@@ -108,6 +111,7 @@ export class Sim {
     this.seed = opts.seed ?? 1;
     this.rng = new Rng(this.seed);
     this.tutorial = !!opts.tutorial;
+    this.perks = opts.perks ?? [];
     for (let i = 0; i < GRID_N * GRID_N; i++) this.grid.push([]);
     this.hero = {
       x: 0,
@@ -449,6 +453,8 @@ export class Sim {
       owner: 0,
       ownerMul: 1,
       heatT: 0,
+      stunT: 0,
+      burnSrc: 'moths',
       u: 0,
       v: 0,
     };
@@ -600,6 +606,7 @@ export class Sim {
           this.emit({ t: 'gem', x: g.x, y: g.y, value: g.value, kind: g.kind });
           if (g.kind === 1) this.heal(h.maxHp * 0.3);
           else if (g.kind === 2) this.vacuum();
+          else if (g.kind >= 3) this.rt.onPickup?.(this, g);
           else {
             this.stats.gems++;
             this.gainXp(g.value);
@@ -655,6 +662,11 @@ export class Sim {
       if (z.hurtsEnemies > 0 && z.shape === 'circle') {
         const list = this.query(z.x, z.y, z.r, []);
         for (const e of list) this.damage(e, z.hurtsEnemies, 'other');
+      } else if (z.hurtsEnemies > 0 && z.shape === 'line') {
+        const mx = (z.x + z.x2) / 2;
+        const my = (z.y + z.y2) / 2;
+        const list = this.query(mx, my, Math.hypot(z.x2 - z.x, z.y2 - z.y) / 2 + z.r, []);
+        for (const e of list) if (distToSegment(e.x, e.y, z.x, z.y, z.x2, z.y2) < z.r + e.r) this.damage(e, z.hurtsEnemies, 'other');
       }
       this.emit({ t: 'hazardHit', x: z.x, y: z.y, r: z.r, shape: z.shape, x2: z.x2, y2: z.y2, kind: z.kind });
       hs[i] = hs[hs.length - 1];

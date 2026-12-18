@@ -4,7 +4,7 @@ import type { Fx } from '../render/fx';
 import type { Renderer } from '../render/renderer';
 import type { ModeSave } from '../save';
 import type { RunSummary, Sim, SimOptions } from '../sim/sim';
-import type { Enemy, Hazard, SimEvent } from '../sim/types';
+import type { Enemy, Gem, Hazard, SimEvent } from '../sim/types';
 
 /**
  * A game mode, complete: rules (registered with the engine by the mode's own
@@ -25,8 +25,8 @@ export interface EnemyArt {
   frames: string[];
   fps: number;
   bob: number;
-  /** Frame shown for a given state (wind-up, charge, swollen...). */
-  states?: Record<number, string>;
+  /** Frame shown for a given state (wind-up, charge, swollen...), or a cycle of frames for it. */
+  states?: Record<number, string | string[]>;
 }
 
 /** Layers of the world, bottom to top. A mode view adds its own display objects to them. */
@@ -77,6 +77,12 @@ export interface ModeView {
   heroLight: { tint: number; scale: number; alpha: number };
   /** Colours of telegraphed danger on this mode's ground. */
   danger: { fill: number; hot: number };
+  /** Colour of an elite's health bar (defaults to the Gloam's pink). */
+  eliteBar?: number;
+  /** Sprite for one of the mode's own pickups (crystal kind 3 or higher). */
+  pickupTex?(g: Gem): string;
+  /** How to draw a ground effect of the mode's own kind: sprite, the radius it is drawn for, blend, flames per second. */
+  poolArt?(kind: string): { tex: string; r: number; add: boolean; flame: number } | undefined;
   /** A new run begins. */
   reset(sim: Sim): void;
   /** Once a frame, before characters are drawn. */
@@ -85,8 +91,10 @@ export interface ModeView {
   drawSpecial?(e: Enemy, sim: Sim, dt: number, time: number): boolean;
   /** Called after the enemy pass with whether any special creature was drawn. */
   endSpecial?(): void;
-  /** Extra squash/stretch for an ordinary enemy: returns [scaleX, wobble] overrides or null. */
-  pose?(e: Enemy): [number, number] | null;
+  /** Extra squash/stretch for an ordinary enemy: returns [scaleX, wobble] overrides (and optionally how high it is off the ground) or null. */
+  pose?(e: Enemy): [number, number] | [number, number, number] | null;
+  /** Picks an enemy's frame itself (when its animation follows something other than its state). */
+  frameFor?(e: Enemy): string | undefined;
   /** The thing flying toward a marked spot, if this mark has one. */
   hazardObject?(z: Hazard, p: number, time: number): { tex: string; x: number; y: number; scale: number; rot: number; alpha: number } | null;
   /** Draws a mark the engine does not know how to draw. Returns true when it did. */

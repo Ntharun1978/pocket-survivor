@@ -3,12 +3,12 @@
 //   ?names=shade_a,shade_b   sprite names (or prefix* wildcards); omit for all
 //   ?icons=storm,bell        icon ids
 //   ?scale=4                 pixels per world unit
-//   ?bg=ground|dark
+//   ?bg=ground|dark|snow
 import { spriteToCanvas, type SpriteDef } from './art/atlas';
 import { iconCanvas } from './art/icons';
 import { drawGroundTile } from './art/sprites';
 
-const mods = import.meta.glob('./art/*.ts', { eager: true }) as Record<string, Record<string, unknown>>;
+const mods = import.meta.glob(['./art/*.ts', './modes/*/art/*.ts'], { eager: true }) as Record<string, Record<string, unknown>>;
 const sprites: Record<string, SpriteDef> = {};
 for (const m of Object.values(mods)) {
   for (const [k, v] of Object.entries(m)) {
@@ -18,7 +18,10 @@ for (const m of Object.values(mods)) {
 const q = new URLSearchParams(location.search);
 const scale = Number(q.get('scale') || 4);
 const grid = document.getElementById('grid')!;
-if (q.get('bg') !== 'dark') {
+if (q.get('bg') === 'snow') {
+  document.body.style.background = '#e4eef8';
+  document.body.style.color = '#172a52';
+} else if (q.get('bg') !== 'dark') {
   document.body.style.backgroundImage = `url(${drawGroundTile(1024).toDataURL()})`;
   document.body.style.backgroundSize = `${512 * 1.5}px`;
 }

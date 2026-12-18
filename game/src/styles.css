@@ -302,6 +302,186 @@ body {
   background: rgba(9, 12, 26, 0.85);
 }
 
+/* ------------------------------------------------- the Rimepass's own HUD */
+.rp-hud {
+  margin: 7px auto 0;
+  max-width: 420px;
+}
+.rp-road {
+  position: relative;
+  height: 7px;
+  margin: 0 9px 0 5px;
+  border-radius: 4px;
+  background: rgba(9, 12, 26, 0.78);
+  border: 1.5px solid #4a5f98;
+}
+.rp-road-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(90deg, #c8401a, #ff7a1f 60%, #ffb347);
+}
+.rp-mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 10px;
+  margin-left: -1px;
+  background: #c9d8f4;
+  opacity: 0.8;
+  border-radius: 1px;
+}
+.rp-mark.gate {
+  width: 7px;
+  height: 7px;
+  top: -1.5px;
+  margin-left: -3.5px;
+  transform: rotate(45deg);
+  background: #0b0f24;
+  border: 1.5px solid #9fd6ff;
+  opacity: 1;
+}
+.rp-summit {
+  position: absolute;
+  right: -8px;
+  top: -5px;
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 13px solid #eef5ff;
+  filter: drop-shadow(0 1px 2px #000);
+}
+.rp-wain {
+  position: absolute;
+  top: -5px;
+  width: 13px;
+  height: 13px;
+  margin-left: -6.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 45%, #fff0c2 0 25%, #ffb347 45%, #ff7a1f 70%, #7a2410 100%);
+  box-shadow: 0 0 8px 2px rgba(255, 150, 60, 0.85), 0 0 0 1.5px #1a1024;
+}
+.rp-gauges {
+  display: flex;
+  gap: 8px;
+  margin-top: 7px;
+}
+.rp-g {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.rp-g canvas {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  filter: drop-shadow(0 1px 2px #000);
+}
+.rp-heat {
+  flex: 1.5;
+}
+.rp-rime {
+  flex: 1;
+  opacity: 0.55;
+  transition: opacity 0.25s;
+}
+.rp-rime.on {
+  opacity: 1;
+}
+.rp-bar {
+  position: relative;
+  flex: 1;
+  height: 11px;
+  border-radius: 6px;
+  background: rgba(9, 12, 26, 0.82);
+  border: 1.5px solid #8a4a1c;
+  overflow: hidden;
+}
+.rp-rime .rp-bar {
+  border-color: #4a78b0;
+}
+.rp-fill {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+  transform: scaleX(0);
+  background: linear-gradient(180deg, #ffe6a8, #ffa53a 45%, #e0541a);
+  transition: transform 0.2s linear;
+}
+.rp-rime .rp-fill {
+  background: linear-gradient(180deg, #f2fbff, #9fd6ff 50%, #4f8fd8);
+}
+.rp-rime[data-stage='2'] .rp-bar,
+.rp-rime[data-stage='3'] .rp-bar {
+  border-color: #dff3ff;
+  box-shadow: 0 0 8px rgba(160, 215, 255, 0.9);
+}
+.rp-rime[data-stage='3'] .rp-fill {
+  background: linear-gradient(180deg, #ffe1ea, #ff6f93 50%, #d81e5b);
+  animation: rp-pulse 0.5s ease-in-out infinite alternate;
+}
+.rp-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: rgba(9, 12, 26, 0.75);
+  z-index: 1;
+}
+.rp-num {
+  flex: none;
+  width: 24px;
+  text-align: right;
+  font: 800 13px/1 var(--body);
+  color: #ffd98a;
+  text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, 0.8);
+}
+.rp-heat.low .rp-bar {
+  animation: rp-low 0.7s ease-in-out infinite alternate;
+}
+.rp-heat.low .rp-num {
+  color: #ff8fb0;
+}
+.rp-note {
+  min-height: 16px;
+  margin-top: 5px;
+  text-align: center;
+  font: 800 13px/16px var(--body);
+  letter-spacing: 0.02em;
+  color: #e6f3ff;
+  text-shadow: 0 1px 3px #0b1634, 0 0 8px rgba(11, 22, 52, 0.95), 0 0 2px #0b1634;
+}
+.rp-note.bad {
+  color: #ffd0dc;
+  animation: rp-pulse 0.5s ease-in-out infinite alternate;
+}
+@keyframes rp-low {
+  from {
+    box-shadow: 0 0 0 rgba(255, 80, 110, 0);
+    border-color: #8a4a1c;
+  }
+  to {
+    box-shadow: 0 0 9px rgba(255, 80, 110, 0.9);
+    border-color: #ff6f93;
+  }
+}
+@keyframes rp-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.6;
+  }
+}
+/* the Rimepass banner sits below its gauges */
+#hud:has(.rp-hud) ~ #banner {
+  top: calc(var(--sat) + 176px);
+}
+
 /* ------------------------------------------------------------------ banner */
 #banner {
   position: absolute;

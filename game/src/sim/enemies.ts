@@ -9,7 +9,7 @@ export function moveToward(e: Enemy, tx: number, ty: number, speed: number, dt: 
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy) || 1;
   let sp = speed;
-  if (e.freezeT > 0) sp = 0;
+  if (e.freezeT > 0 || e.stunT > 0) sp = 0;
   else {
     if (e.chillT > 0) sp *= 0.5;
     if (e.slowT > 0) sp *= 0.72;
@@ -37,12 +37,13 @@ export function updateEnemy(sim: Sim, e: Enemy, dt: number, index: number): void
   if (e.poolCd > 0) e.poolCd -= dt;
   if (e.glaiveCd > 0) e.glaiveCd -= dt;
   if (e.heatT > 0) e.heatT -= dt;
+  if (e.stunT > 0) e.stunT -= dt;
   if (e.burnT > 0) {
     e.burnT -= dt;
     e.burnTick += dt;
     if (e.burnTick >= 0.5) {
       e.burnTick = 0;
-      sim.damage(e, e.burnDps * 0.5 * sim.hero.dmgMul, 'moths');
+      sim.damage(e, e.burnDps * 0.5 * sim.hero.dmgMul, e.burnSrc);
       if (e.dead) return;
     }
   }
@@ -54,7 +55,7 @@ export function updateEnemy(sim: Sim, e: Enemy, dt: number, index: number): void
   const dx = h.x - e.x;
   const dy = h.y - e.y;
   const d = Math.hypot(dx, dy) || 1;
-  const frozen = e.freezeT > 0;
+  const frozen = e.freezeT > 0 || e.stunT > 0;
   // what this kind of creature does is the mode's business
   const contactDmg = sim.rt.behave(sim, e, dt, dx, dy, d, frozen);
   if (e.dead) return;

@@ -194,6 +194,7 @@ export class Renderer {
     this.mv?.destroy();
     this.mv = null;
     this.ground.texture = Texture.EMPTY;
+    this.ground.tint = 0xffffff;
     this.ground.visible = false;
     this.vignette.texture = Texture.EMPTY;
     this.vignette.visible = false;
@@ -233,6 +234,11 @@ export class Renderer {
     this.ground.width = width;
     this.ground.height = height;
     this.vignette.scale.set((Math.max(width, height * 0.9) / 256) * 1.9, (height / 256) * 1.75);
+  }
+
+  /** Tints the repeating ground (a mode may shift its light as a run goes on). */
+  setGroundTint(tint: number): void {
+    this.ground.tint = tint;
   }
 
   /** Half extents of the visible world, for the simulation's spawn logic. */
@@ -467,8 +473,9 @@ export class Renderer {
       const v = this.view(this.poolViews, this.poolFree, this.groundFx, p.id);
       if (v._new) {
         v._new = false;
-        this.setTex(v, p.kind === 'cinder' ? 'cinder_pool' : p.kind === 'charged' ? 'charged' : 'scorch');
-        v.blendMode = p.kind === 'charged' ? 'add' : 'normal';
+        const own = mv.poolArt?.(p.kind);
+        this.setTex(v, own ? own.tex : p.kind === 'cinder' ? 'cinder_pool' : p.kind === 'charged' ? 'charged' : 'scorch');
+        v.blendMode = own ? (own.add ? 'add' : 'normal') : p.kind === 'charged' ? 'add' : 'normal';
         v.rotation = (p.id * 2.399) % 6.283;
       }
       v.position.set(p.x, p.y);
@@ -478,11 +485,13 @@ export class Renderer {
       }
       const life = p.t / p.dur;
       const grow = Math.min(1, p.t * 7);
-      const base = p.kind === 'scorch' ? p.r / 44 : p.r / 60;
+      const own = mv.poolArt?.(p.kind);
+      const base = own ? p.r / own.r : p.kind === 'scorch' ? p.r / 44 : p.r / 60;
       v.scale.set(base * grow * (p.kind === 'charged' ? 1 + Math.sin(this.time * 30 + p.id) * 0.04 : 1));
       v.alpha = (life > 0.8 ? (1 - life) / 0.2 : 1) * (p.kind === 'charged' ? 0.7 + Math.sin(this.time * 40 + p.id) * 0.3 : 1);
       if (live && !low && p.kind === 'cinder' && Math.random() < dt * 22) this.fx.flame(p.x, p.y, p.r);
       if (live && !low && p.kind === 'scorch' && Math.random() < dt * 8) this.fx.flame(p.x, p.y, p.r * 0.7);
+      if (live && !low && own && own.flame > 0 && Math.random() < dt * own.flame) this.fx.flame(p.x, p.y, p.r);
     }
     this.sweep(this.poolViews, this.poolFree);
 
@@ -505,7 +514,7 @@ export class Renderer {
       const v = this.view(this.gemViews, this.gemFree, this.gemLayer, g.id);
       if (v._new) {
         v._new = false;
-        this.setTex(v, g.kind === 1 ? 'heart' : g.value >= 20 ? 'gem25' : g.value >= 4 ? 'gem5' : 'gem1');
+        this.setTex(v, (g.kind >= 3 && mv.pickupTex?.(g)) || (g.kind === 1 ? 'heart' : g.value >= 20 ? 'gem25' : g.value >= 4 ? 'gem5' : 'gem1'));
       }
       const pop = Math.min(1, g.age * 6);
       v.position.set(g.x, g.y - Math.sin(Math.min(1, g.age * 3) * Math.PI) * 10 + Math.sin(this.time * 3 + g.id) * 1.5);
@@ -623,7 +632,8 @@ export class Renderer {
     if (!art) return;
     const v = this.view(this.enemyViews, this.enemyFree, this.ents, e.id);
     v._new = false;
-    let frame = art.states?.[e.state];
+    const st = art.states?.[e.state];
+    let frame = mv.frameFor?.(e) ?? (typeof st === 'string' ? st : st ? st[Math.floor(e.age * art.fps + e.seed * 7) % st.length] : undefined);
     if (!frame || !this.atlas.has(frame)) frame = art.frames[Math.floor(e.age * art.fps + e.seed * 7) % art.frames.length];
     this.setTex(v, e.flash > 0 && this.atlas.has(frame + '_f') ? frame + '_f' : frame);
     const grow = Math.min(1, e.age * 5);
@@ -634,7 +644,7 @@ export class Renderer {
       sx = pose[0];
       wob = pose[1] === 0 ? wob : pose[1];
     }
-    v.position.set(e.x, e.y);
+    v.position.set(e.x, e.y - (pose && pose.length > 2 ? pose[2]! : 0));
     v.scale.set(e.face * grow * (2 - wob) * sx, grow * wob);
     v.zIndex = e.y;
     v.alpha = grow;
@@ -644,7 +654,7 @@ export class Renderer {
       const w = 56;
       const y = e.y - e.r * 2.9;
       this.bars.rect(e.x - w / 2 - 1.5, y - 1.5, w + 3, 8).fill({ color: 0x05060f, alpha: 0.8 });
-      this.bars.rect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 5).fill({ color: hex(P.rim), alpha: 1 });
+      this.bars.rect(e.x - w / 2, y, w * Math.max(0, e.hp / e.maxHp), 5).fill({ color: mv.eliteBar ?? hex(P.rim), alpha: 1 });
     }
   }
 
