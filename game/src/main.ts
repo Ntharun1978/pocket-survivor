@@ -508,11 +508,12 @@ class Game {
     row('Show FPS', 'Frame rate and frame time while you play', tg('showFps'));
     row('Vibration', '', tg('haptics'));
     this.open(
-      'dim',
+      'dim scroll centred',
       el('h2', 'title-md', 'Settings'),
       list,
       button('Done', 'btn', () => this.leaveSettings(), true),
       el('div', 'version', `Wickwarden v${__VERSION_NAME__} (build ${__VERSION_CODE__})`),
+      el('div', 'version', 'Fonts: Grenze Gotisch and Nunito, SIL Open Font License 1.1. Drawn with PixiJS (MIT).'),
     );
   }
 

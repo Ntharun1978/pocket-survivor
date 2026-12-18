@@ -64,6 +64,7 @@ export class Renderer {
   private rim = new Graphics();
   private rimDecor = new Container();
   private scenery!: Scenery;
+  private heroTop = new Container();
   private gemLayer = new Container();
   private ents = new Container();
   private shotLayer = new Container();
@@ -139,6 +140,7 @@ export class Renderer {
       this.ents,
       this.shotLayer,
       this.addLayer,
+      this.heroTop,
       this.tele,
       this.teleSprites,
       this.bars,
@@ -146,7 +148,8 @@ export class Renderer {
     this.drawRim();
 
     this.hero = new HeroView(this.atlas);
-    this.ents.addChild(this.hero.root);
+    // Wick is drawn over the glow of every effect, so the eye never loses him in a storm
+    this.heroTop.addChild(this.hero.root);
     this.heroLight = new Sprite(this.atlas.get('glow'));
     this.heroLight.blendMode = 'add';
     this.heroLight.tint = hex(P.amber2);

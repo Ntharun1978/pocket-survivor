@@ -16,6 +16,7 @@ await g.wait(1500);
 await g.tapText('Light the lantern');
 await g.wait(1400);
 await g.page.locator('.card').nth(Number(process.argv[5] || 0)).tap();
+await g.wait(600);
 await g.hooks({ bot: true, autoCards: false, speed: 1 });
 const end = Date.now() + seconds * 1000;
 let picks = 0;
@@ -23,8 +24,7 @@ while (Date.now() < end) {
   const screen = await g.page.evaluate(() => window.__ww.game.screen);
   if (screen === 'cards') {
     await g.wait(1600); // long enough to read the cards in the clip
-    await g.page.locator('.card').nth(picks % 3 === 2 ? 1 : 0).tap();
-    picks++;
+    try { await g.page.locator('.card').nth(picks % 3 === 2 ? 1 : 0).tap({ timeout: 3000 }); picks++; } catch { /* the cards were still locked; try again next pass */ }
   } else if (screen !== 'run') break;
   await g.wait(100);
 }

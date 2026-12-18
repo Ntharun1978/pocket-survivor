@@ -48,6 +48,9 @@ mkdir -p "$WORK/res-compiled" "$WORK/gen" "$WORK/classes" "$WORK/dex" "$WORK/ass
 
 # --- assets: the built game -------------------------------------------------
 cp -R "$WEB_DIST/." "$WORK/assets/www/"
+# licence texts for the bundled fonts (SIL OFL) and the renderer (MIT) travel with the app
+mkdir -p "$WORK/assets/licenses"
+cp "$ROOT"/docs/licenses/*.txt "$WORK/assets/licenses/"
 
 # --- resources + manifest ---------------------------------------------------
 "$BT/aapt2" compile --dir "$HERE/res" -o "$WORK/res-compiled/res.zip"

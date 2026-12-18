@@ -16,7 +16,9 @@ Source of truth for numbers is `game/src/sim/data.ts`; this file mirrors it so a
 - Portrait. One thumb: touch anywhere on the field, a floating stick appears; drag to move. Full speed at 70% deflection; stick base follows the thumb. Attacks are automatic.
 - Hero sits at 44% of screen height (above centre) so the thumb never covers them. Visible world area is constant across aspect ratios (~420×880 world units).
 - Android Back: playing → pause; pause → resume; menus → back; title → leave app. Backgrounding pauses. Level-up cards ignore taps for 0.42 s after appearing, and the stick is released when cards open.
-- Arena: circular clearing, radius 1000. Only the hero is confined to it.
+- Arena: circular clearing, radius 1000, closed by a reed bank and black water. Only the hero is confined to it. Crystals that drop in the water wash back to the shore.
+- Landmarks: 22 old lamps stand in the same places every night (one beside the start, rings at about 340 / 600 / 840). Walking within 46 of an unlit lamp relights it: +3 HP, a chime that climbs with each lamp, and a pool of light that stays. All 22 lit → full heal and "Every lamp burns". Lamps relit are shown on the results screen. Pools, reeds, stones, stumps, mushrooms and bones are scattered from a fixed seed; fireflies drift through the view.
+- Draw order: ground → scenery → ground glows → crystals → characters (y-sorted) → shots → additive effects → the hero → danger marks → health bars. The hero is drawn over every glow so a storm never hides him, and danger marks are drawn over everything. When many marks overlap their fills thin out so they never become a solid sheet.
 
 ## Run structure (survival clock; frozen during level-up/pause)
 
@@ -91,12 +93,13 @@ Evolution: skill at Tier 5 + partner passive owned (any level) → evolution car
 - **Phase 1 — Waxing (100–65%)**: drifts after you. Moonshard volleys (3 telegraphed circles), radial rings of slow shots with gaps, summons Duskflits.
 - **Phase 2 — Eclipse (65–30%)**: telegraphed line, then a dive across the field; 5-shard volleys; double shot rings.
 - **Phase 3 — Hollow (below 30%)**: anchors (but closes in if you walk more than 300 away) and fires crossing moonbeams (two waves of telegraphed lines), a spiral shot stream, faster shards.
+- Arrival banner: "Moonfall". Hit flash is a short blink with a gap after it (bosses and elites 0.3 s), so sustained damage never hides a foe behind white.
 - A phase change is a roar that wipes its own marks and shots and shoves nearby Gloam away. The boss never leaves the clearing.
 - Death: everything left on the field burns away, victory after a beat.
 
 ## Saving (localStorage)
 
-Key `wickwarden.save.v1`. Settings (music, effects, shake, reduced flashes, reduced effects, show FPS, vibration), longest night / best level / most banished / fastest dawn, victories, runs, victories per starter, discovered evolutions and secrets (Grimoire), tutorial seen. First victory unlocks the boon *Second Thoughts*: one card redraw per run.
+Key `wickwarden.save.v1`. Settings (music, effects, shake, reduced flashes, reduced effects — fewer particles and fireflies, no trails, render scale capped at 1.5× instead of 2× — show FPS, vibration), longest night / best level / most banished / fastest dawn, victories, runs, victories per starter, discovered evolutions and secrets (Grimoire), tutorial seen. First victory unlocks the boon *Second Thoughts*: one card redraw per run.
 
 ## Screens
 
