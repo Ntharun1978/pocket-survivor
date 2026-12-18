@@ -118,3 +118,157 @@ Mode selection (one illustrated card per mode: description, difficulty, best tim
 ## Out of scope (follow-ups)
 
 More heroes, more arenas, more enemy families, endless mode.
+
+---
+
+# Mode 2 — The Rimepass
+
+Source of truth for numbers: `game/src/modes/rimepass/data.ts`. Comparison with Mode 1 and the originality audit: `docs/MODE_DIFFERENTIATION.md`.
+
+## Identity
+
+- **Card:** "The Rimepass" · kicker "Bring the fire to the summit" · difficulty 3 of 5 ("Demanding").
+- **Premise:** The Skyhearth on the summit has gone out and winter is coming down the mountain. Wick walks the **Emberwain**, an old iron hearth on four legs, up the pass to relight it. The wain follows his lantern and stops when he strays.
+- **Look:** daylight on snow. Ground `#e4eef8` with blue shadow `#b6cbe4` and `#8fa9cc`; road ruts `#c9d6e6`; slate rock `#4a5670 / #2e3850`; pines `#1d4347 / #2f6b63` with snow caps; sky-glow peach `#ffd9b8` at the far edge. The Rime (enemies): clear ice `#bff3ff / #7fd4f2 / #3f8fc4` over a navy core `#172a52`, white-cyan eyes `#eaffff`. The wain: iron `#2a2433 / #4b4257`, brass `#c9973f`, fire `#ff7a1f / #ffb347 / #fff0c2`. Danger marks on snow: crimson `#d81e5b` fill with a `#7a0f33` edge (Mode 1 uses pink on dark). Coal `#1c1a22` with ember glints. Edge of view: cold white fog instead of Mode 1's darkness.
+- **HUD additions:** Heat gauge (wain icon, orange), Rime gauge (frost, under the health bar), journey bar (five legs with station and gate marks).
+
+## World
+
+- A road climbing north. Height `u = -y`, road centre `x = road(u) = 170·sin(u/620) + 90·sin(u/260 + 1.3)`. Total height 9600.
+- Road half-width 70 (normal speed). Deep snow beyond it: hero speed ×0.78, heavy enemies ×0.6. Corridor half-width 430, closed by rock and pines.
+- The hero may be at most 760 behind and 820 ahead of the wain (the storm closes in).
+- **Legs:** 1 Pinefoot (0–2200), 2 the Frozen Tarn (2200–4200), 3 the Howling Shelf (4200–6400), 4 the Cairnfield (6400–8600), 5 the Summit (8600–9600).
+
+## Defining mechanic: the Hearthring and Rime
+
+| | |
+|---|---|
+| Emberwain | walks the road at 24 u/s while Wick is inside the ring; stops otherwise, at waystations until the gift is taken, and at gates until the mid-boss falls. Radius 26; it shoulders Wick aside. |
+| Heat | 0–100, starts at 60. Burns 0.5/s while the wain walks. Coal lump +10. |
+| Hearthring radius | (120 + 1.3·Heat) × ring bonuses → 120 at Heat 0, 250 at Heat 100. At Heat 0 the wain crawls at half speed. |
+| Rime | 0–100. Outside every warm zone +10/s; inside −35/s. Warm zones: the ring, a Coalpot, a lit sky-brazier. |
+| Rime effects | ≥40 Chilled: move −12%. ≥75 Numb: move −24%. 100 Frostbite: 7 health/s until warm. |
+| Ring effects | thaws black ice 3× faster, melts Bergback plate, cuts Hushflake threads, reveals Driftmaws, thaws icebound caches. |
+
+Coal sources: coal caches beside the road (3 lumps, every ~520 of height, 150–330 off the road, alternating sides), Cinderthieves (what they stole plus one lump), elites and mid-bosses (a pile of 3), Coalpot tier 5.
+
+## Environment
+
+| Mechanic | From | Rules |
+|---|---|---|
+| Deep snow | start | off the road: hero ×0.78, heavy enemies ×0.6; Hobnail Boots reduce it |
+| Coal caches | start | walk onto them to collect |
+| Icebound caches | 900 | 5 s inside the ring thaws one: 10 crystals and, every second cache, a heart ember |
+| Black ice | leg 2 | patches r 60–90 on and beside the road, and Rimeskater trails (9 s). On ice the hero's velocity follows the stick at 2.4/s instead of at once. Thaws 3× faster in the ring |
+| Wind lanes | leg 3 | 1.4 s of streaks, then 2.6 s pushing the hero and light enemies at 140 u/s across the road. Width 180 |
+
+## Events
+
+| Event | When (height) | Rules |
+|---|---|---|
+| Whiteout | 3000 and 8000 | 3 s warning, 25 s: ring ×0.7, Rime gain ×1.6, view fogged beyond 260, Rimeling packs |
+| Avalanche | 5200 and 9000 | rumble 2 s, then 4 lanes (half-width 75, 2.2 s warning each, 0.9 s apart) from the uphill side: 30 damage and a shove to the hero, 400 to enemies; each leaves a drift of deep snow for 20 s |
+
+## Run structure (by wain height, not by clock)
+
+| Height | Encounter |
+|---|---|
+| 0 | choose a starter; Rimelings |
+| 600 | Cinderthieves |
+| 1300 | Hailcallers |
+| 2200 | **Waystone I** — gift (1 of 3) |
+| 2300 | black ice; Rimeskaters |
+| 3000 | Whiteout |
+| 3600 | **Elite: the Quencher** |
+| 4200 | **Gate: Tarnmother** (frozen lake) → gift, heart, coal |
+| 4300 | wind lanes; Galewings; Bergbacks from 4800 |
+| 5200 | Avalanche |
+| 6400 | **Waystone II** — gift |
+| 6500 | Driftmaws; Hushflakes from 7000 |
+| 7400 | **Elite: the Whitestag** |
+| 8000 | Whiteout |
+| 8600 | **Gate: Auld Cairn** (cairnfield) → gift, heart, coal |
+| 9000 | Avalanche; everything mixed |
+| 9600 | **Summit: Vhaldrim, the Winter Coil** |
+
+Pressure: spawn rate per leg `base[leg] × (1 + 0.25·minutesInLeg)`, alive cap 22 + 8·leg; enemy health ×(1 + 0.16·min + 0.02·min²) by the run clock. Dawdling makes a leg harder, so the road cannot be farmed. A full climb is meant to take 12–14 minutes.
+
+## Enemies (base stats)
+
+| Enemy | HP | Speed | Dmg | r | XP | Behaviour |
+|---|---|---|---|---|---|---|
+| Rimeling | 14 | 62 | 7 | 11 | 1 | hops (0.34 s on, 0.3 s rest); a pack takes evenly spaced places around the hero and closes the circle |
+| Cinderthief | 22 | 86 | 5 | 12 | 3 | runs for the wain, latches 1.2 s (orange thread), steals 8 Heat, flees; killed carrying: drops the Heat it took + 1 lump; escapes at 700 |
+| Hailcaller | 40 | 40 | 6 | 14 | 4 | holds 300–380 from the hero; every 4.5 s hail on a marked circle (r 70, 1.1 s, 12 dmg) leaving a patch for 6 s: Rime +15/s even in the ring |
+| Bergback | 150 | 30 | 18 | 22 | 8 | Rimeplate: takes 20% damage until 1.5 s in a warm zone, regrows 3 s after leaving; stomp every 5 s: a band (ring hazard) growing to r 170, 1.0 s warning |
+| Rimeskater | 26 | 120 | 9 | 11 | 3 | curving passes across the road through the ring, 0.6 s faint line first; leaves ice for 9 s |
+| Driftmaw | 60 | 70 hop | 20 | 16 | 6 | buried ahead on the road, a mound; the ring edge makes it steam and wake slowly (1.5 s); stepping within 60 of a hidden one: bite circle r 60, 0.7 s; then short marked hops |
+| Hushflake | 30 | 50 | 0 | 12 | 5 | threads to up to 3 allies within 200: they take 60% less damage and cannot be chilled or shoved; a thread breaks when either end is warm; backs away from the hero |
+| Galewing | 34 | 150 | 10 | 13 | 4 | circles, then swoops a marked lane (half-width 34, 1.0 s); its wake shoves the hero 140 along the lane |
+| **The Quencher** (elite) | 1700 | 34 | 20 | 30 | 60 | Inhale 2.2 s: pulls the hero and crystals, drains 10 Heat/s within 420; 180 damage during an inhale staggers it (2.5 s, takes ×1.5). Then Breath: marked cone 70° × 360 aimed at the hero, 1.0 s: 20 dmg, +50 Rime; if it covers the wain the ring is ×0.4 for 6 s. Drops coal pile, heart |
+| **The Whitestag** (elite) | 2100 | 60 | 22 | 26 | 70 | three charges in turn (marked lines, 0.7 s each, 520 long); each leaves a wall of ice pillars for 8 s that blocks the hero; pillars in a warm zone melt in 1 s. Then rests 2.5 s. Drops coal pile, heart |
+
+## Mid-bosses
+
+**Tarnmother** (HP 9000, frozen lake r 380; the wain waits on the south shore). Moves under the ice as a shadow (takes 15% damage there, never longer than 3 s).
+1. *Breach:* her shadow settles under the hero, cracks spread (circle r 70, 1.0 s), she bursts out leaving a hole of open water (Rime +40 and slow while in it; refreezes after 12 s). Surfaced 3.5 s: full damage.
+2. *Icicle fan:* surfaced, five shots in a fan.
+3. *Tail sweep:* surfaced, a band around her (r 120, 1.0 s).
+4. *Floes:* three slabs slide across the lake along marked lines.
+5. *Undertow (special, at 60% and 30%):* she circles below; the hero is drawn to the centre for 3 s while holes open in a spiral.
+Reward: Waystone gift, heart ember, coal pile, +10 max health.
+
+**Auld Cairn** (HP 14000, cairnfield). Walks; takes 50% damage unless it stands in a warm zone.
+1. *Boulders:* three marked circles; each leaves a boulder for 10 s that blocks the hero.
+2. *Stomp bands:* three bands one after another; step across in the gaps.
+3. *Roll:* folds into a boulder and rolls a marked line, rebounding twice; shatters boulders in its path. Afterwards scattered for 3 s: core bare, takes ×2.
+4. *Steal the fire (special, at 70% and 35%):* tears the flame from the wain. For 12 s the Hearthring is centred on Auld Cairn. It is warm, so it takes full damage, and the only warm ground is at its feet.
+Reward: Waystone gift, heart ember, coal pile.
+
+## Final boss: Vhaldrim, the Winter Coil
+
+HP 52000. Summit plateau r 560 around the dead Skyhearth; the wain waits at the south rim. A serpent of ice: a head (weak point, full damage) and 14 body segments that follow its path (35% damage, 12 contact damage). Three **sky-braziers** stand at r 330, 120° apart: standing beside one for 1.2 s lights it for 10 Heat. A lit brazier burns 20 s: a warm zone r 110 that also burns any coil segment within 130 (40/s to Vhaldrim).
+
+- **Entrance:** the snow on the plateau rises in a ring and uncoils; the name banner; its own music.
+- **Phase 1 — The Coil (100–66%).** Circles the rim; its body is a moving wall. *Frost breath:* the head stops and sweeps a beam through 90° (a line that turns; run ahead of it). *Tail whip:* marked circle r 110 at the tail. *Spine burst:* segments glow, then fire icicles outward and inward with gaps.
+- **Phase 2 — The Tightening (66–33%).** The coil's radius shrinks from 520 to 300: the arena closes. *Lunge:* a marked line across the arena; the head dives along it and the body follows, cutting the ground in two. *Eggs:* three rime eggs that hatch Rimelings after 5 s unless broken or warmed. *Quench:* the tail slams a lit brazier (marked) and puts it out.
+- **Phase 3 — The Long Frost (below 33%).** Burrows and erupts under three marked circles in a row; wind lanes cross the arena. **Ultimate — Stillwinter:** the sky whitens for 4 s from the rim inward while warm shelters are marked; then everything outside a warm zone takes 60 damage and full Rime. Vhaldrim lies spent for 6 s and takes ×2.
+- **Signature:** the Coil itself — a boss whose body is the terrain.
+- **Defeat:** it shatters from tail to head. The wain walks to the Skyhearth, the fire leaps up, the snow stops and the light spreads down the pass. Reward: the Kindled Start (begin each climb at Heat 90 and with one Waystone gift).
+
+## Exclusive skills
+
+| Skill | Role | T1 | T2 | T3 | T4 | T5 | Evolution |
+|---|---|---|---|---|---|---|---|
+| **Emberleash** (starter) | Line | a burning chain from Wick to the wain, up to 260 long: 9 dps to what it crosses | 13 dps, thicker | every 3 s a flare runs the chain: 30 dmg and a shove | 340 long; sets foes burning for 3 s | flares leave a wall of fire on the ground for 2 s | **Sunwheel** (Banked Coals): three more chains turn like spokes around the wain, all four flare |
+| **Rimepick** (starter) | Aimed | an arc in front of Wick (the way he walks), 100° × 70, 26 dmg / 1.1 s; ignores armour | 34 dmg, 120° | every 3rd swing is an overhead smash: a shock 160 forward, stuns 0.6 s | foes it kills burst into 3 shards (12 dmg) | swings front and back; reach 90 | — |
+| **Thawburst** (starter) | Risk | Rime charges it; coming back into warmth releases steam: up to 90 dmg, r 130 | scalds: burn 3 s, heats | also charges slowly in the warm (fires at least every 8 s) | leaves a cloud 3 s: slows 40% | r 230; clears all Rime and holds it off for 2 s | **Geyser Heart** (Wool & Wax): three geysers erupt along your way back in, and every second in the cold sprays a scalding jet at the nearest foe |
+| **Coalpot** | Ground | every 9 s sets down a pot: a warm zone r 70 for 6 s that burns 8 dps | r 85, 8 s | two pots live (every 7 s) | pots burst when they go out: 40 dmg, r 110 | three pots; kills beside a pot may drop coal (15%) | — |
+
+**Synergies (discoverable):** *Web of Embers* — with Emberleash and Coalpot, a chain also runs from Wick to every live pot. *Thermal Shock* — Rimepick on a foe heated by fire in the last 2 s deals +60% and cracks for 20 in r 50.
+
+**Passives:** Banked Coals (+8% ring radius and −6% Heat burn per level; evolves Emberleash), Wool & Wax (−12% Rime gain per level; evolves Thawburst), Hobnail Boots (−20% of the snow slow, +25% grip on ice, −15% wind push per level).
+
+**Card pool:** actives Emberleash, Rimepick, Thawburst, Coalpot, Stormcall, Will-o'-Wisps, Cinder Flask (7 for 5 slots); passives Banked Coals, Wool & Wax, Hobnail Boots, Bright Wick, Quick Hands, Hearthstone (6 for 4 slots). Stormcall can still evolve here (Quick Hands is in the pool). Burning from any fire skill, Cinder Flask included, counts as heating for Thermal Shock.
+
+## Waystone gifts (the mode's own progression)
+
+Four picks a climb (Waystone I, Tarnmother, Waystone II, Auld Cairn), three offered each time, none repeated:
+
+| Gift | Effect |
+|---|---|
+| Wide Grate | Hearthring +15% |
+| Iron Runners | the wain walks 18% faster and tramples: 20 dps to foes it touches |
+| Steam Whistle | every 12 s the wain whistles: foes in the ring are thrown out and stunned 1 s |
+| Coal Scuttle | Heat burns 30% slower; coal gives +4 more |
+| Warm Stones | Rime thaws twice as fast; 3 s of grace before Rime starts outside |
+| Ember Lanterns | two lanterns on the wain each throw an ember at a foe in the ring every 1.2 s (20 dmg) |
+| Hearth Kettle | mend 1 health/s inside the ring |
+
+## Achievements (9)
+
+Skyhearth Lit (reach the summit and win), Icebreaker (Tarnmother), Stonebreaker (Auld Cairn), Sunwheel, Geyser Heart, Web of Embers, Thermal Shock, Full Blaze (win without Heat ever falling below 25), Cache Breaker (thaw 6 icebound caches in one climb).
+
+## Audio
+
+Own songs registered while the mode is loaded: *the climb* (6/8, D Dorian, hand drum and low reed, layers with height), *gatekeeper* (mid-bosses, 5/4), *the Winter Coil* (final boss, slow 3+3+2), *summit* and *frozen* stingers. Ambience bed: wind that rises with Rime. Own effects for the wain (footfalls, firebox, whistle), coal, thaw, ice, each enemy, elites, bosses and the four skills. None of Mode 1's songs is used during a climb.
