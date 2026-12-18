@@ -1,5 +1,19 @@
 # Wickwarden — progress
 
+## Phase 3 — The Ten Wards (Boss Rush), in progress
+
+- **Branch:** `claude/loving-cerf-063z6p` (cut from `claude/tender-davinci-pvap9r`, the v2.0.0 branch). Brief: `PHASE3_BRIEF.md` (GAME_BRIEF.md and PHASE2_BRIEF.md still apply).
+- **v2 checkpoint:** branch `release/v2.0.0` pushed at `8d1252c` (the final v2 commit; never committed to again). v2 APK copied to `dist/archive/wickwarden-v2.0.0.apk`. `dist/wickwarden.apk` is still v2.0.0 (versionCode 10) until the first Phase 3 gate.
+- **Toolchain this session:** Android SDK build-tools 36.0.0 + platform android-36 copied out of `cimg/android:2026.11.4` into `/opt/android-sdk` (dockerd started by hand). A rebuild of the untouched v2 source is signed by the same certificate (SHA-256 `2291ab1a…566bfb07`).
+- **Current milestone:** 1 (analysis, baselines, design table) — design table and audit written (`docs/BOSS_RUSH_DESIGN.md`, mirrored in DESIGN.md), level contract and one-fight runtime committed (`game/src/modes/bossrush/{contract.ts,fight.ts,levels.ts}`), optional per-phase `rhythm` added to `sim/bossfw.ts` (unused by Modes 1 and 2; all 180 existing tests and the ten Mode 1 baseline replays still pass, Node, cloud machine).
+- **Work in flight (parallel agents, each in its own git worktree, committing locally, not pushed):** one agent per boss (levels 1–10, each only in `game/src/modes/bossrush/levels/lNN_<id>/` + `game/tests/bossrush/lNN_<id>.test.ts` + `docs/screenshots/v3/sheets/<id>.png`), one agent for the mode shell (rules, run flow, intermissions, card pool, exclusive skills, trophies, save/resume, level select, mode card, view/audio delegation; notes in `game/src/modes/bossrush/SHELL_NOTES.md`), one agent for Mode 2 baselines + a real v2.0.0 save fixture (`game/tests/baseline2.test.ts`, `game/tests/fixtures/{mode2-baseline,save-v2.0.0}.json`).
+- **How to resume after a reset:** re-read the three briefs, this file and DESIGN.md. Find the agents' work with `git worktree list` (worktrees under `.claude/worktrees/` or similar) and `git branch -a`; each level folder has a NOTES.md saying what is done and what remains. Merge each finished worktree branch into `claude/loving-cerf-063z6p` (levels touch disjoint folders; add each level to `LEVELS` in `game/src/modes/bossrush/levels.ts`), run `cd game && npx tsc --noEmit && npx vitest run`, then continue at the first unmet gate (milestone 2 = shell + levels 1–2 as v2.1.0). If a worktree is gone, rebuild that level from `docs/BOSS_RUSH_DESIGN.md`.
+- **Next concrete action:** collect the agents' results, review their designs against each other and the audit, merge, wire levels 1–2 into the shell, deliver v2.1.0 (versionCode 11).
+
+---
+
+## Phase 2 record (v2.0.0)
+
 - **Branch:** `claude/tender-davinci-pvap9r` (the game lives only here; `release/v1.0.0` is the frozen v1 checkpoint, never committed to again)
 - **Phase:** 2 — mode selection and a second world (brief: `PHASE2_BRIEF.md`; `GAME_BRIEF.md` still applies)
 - **Current milestone:** Phase 2 is complete: milestones 1–6 are done and **v2.0.0 is the delivered build**.
