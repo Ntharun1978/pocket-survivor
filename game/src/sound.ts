@@ -114,6 +114,9 @@ export class SoundMap {
         case 'bossDown':
           a.play('boss_down');
           break;
+        case 'lamp':
+          a.play('heart', { pitch: 1 + Math.min(12, ev.n) * 0.03, gain: 0.8 });
+          break;
         case 'evolve':
           a.play('evolve');
           break;

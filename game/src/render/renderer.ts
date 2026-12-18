@@ -6,6 +6,7 @@ import { ARENA_R } from '../sim/data';
 import type { Sim } from '../sim/sim';
 import type { Enemy, EnemyKind, Hazard, SimEvent } from '../sim/types';
 import { BossView } from './boss';
+import { Scenery } from './scenery';
 import { Fx } from './fx';
 import { HeroView } from './hero';
 
@@ -61,6 +62,8 @@ export class Renderer {
   private decals = new Container();
   private groundFx = new Container();
   private rim = new Graphics();
+  private rimDecor = new Container();
+  private scenery!: Scenery;
   private gemLayer = new Container();
   private ents = new Container();
   private shotLayer = new Container();
@@ -130,6 +133,7 @@ export class Renderer {
     this.world.addChild(
       this.decals,
       this.rim,
+      this.rimDecor,
       this.groundFx,
       this.gemLayer,
       this.ents,
@@ -149,6 +153,7 @@ export class Renderer {
     this.addLayer.addChild(this.heroLight);
 
     this.fx = new Fx(this.atlas, this.groundFx, this.addLayer, this.shotLayer);
+    this.scenery = new Scenery(this.atlas, this.decals, this.rimDecor, this.ents, this.groundFx, this.addLayer);
     this.bossView = new BossView(this.atlas);
     this.bossView.root.visible = false;
     this.ents.addChild(this.bossView.root);
@@ -210,6 +215,7 @@ export class Renderer {
     this.camX = sim.hero.x;
     this.camY = sim.hero.y;
     this.fx.clear();
+    this.scenery.setLamps(sim.lamps);
     this.hero.reset();
     this.bossView.root.visible = false;
     this.bossView.halo.visible = false;
@@ -261,6 +267,9 @@ export class Renderer {
         case 'levelup':
           this.hero.levelUp();
           fx.levelUp(h.x, h.y);
+          break;
+        case 'lamp':
+          fx.lampLit(ev.x, ev.y);
           break;
         case 'evolve':
           this.hero.levelUp();
@@ -395,6 +404,7 @@ export class Renderer {
     const hw = this.width / 2 / s + 70;
     const top = (this.height * this.heroAnchorY) / s + 110;
     const bot = (this.height * (1 - this.heroAnchorY)) / s + 70;
+    this.scenery.update(dt, this.camX, this.camY, hw, top, bot, low);
     const seen = (x: number, y: number, pad = 0) => {
       const dx = x - this.camX;
       const dy = y - this.camY;
@@ -600,13 +610,15 @@ export class Renderer {
     const g = this.tele;
     g.clear();
     const pulse = 0.75 + Math.sin(this.time * 16) * 0.25;
+    // many overlapping marks would stack into a solid sheet; thin the fills as they pile up
+    const thin = hazards.length > 3 ? Math.max(0.3, 1.75 / Math.sqrt(hazards.length)) : 1;
     for (const z of hazards) {
       const p = Math.min(1, z.t / z.warn);
       const late = p > 0.7;
       if (z.shape === 'circle') {
         // fills stay thin so whoever stands inside is still easy to see; the rim carries the warning
-        g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: 0.08 + p * 0.05 });
-        g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: C_DANGER, alpha: 0.1 + (late ? 0.07 * pulse : 0) });
+        g.circle(z.x, z.y, z.r).fill({ color: C_DANGER, alpha: (0.08 + p * 0.05) * thin });
+        g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: C_DANGER, alpha: (0.1 + (late ? 0.07 * pulse : 0)) * thin });
         g.circle(z.x, z.y, Math.max(1, z.r * p)).stroke({ width: 1.5, color: C_DANGER_HOT, alpha: 0.5 });
         g.circle(z.x, z.y, z.r).stroke({ width: late ? 3.5 : 2.5, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.75 + 0.25 * pulse });
         // incoming object: a lobbed glob or a falling moon shard
@@ -637,8 +649,8 @@ export class Renderer {
         const nx = (-dy / len) * z.r;
         const ny = (dx / len) * z.r;
         const quad = (f: number) => [z.x + nx, z.y + ny, z.x + dx * f + nx, z.y + dy * f + ny, z.x + dx * f - nx, z.y + dy * f - ny, z.x - nx, z.y - ny];
-        g.poly(quad(1)).fill({ color: C_DANGER, alpha: 0.08 + p * 0.05 });
-        g.poly(quad(p)).fill({ color: C_DANGER, alpha: 0.12 + (late ? 0.08 * pulse : 0) });
+        g.poly(quad(1)).fill({ color: C_DANGER, alpha: (0.08 + p * 0.05) * thin });
+        g.poly(quad(p)).fill({ color: C_DANGER, alpha: (0.12 + (late ? 0.08 * pulse : 0)) * thin });
         g.poly(quad(1)).stroke({ width: late ? 3 : 2, color: late ? C_DANGER_HOT : C_DANGER, alpha: 0.7 + 0.3 * pulse });
         // chevrons pointing the way the attack will travel
         const ux = dx / len;

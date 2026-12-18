@@ -26,6 +26,8 @@ interface DevHooks {
   /** Freeze `delay` seconds after the `count`-th event of `type` (optionally only big bolts). */
   watch: { type: string; count: number; delay: number; big?: boolean } | null;
   freezeIn: number;
+  /** Milliseconds of script time per frame, split into simulation and drawing (cloud profiling only). */
+  perf: { sim: number[]; draw: number[]; frame: number[] } | null;
   appIcon: (px: number) => { bg: string; fg: string; preview: string };
   atlasPages: () => string[];
 }
@@ -124,6 +126,7 @@ class Game {
         freeze: false,
         watch: null,
         freezeIn: -1,
+        perf: null,
         appIcon: (px: number) => ({
           bg: drawIconBackground(px).toDataURL('image/png'),
           fg: drawIconForeground(px).toDataURL('image/png'),
@@ -138,8 +141,11 @@ class Game {
   }
 
   private viewport() {
-    return { w: window.innerWidth, h: window.innerHeight, dpr: Math.min(window.devicePixelRatio || 1, 2) };
+    // reduced effects also draws fewer pixels: the fill cost of big glows is what slower phones feel
+    return { w: window.innerWidth, h: window.innerHeight, dpr: Math.min(window.devicePixelRatio || 1, this.dprCap) };
   }
+
+  private dprCap = 2;
 
   private onResize(): void {
     const { w, h, dpr } = this.viewport();
@@ -157,6 +163,12 @@ class Game {
     this.renderer.settings.reducedFlashes = s.reducedFlashes;
     this.renderer.settings.reducedEffects = s.reducedEffects;
     this.renderer.applySettings();
+    const cap = s.reducedEffects ? 1.5 : 2;
+    if (cap !== this.dprCap) {
+      this.dprCap = cap;
+      const { w, h, dpr } = this.viewport();
+      this.renderer.resize(w, h, dpr);
+    }
     this.audio.setVolumes(s.music, s.sfx);
     this.fpsEl.classList.toggle('hidden', !s.showFps);
     document.body.classList.toggle('calm', s.reducedFlashes);
@@ -178,9 +190,12 @@ class Game {
     o.className = 'open ' + cls;
     o.replaceChildren(...nodes);
     o.scrollTop = 0;
+    // full-page menus cover the field; the HUD must not show through their headings
+    this.hud.classList.toggle('covered', /scroll|results/.test(cls));
   }
 
   private close(): void {
+    this.hud.classList.remove('covered');
     this.overlay.className = '';
     this.overlay.replaceChildren();
   }
@@ -195,6 +210,7 @@ class Game {
     this.joy.setEnabled(false);
     // a quiet clearing with Wick standing in it is the title backdrop
     this.sim = new Sim({ seed: 7 });
+    this.sim.lamps[0].lit = true; // one lamp already burning beside him
     this.renderer.reset(this.sim);
     this.audio.setMusic('title');
 
@@ -488,7 +504,7 @@ class Game {
       });
     row('Screen shake', '', tg('shake'));
     row('Reduced flashes', 'Softens lightning and full-screen flashes', tg('reducedFlashes'));
-    row('Reduced effects', 'Fewer particles, for slower phones', tg('reducedEffects'));
+    row('Reduced effects', 'Fewer particles and a lighter picture, for slower phones', tg('reducedEffects'));
     row('Show FPS', 'Frame rate and frame time while you play', tg('showFps'));
     row('Vibration', '', tg('haptics'));
     this.open(
@@ -658,7 +674,7 @@ class Game {
       stat('Level', String(s.level), rec.newBestLevel),
       stat('Banished', fmtNum(s.kills), rec.newBestKills),
       stat('Elites felled', String(s.eliteKills)),
-      stat('Bolts called', fmtNum(s.bolts)),
+      stat('Lamps relit', `${s.lamps} / ${s.lampTotal}`),
       stat('Damage taken', fmtNum(s.damageTaken)),
     );
     const news = el('div', 'news');
@@ -871,6 +887,7 @@ class Game {
     switch (this.screen) {
       case 'run': {
         let simDt = 0;
+        const t0 = __DEVHOOKS__ && hooks?.perf ? performance.now() : 0;
         if (sim.phase === 'playing') {
           if (__DEVHOOKS__ && hooks?.bot) botInput(sim, this.input);
           else this.joy.read(this.input);
@@ -908,7 +925,14 @@ class Game {
           this.endT -= dt;
           if (this.endT < 0) this.finishRun();
         }
+        const t1 = __DEVHOOKS__ && hooks?.perf ? performance.now() : 0;
         this.renderer.frame(sim, dt);
+        if (__DEVHOOKS__ && hooks?.perf) {
+          const t2 = performance.now();
+          hooks.perf.sim.push(t1 - t0);
+          hooks.perf.draw.push(t2 - t1);
+          hooks.perf.frame.push(raw * 1000);
+        }
         break;
       }
       case 'cards':

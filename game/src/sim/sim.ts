@@ -36,6 +36,7 @@ import type {
   Wisp,
 } from './types';
 import { applyCard, rollCards } from './upgrades';
+import { LAMP_HEAL, LAMP_REACH, lampLayout, type Lamp } from './world';
 
 export const HERO_R = 12;
 const GRID_CELL = 72;
@@ -50,6 +51,9 @@ export interface SimOptions {
   /** Gentler opening while the controls are being taught. */
   tutorial?: boolean;
 }
+
+/** Crystals beyond this radius drift back inside the clearing. */
+const GEM_SHORE = ARENA_R - 46;
 
 export class Sim {
   rng: Rng;
@@ -74,6 +78,7 @@ export class Sim {
   resumeGrace = 0;
   stats: RunStats;
   director: Director;
+  lamps: Lamp[] = lampLayout();
   boss: Enemy | null = null;
   bossPhase = 0;
   /** Counts down after the boss falls; victory when it reaches zero. */
@@ -130,6 +135,7 @@ export class Sim {
       flashfires: 0,
       shatters: 0,
       evolutions: [],
+      lamps: 0,
       bossDefeated: false,
       starter: null,
     };
@@ -241,6 +247,22 @@ export class Sim {
       if (Math.abs(mx) > 0.15) h.face = mx > 0 ? 1 : -1;
       h.aimX = mx / (ml > 1 ? 1 : ml || 1);
       h.aimY = my / (ml > 1 ? 1 : ml || 1);
+    }
+    // old lamps catch from Wick's lantern as he passes
+    for (const l of this.lamps) {
+      if (l.lit) continue;
+      const lx = l.x - h.x;
+      const ly = l.y - h.y;
+      if (lx * lx + ly * ly < LAMP_REACH * LAMP_REACH) {
+        l.lit = true;
+        this.stats.lamps++;
+        this.heal(LAMP_HEAL);
+        this.emit({ t: 'lamp', x: l.x, y: l.y, n: this.stats.lamps, total: this.lamps.length });
+        if (this.stats.lamps === this.lamps.length) {
+          this.heal(h.maxHp);
+          this.emit({ t: 'announce', text: 'Every lamp burns', sub: 'The fen remembers its light', tone: 'good' });
+        }
+      }
     }
     if (h.iframes > 0) h.iframes -= dt;
     if (h.hurtT > 0) h.hurtT -= dt;
@@ -388,7 +410,7 @@ export class Sim {
       burnDps: 0,
       burnTick: 0,
       beat: 0,
-      flash: 0,
+      flash: -1,
       state: 0,
       t: 0,
       t2: 0,
@@ -414,7 +436,8 @@ export class Sim {
     if (e.freezeT > 0 && this.brittle > 0) amount *= 1 + this.brittle;
     const dealt = Math.min(e.hp, amount);
     e.hp -= amount;
-    e.flash = 0.12;
+    // a short blink with a gap after it, so sustained damage never hides a foe behind white
+    if (e.flash <= (e.boss || e.elite ? -0.3 : -0.1)) e.flash = e.boss ? 0.07 : 0.1;
     this.stats.damageBy[src] = (this.stats.damageBy[src] ?? 0) + dealt;
     const kill = e.hp <= 0;
     this.emit({ t: 'hit', x: e.x, y: e.y - e.r, dmg: amount, src, kill, big });
@@ -552,6 +575,14 @@ export class Sim {
       } else {
         g.vx *= Math.max(0, 1 - 5 * dt);
         g.vy *= Math.max(0, 1 - 5 * dt);
+        // crystals that fall in the black water wash back to where Wick can reach them
+        const gd2 = g.x * g.x + g.y * g.y;
+        if (gd2 > GEM_SHORE * GEM_SHORE) {
+          const gd = Math.sqrt(gd2);
+          const wash = Math.min(160, 40 + (gd - GEM_SHORE) * 2.2) * dt;
+          g.x -= (g.x / gd) * wash;
+          g.y -= (g.y / gd) * wash;
+        }
       }
       g.x += g.vx * dt;
       g.y += g.vy * dt;
@@ -638,6 +669,8 @@ export class Sim {
       takenBy: { ...this.stats.takenBy },
       gems: this.stats.gems,
       bolts: this.stats.bolts,
+      lamps: this.stats.lamps,
+      lampTotal: this.lamps.length,
       flashfires: this.stats.flashfires,
       shatters: this.stats.shatters,
       evolutions: [...this.stats.evolutions],

@@ -478,6 +478,15 @@ export class Fx {
     }
   }
 
+  lampLit(x: number, y: number): void {
+    this.tween(this.tRing, x, y, 0.7, C_GOLD, 0.2, 2.6, 0.9, 0, 0.55);
+    this.tween(this.tGlow, x, y - 56, 0.5, C_HOT, 0.6, 3.2, 1, 0);
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.part(this.tStar, x + Math.cos(a) * 6, y - 56 + Math.sin(a) * 6, Math.cos(a) * 50, Math.sin(a) * 50 - 50, 0.6 + Math.random() * 0.4, i % 2 ? C_HOT : C_GOLD, 0.9, 0, 1.4, 40);
+    }
+  }
+
   evolve(x: number, y: number): void {
     for (let k = 0; k < 3; k++) {
       this.after(k * 0.14, () => {

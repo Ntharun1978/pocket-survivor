@@ -98,6 +98,9 @@ body {
 }
 
 /* --------------------------------------------------------------------- HUD */
+#hud.covered {
+  visibility: hidden;
+}
 #hud {
   position: absolute;
   inset: 0;
@@ -170,7 +173,8 @@ body {
   justify-content: center;
   font-size: 12px;
   font-weight: 800;
-  color: #1a0f12;
+  color: #fff6dc;
+  text-shadow: 0 1px 0 rgba(40, 14, 6, 0.95), 0 0 3px rgba(40, 14, 6, 0.95), 0 0 5px rgba(40, 14, 6, 0.6);
   letter-spacing: 0.3px;
 }
 .hud-time {

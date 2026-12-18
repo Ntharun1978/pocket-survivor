@@ -235,6 +235,7 @@ export type SimEvent =
   | { t: 'bossDown'; x: number; y: number }
   | { t: 'pickup'; kind: string; x: number; y: number }
   | { t: 'evolve'; skill: SkillId }
+  | { t: 'lamp'; x: number; y: number; n: number; total: number }
   | { t: 'victory' }
   | { t: 'defeat' };
 
@@ -262,6 +263,8 @@ export interface RunStats {
   flashfires: number;
   shatters: number;
   evolutions: SkillId[];
+  /** Old lamps relit this night. */
+  lamps: number;
   bossDefeated: boolean;
   starter: SkillId | null;
 }

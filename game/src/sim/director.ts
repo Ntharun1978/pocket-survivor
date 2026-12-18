@@ -137,7 +137,7 @@ export class Director {
     b.t = 2.4;
     s.boss = b;
     s.bossPhase = 0;
-    s.emit({ t: 'announce', text: ENEMIES.moon.name, sub: 'Put out the moon before it puts out you', tone: 'boss' });
+    s.emit({ t: 'announce', text: 'The moon comes down', sub: 'Put it out before it puts out you', tone: 'boss' });
   }
 
   private pickKind(): { kind: EnemyKind; pack: number } {

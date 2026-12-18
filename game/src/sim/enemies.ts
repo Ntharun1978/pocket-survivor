@@ -29,7 +29,7 @@ export function hold(e: Enemy, dt: number): void {
 export function updateEnemy(sim: Sim, e: Enemy, dt: number, index: number): void {
   const h = sim.hero;
   e.age += dt;
-  if (e.flash > 0) e.flash -= dt;
+  if (e.flash > -1) e.flash -= dt;
   if (e.touchCd > 0) e.touchCd -= dt;
   if (e.chillT > 0) e.chillT -= dt;
   if (e.freezeT > 0) e.freezeT -= dt;
