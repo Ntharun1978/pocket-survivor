@@ -54,6 +54,16 @@ export interface AbbessS {
   drank: number;
 }
 
+/**
+ * What the view reads off the boss: `e.state` is the pose (codes away from the
+ * 1 and 2 the shared bot reads as a charge), `e.t` the seconds into it.
+ */
+export const POSE = { idle: 0, intro: 10, kindle: 11, drip: 12, trail: 13, snuff: 14 } as const;
+const pose = (e: Enemy, p: number) => {
+  e.state = p;
+  e.t = 0;
+};
+
 const ARENAS = new WeakMap<Sim, AbbessArena>();
 export function arenaOf(sim: Sim): AbbessArena | undefined {
   return ARENAS.get(sim);
@@ -173,6 +183,7 @@ const ATTACKS: BossAttack<AbbessS>[] = [
         s.picks.push(free.splice(bi, 1)[0]);
       }
       s.step = 0;
+      pose(e, POSE.kindle);
       for (const p of s.picks) ev(sim, 'abKindle', e.x, e.y, SCONCES[p][0], SCONCES[p][1], AB.kindleLight);
     },
     tick(c, _dt, t) {
@@ -208,6 +219,7 @@ const ATTACKS: BossAttack<AbbessS>[] = [
         const ang = rot + (k / (AB.dripN - 1)) * Math.PI * 2;
         pts.push(clampIn(lx + Math.cos(ang) * AB.dripRing, ly + Math.sin(ang) * AB.dripRing, lim));
       }
+      pose(e, POSE.drip);
       for (const [x, y] of pts) sim.addHazard({ shape: 'circle', x, y, r: AB.dripR, warn: AB.dripWarn, dmg: AB.dripDmg, kind: HZ.drip });
       ev(sim, 'abDrip', e.x, e.y, lx, ly);
     },
@@ -232,6 +244,9 @@ const ATTACKS: BossAttack<AbbessS>[] = [
         ang += Math.PI / 2;
         [qx, qy] = clampIn(e.x + Math.cos(ang) * AB.trailLen, e.y + Math.sin(ang) * AB.trailLen, AB.arenaR - 70);
       }
+      pose(e, POSE.trail);
+      e.ax = qx - e.x;
+      e.ay = qy - e.y;
       s.px = e.x;
       s.py = e.y;
       s.qx = qx;
@@ -270,6 +285,7 @@ const ATTACKS: BossAttack<AbbessS>[] = [
       sim.addHazard({ shape: 'circle', x: e.x, y: e.y, r: AB.snuffR, warn: AB.snuffWarn, dmg: AB.snuffDmg, kind: HZ.snuff });
       s.step = 0;
       s.drank = 0;
+      pose(e, POSE.snuff);
       ev(sim, 'abSnuff', e.x, e.y, AB.snuffR);
       for (const k of candles(sim)) ev(sim, 'abDrink', k.x, k.y, e.x, e.y);
     },
@@ -305,9 +321,16 @@ export const SPEC: BossSpec<AbbessS> = {
   vary: 0.2,
   // at half health her vigil deepens: she kindles at once
   specials: [{ at: 0.5, id: 'kindle' }],
+  onIntro(c) {
+    if (c.e.state !== POSE.intro) pose(c.e, POSE.intro);
+  },
+  always(c, dt) {
+    c.e.t += dt;
+  },
   state: (_sim, e) => ({ tx: e.x, ty: e.y, pause: 0.6, step: 0, px: 0, py: 0, qx: 0, qy: 0, picks: [], drank: 0 }),
   idle(c, dt) {
     const { e, s } = c;
+    if (e.state !== POSE.idle) pose(e, POSE.idle);
     if (s.pause > 0) {
       s.pause -= dt;
       return;
