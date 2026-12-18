@@ -792,6 +792,11 @@ class Game {
     const cards = sim.cards;
     const evolving = cards.some((c) => c.kind === 'evolve');
     const ctx = sim.cardCtx;
+    // a reward offered by the mode has its own heading: the banner that announced it steps aside
+    if (ctx.source === 'gift') {
+      this.banner.classList.add('out');
+      this.bannerT = 0;
+    }
     const level = sim.hero.level - sim.pendingLevels + 1;
     const wrap = el('div', 'cards');
     const els: HTMLButtonElement[] = [];
@@ -1037,7 +1042,9 @@ class Game {
     const evs = sim.events;
     if (__DEVHOOKS__ && this.hooks?.watch) {
       const w = this.hooks.watch;
-      for (const ev of evs) if (ev.t === w.type && (!w.big || (ev.t === 'bolt' && ev.big > 0))) w.count--;
+      // 'm:swing' watches one kind of a mode's own events
+      const [wt, wk] = w.type.split(':');
+      for (const ev of evs) if (ev.t === wt && (!wk || (ev.t === 'm' && ev.k === wk)) && (!w.big || (ev.t === 'bolt' && ev.big > 0))) w.count--;
       if (w.count <= 0) {
         this.hooks.freezeIn = w.delay;
         this.hooks.watch = null;

@@ -21,7 +21,14 @@ await page.waitForSelector('.btn');
 await page.waitForTimeout(300);
 await page.screenshot({ path: out + '1-modes.png' });
 const leavesApp = (await page.evaluate(() => window.__wwBack())) === false; // Back on mode selection is left to Android
-await page.tap('.mode-play');
+// MODE=rimepass plays the second mode's card instead of the first
+const mode = process.env.MODE || '';
+if (mode) {
+  const card = page.locator(`.mode-card[data-mode="${mode}"]`);
+  await card.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await card.locator('.mode-play').tap();
+} else await page.tap('.mode-play');
 await page.waitForSelector('.card.starter');
 await page.waitForTimeout(500);
 await page.screenshot({ path: out + '1b-starter.png' });
@@ -35,8 +42,14 @@ let cards = 0;
 let firstCardAt = '';
 let a = 0;
 for (let i = 0; i < 4000; i++) {
-  if (i % 40 === 0) a += 1.9; // wander: new heading every second or so
-  await touch('touchMove', 206 + Math.cos(a) * 50, 720 + Math.sin(a) * 50);
+  if (mode === 'rimepass') {
+    // circle beside the walking hearth, drifting up the road at about its pace
+    a += 0.16;
+    await touch('touchMove', 206 + Math.cos(a) * 50, 720 + (Math.sin(a) - 0.13) * 50);
+  } else {
+    if (i % 40 === 0) a += 1.9; // wander: new heading every second or so
+    await touch('touchMove', 206 + Math.cos(a) * 50, 720 + Math.sin(a) * 50);
+  }
   await page.waitForTimeout(25);
   if (i === 400) await page.screenshot({ path: out + '2-combat.png' });
   if (await page.$('.card:not(.locked)')) {
@@ -75,7 +88,7 @@ if (!(await page.$('#overlay.results'))) {
   checks.backPauses = (await page.evaluate(() => window.__wwBack())) === true && (await heading()) === 'Paused';
   await page.reload();
   await page.waitForSelector('.btn');
-  checks.saveSurvivesRestart = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('wickwarden.save.v2')).modes.gloamfen.coachDone === true; } catch { return false; } });
+  checks.saveSurvivesRestart = await page.evaluate((id) => { try { const s = JSON.parse(localStorage.getItem('wickwarden.save.v2')); return s.modes[id].coachDone === true && s.lastMode === id; } catch { return false; } }, mode || 'gloamfen');
   checks.backOnModeSelectionLeavesApp = leavesApp;
   checks.noTestHooks = await page.evaluate(() => typeof window.__ww === 'undefined');
 }

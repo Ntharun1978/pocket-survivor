@@ -50,8 +50,8 @@ function drawFrost(w: number, h: number): HTMLCanvasElement {
   const c = cv.getContext('2d')!;
   const g = c.createRadialGradient(w / 2, h * 0.46, Math.min(w, h) * 0.2, w / 2, h * 0.46, Math.hypot(w, h) * 0.56);
   g.addColorStop(0, 'rgba(214,240,255,0)');
-  g.addColorStop(0.5, 'rgba(214,240,255,0.16)');
-  g.addColorStop(0.8, 'rgba(226,246,255,0.7)');
+  g.addColorStop(0.55, 'rgba(214,240,255,0.08)');
+  g.addColorStop(0.82, 'rgba(226,246,255,0.6)');
   g.addColorStop(1, 'rgba(244,252,255,0.96)');
   c.fillStyle = g;
   c.fillRect(0, 0, w, h);
@@ -59,12 +59,12 @@ function drawFrost(w: number, h: number): HTMLCanvasElement {
   let s = 12345;
   const rnd = () => ((s = (s * 16807) % 2147483647) & 0xffff) / 0xffff;
   c.lineCap = 'round';
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 150; i++) {
     const side = Math.floor(rnd() * 4);
     let x = side === 0 ? 0 : side === 1 ? w : rnd() * w;
     let y = side === 2 ? 0 : side === 3 ? h : rnd() * h;
     let a = Math.atan2(h * 0.46 - y, w / 2 - x) + (rnd() - 0.5) * 1.1;
-    const len = 14 + rnd() * 46;
+    const len = 8 + rnd() * 24;
     c.strokeStyle = `rgba(255,255,255,${0.35 + rnd() * 0.4})`;
     c.lineWidth = 1 + rnd() * 1.2;
     for (let k = 0; k < 4; k++) {

@@ -281,7 +281,7 @@ export const RIMEPASS_UI: ModeUi = {
     bestTime: 'Longest climb',
     fastest: 'Fastest summit',
     kills: 'Shattered',
-    giveUp: 'Abandon the climb',
+    giveUp: 'Give up the climb',
     pausedSub: 'The fire waits for you.',
     replayWin: 'Climb again',
     replayLoss: 'Rekindle',
@@ -300,7 +300,7 @@ export const RIMEPASS_UI: ModeUi = {
       ? 'Winter lets go of the mountain. The light spreads down the pass.'
       : `The Rime closes over the road ${height(s.extra.height ?? 0)} up, in ${LEG_NAMES[Math.max(0, LEGS.findIndex((g) => g > (s.extra.height ?? 0)) - 1)] ?? LEG_NAMES[4]}.`,
   resultsStats: (s) => [
-    ['Height climbed', `${height(s.extra.height ?? 0)} / ${ROAD.total}`],
+    [`Height of ${ROAD.total} m`, height(s.extra.height ?? 0)],
     ['Coal fed', String(s.extra.coal ?? 0)],
     ['Heat stolen', String(s.extra.stolen ?? 0)],
     ['Caches thawed', String(s.extra.thawed ?? 0)],

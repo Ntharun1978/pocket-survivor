@@ -120,6 +120,8 @@ function late(sim: Sim, dt: number): void {
   if (w.heat < st.heatMin) st.heatMin = w.heat;
 
   // ---- Rime: it builds outside the warmth and melts inside it
+  // (on a first climb the cold is slower to bite, while the ring is being learned)
+  const soft = sim.tutorial && sim.time < RIME.learn ? 0.5 : 1;
   let cold = 0;
   for (let i = st.patches.length - 1; i >= 0; i--) {
     const p = st.patches[i];
@@ -140,7 +142,7 @@ function late(sim: Sim, dt: number): void {
   else if (st.graceT > 0) st.graceT -= dt;
   if (cold > 0) st.rime += cold * m.rimeGain * dt + (warm ? 0 : RIME.gain * m.rimeGain * dt);
   else if (warm) st.rime -= RIME.thaw * m.thaw * dt;
-  else if (st.graceT <= 0) st.rime += RIME.gain * m.rimeGain * dt;
+  else if (st.graceT <= 0) st.rime += RIME.gain * m.rimeGain * soft * dt;
   st.rime = Math.max(0, Math.min(100, st.rime));
   const stage = st.rime >= 100 ? 3 : st.rime >= RIME.numb ? 2 : st.rime >= RIME.chilled ? 1 : 0;
   if (stage !== st.rimeStage) {
@@ -149,7 +151,7 @@ function late(sim: Sim, dt: number): void {
   }
   if (stage === 3 && sim.resumeGrace <= 0) {
     // frostbite: it does not wait for a blow to land
-    const d = RIME.bite * dt;
+    const d = RIME.bite * soft * dt;
     h.hp -= d;
     sim.stats.damageTaken += d;
     sim.stats.takenBy.frostbite = (sim.stats.takenBy.frostbite ?? 0) + d;

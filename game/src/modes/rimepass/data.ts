@@ -57,6 +57,8 @@ export const RIME = {
   slowNumb: 0.24,
   /** Health lost per second at full Rime. */
   bite: 7,
+  /** Seconds of a first climb during which Rime builds and bites at half strength. */
+  learn: 75,
 };
 
 export const SNOW = { hero: 0.78, heavy: 0.6 };
@@ -190,10 +192,10 @@ export const RIME_SKILLS: Record<string, SkillDef> = {
     id: 'rimepick',
     name: 'Rimepick',
     evoName: '',
-    role: 'Aimed',
-    blurb: 'Swings an ice pick in the direction you walk. It bites through any armour.',
+    role: 'Melee',
+    blurb: 'Swings an ice pick at the nearest foe, favouring the one you walk at. It bites through any armour.',
     tiers: [
-      'Swings in an arc the way you are walking. Ignores armour and shields.',
+      'Swings in an arc at the nearest foe, favouring the one you walk at. Ignores armour and shields.',
       'A wider, heavier swing.',
       'Every third swing is an overhead smash that sends a shock far ahead and stuns.',
       'Foes it kills burst into three shards that strike their neighbours.',

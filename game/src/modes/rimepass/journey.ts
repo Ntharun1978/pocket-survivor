@@ -16,6 +16,7 @@ export function giftCards(sim: Sim): Card[] {
 }
 
 function waystone(id: string, at: number, name: string): Encounter<Sim> {
+  let readyAt = Infinity;
   return {
     id,
     at,
@@ -30,7 +31,9 @@ function waystone(id: string, at: number, name: string): Encounter<Sim> {
       if (!st.stationOpen) return true;
       // the gift is offered once the wain has arrived and Wick stands beside it
       if (st.wain.u >= at - 0.5 && Math.hypot(sim.hero.x - st.wain.x, sim.hero.y - st.wain.y) < st.wain.ring && sim.phase === 'playing') {
-        sim.offerCards(giftCards(sim), name, 'A gift for the Emberwain');
+        // a breath to see the stone wake before the choice covers it
+        if (readyAt === Infinity) readyAt = sim.time + 1.6;
+        if (sim.time >= readyAt) sim.offerCards(giftCards(sim), name, 'A gift for the Emberwain');
       }
       return false;
     },
