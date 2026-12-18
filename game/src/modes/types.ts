@@ -182,4 +182,50 @@ export interface ModeUi {
   clockLate(sim: Sim): boolean;
   /** Extra HUD for this mode (built once per run, updated every frame). */
   hud?: { build(root: HTMLElement): void; update(sim: Sim): void };
+  /**
+   * Optional: a screen of the mode's own shown when Play is pressed, before
+   * the starter choice (a level select, a saved run to resume). Modes without
+   * it go straight to the starter choice.
+   */
+  preRun?: { build(api: PreRunApi): (Node | string)[] };
+  /**
+   * Optional: a screen of the mode's own between encounters. While `waiting`
+   * is true the run is held on that screen (the simulation does not step);
+   * the mode saves what it needs into its record with `checkpoint`.
+   */
+  interlude?: {
+    waiting(sim: Sim): boolean;
+    /** Called once each time the run starts waiting; the game stores the save right after. */
+    checkpoint?(sim: Sim, m: ModeSave): void;
+    build(sim: Sim, api: InterludeApi): (Node | string)[];
+    /** The player chose to go on. */
+    go(sim: Sim): void;
+  };
+  /**
+   * Optional: folds a finished run into the mode's own record (`m.extra`).
+   * Returns false to keep the run out of the shared records (practice runs).
+   */
+  recordRun?(m: ModeSave, sum: RunSummary, sim: Sim): boolean;
+}
+
+export interface PreRunApi {
+  /** The mode's saved record. */
+  save: ModeSave;
+  /**
+   * Starts a run with these extra options. The starter choice follows unless
+   * the mode's rules began the run already (a resumed run). `replay` are the
+   * options the results screen's replay button uses (default: the same).
+   */
+  start(opts: Partial<SimOptions>, replay?: Partial<SimOptions>): void;
+  /** Back to the mode selection screen. */
+  back(): void;
+  /** Writes the save now. */
+  store(): void;
+}
+
+export interface InterludeApi {
+  /** Carry on with the run. */
+  go(): void;
+  /** Leave to the mode selection screen (the mode's checkpoint keeps the run). */
+  leave(): void;
 }
