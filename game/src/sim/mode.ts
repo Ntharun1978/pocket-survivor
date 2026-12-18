@@ -1,3 +1,4 @@
+import type { Difficulty } from './difficulty';
 import type { Sim } from './sim';
 import type { Card, Enemy, EnemyKind, Gem, PassiveId, SkillId } from './types';
 
@@ -21,6 +22,8 @@ export interface ModeRules {
   passives: PassiveId[];
   /** Repeatable rewards offered when the pool runs dry (defaults to the shared boons). */
   boons?: Card[];
+  /** This mode's own values for the difficulty dials, by level id (missing dials keep the shared values). */
+  difficulty?: readonly Partial<Difficulty>[];
   /** Builds the per-run state. Called once from the Sim constructor, after the hero exists. */
   init(sim: Sim): ModeRuntime;
 }

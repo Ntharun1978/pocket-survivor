@@ -1,4 +1,5 @@
 import { BOSS_TIME } from '../../sim/data';
+import { scaled } from '../../sim/difficulty';
 import type { Pacer } from '../../sim/mode';
 import type { Sim } from '../../sim/sim';
 import type { EnemyKind } from '../../sim/types';
@@ -90,6 +91,7 @@ export class Director implements Pacer {
   surgeRing(kind: EnemyKind, n: number, text: string, sub: string): void {
     const s = this.sim;
     s.emit({ t: 'announce', text, sub, tone: 'wave' });
+    n = scaled(n, s.diff.spawn);
     // a ring with one clear opening
     const gap = s.rng.angle();
     for (let i = 0; i < n; i++) {
@@ -101,6 +103,7 @@ export class Director implements Pacer {
   surgeSide(kind: EnemyKind, n: number, text: string, sub: string): void {
     const s = this.sim;
     s.emit({ t: 'announce', text, sub, tone: 'wave' });
+    n = scaled(n, s.diff.spawn);
     const a0 = s.rng.angle();
     for (let i = 0; i < n; i++) this.spawn(kind, a0 + s.rng.range(-0.45, 0.45), s.rng.range(0, 120));
   }
@@ -175,7 +178,8 @@ export class Director implements Pacer {
     }
 
     const bossFight = this.bossSpawned;
-    const cap = bossFight ? 36 : Math.min(240, 26 + t * 0.4);
+    // the difficulty level raises both how many may be alive and how fast they come (x1 on Normal)
+    const cap = (bossFight ? 36 : Math.min(240, 26 + t * 0.4)) * s.capMul();
     if (s.enemies.length < cap && s.winT <= 0) {
       let rate: number;
       if (bossFight) rate = 0.55;
@@ -185,7 +189,7 @@ export class Director implements Pacer {
         if (t >= 540) rate *= 1.4;
         if (t >= BOSS_TIME - 8) rate = 0; // a hush before the moon
       }
-      this.acc += rate * dt;
+      this.acc += rate * s.spawnMul() * dt;
       while (this.acc >= 1) {
         this.acc -= 1;
         if (bossFight) {

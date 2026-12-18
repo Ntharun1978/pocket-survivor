@@ -1,3 +1,4 @@
+import { DIFFICULTIES } from './sim/difficulty';
 import './styles.css';
 import './art/icons2';
 import { drawIconBackground, drawIconForeground, drawIconPreview } from './art/appicon';
@@ -306,21 +307,43 @@ class Game {
 
     const body = el('div', 'mode-body');
     body.append(el('p', 'mode-text', ui.description));
+    // difficulty: the pips and the three numbers below follow the level picked here
     const diff = el('div', 'mode-diff');
     const dp = el('span', 'mode-pips');
-    for (let i = 1; i <= 5; i++) dp.append(el('i', i <= ui.difficultyPips ? 'on' : ''));
-    diff.append(el('span', 'mode-diff-l', 'Difficulty'), dp, el('span', 'mode-diff-v', ui.difficulty));
-    body.append(diff);
-
+    const dv = el('span', 'mode-diff-v');
+    diff.append(el('span', 'mode-diff-l', 'Difficulty'), dp, dv);
+    const seg = el('div', 'mode-levels');
     const stats = el('div', 'mode-stats');
-    stats.append(stat('Best time', m.runs ? fmtTime(m.bestTime) : '-'), stat('Most kills', m.runs ? fmtNum(m.bestKills) : '-'));
-    const boss = el('div', 'stat mode-boss' + (m.finalBosses > 0 ? ' won' : ''));
-    boss.append(
-      el('div', 'stat-v', m.finalBosses > 0 ? (m.finalBosses > 1 ? `Felled ×${m.finalBosses}` : 'Felled') : m.runs ? 'Unbeaten' : 'Unmet'),
-      el('div', 'stat-l', ui.bossShort),
-    );
-    stats.append(boss);
-    body.append(stats);
+    const paint = () => {
+      const lv = m.levels[m.difficulty];
+      const d = DIFFICULTIES[m.difficulty];
+      const pips = Math.min(5, ui.difficultyPips + d.id);
+      dp.replaceChildren();
+      for (let i = 1; i <= 5; i++) dp.append(el('i', i <= pips ? 'on' : ''));
+      dv.textContent = d.short || ui.difficulty;
+      for (let i = 0; i < seg.children.length; i++) seg.children[i].classList.toggle('on', i === m.difficulty);
+      const boss = el('div', 'stat mode-boss' + (lv.victories > 0 ? ' won' : ''));
+      boss.append(
+        el('div', 'stat-v', lv.victories > 0 ? (lv.victories > 1 ? `Felled ×${lv.victories}` : 'Felled') : lv.runs ? 'Unbeaten' : 'Unmet'),
+        el('div', 'stat-l', ui.bossShort),
+      );
+      stats.replaceChildren(stat('Best time', lv.runs ? fmtTime(lv.bestTime) : '-'), stat('Most kills', lv.runs ? fmtNum(lv.bestKills) : '-'), boss);
+    };
+    for (const d of DIFFICULTIES) {
+      const b = el('button', 'mode-level' + (m.levels[d.id].victories > 0 ? ' won' : ''), d.name) as HTMLButtonElement;
+      b.type = 'button';
+      b.dataset.level = String(d.id);
+      b.addEventListener('click', () => {
+        if (this.screen !== 'hub' || m.difficulty === d.id) return;
+        uiSound.tap();
+        m.difficulty = d.id;
+        storeSave(this.save);
+        paint();
+      });
+      seg.append(b);
+    }
+    paint();
+    body.append(diff, seg, stats);
 
     // achievements: one small medal each, lit when earned; the row opens the mode's journal
     const ach = el('button', 'mode-ach') as HTMLButtonElement;
@@ -429,6 +452,7 @@ class Game {
       mode: this.mode.id,
       seed: (__DEVHOOKS__ && this.hooks?.seed) || (Date.now() & 0x7fffffff) || 1,
       tutorial: !ms.coachDone,
+      difficulty: ms.difficulty,
       ...ui.simOptions(ms),
     });
     const v = this.renderer.viewHalf();
@@ -546,6 +570,7 @@ class Game {
     const info = el('div', 'stat-row');
     const words = this.mode.ui.words;
     info.append(stat('Time', fmtTime(sim.time)), stat('Level', String(sim.hero.level)), stat(words.kills, fmtNum(sim.stats.kills)));
+    const level = el('p', 'sub level-line', `${this.mode.ui.title} · ${sim.diff.name}`);
     let armed = false;
     const quit = button(words.giveUp, 'btn ghost small', () => {
       if (!armed) {
@@ -560,6 +585,7 @@ class Game {
       'dim',
       el('h2', 'title-md', 'Paused'),
       el('p', 'sub', words.pausedSub),
+      level,
       info,
       this.buildPanel(),
       button('Resume', 'btn', () => this.resume()),
@@ -724,6 +750,21 @@ class Game {
     if (ui.midBossCount > 0) rec.append(stat('Mid-bosses felled', String(m.midBosses)));
     rec.append(stat(`${ui.bossShort} felled`, String(m.finalBosses)));
 
+    // the same records, one line per difficulty level
+    const levels = el('div', 'level-table');
+    for (const d of DIFFICULTIES) {
+      const lv = m.levels[d.id];
+      const row = el('div', 'level-row' + (lv.victories > 0 ? ' won' : ''));
+      row.append(
+        el('b', '', d.name),
+        el('span', '', lv.runs ? `${lv.runs} ${(lv.runs === 1 ? w.run : w.runs).toLowerCase()}` : 'not tried'),
+        el('span', '', lv.runs ? `best ${fmtTime(lv.bestTime)}` : ''),
+        el('span', '', lv.victories ? `${lv.victories} ${(lv.victories === 1 ? w.victory : w.victories).toLowerCase()}` : ''),
+        el('span', '', lv.fastestWin ? `fastest ${fmtTime(lv.fastestWin)}` : ''),
+      );
+      levels.append(row);
+    }
+
     const ach = el('div', 'grim-list');
     for (const a of ui.achievements) {
       const found = m.achievements.includes(a.id);
@@ -770,6 +811,8 @@ class Game {
       el('h2', 'title-md', ui.journal),
       el('p', 'sub', ui.title),
       rec,
+      el('h3', 'title-sm', 'By difficulty'),
+      levels,
       el('h3', 'title-sm', `Achievements · ${got} / ${ui.achievements.length}`),
       ach,
       el('h3', 'title-sm', 'Evolutions'),
@@ -875,12 +918,14 @@ class Game {
     this.audio.setMusic(s.victory ? this.mode.audio.victory : this.mode.audio.defeat);
     const head = el('h2', 'title-lg' + (s.victory ? ' win' : ''), ui.resultsTitle(s));
     const sub = el('p', 'sub', ui.resultsSub(s));
+    const level = el('p', 'sub level-line', `${ui.title} · ${DIFFICULTIES[s.difficulty].name}`);
     const grid = el('div', 'stat-grid');
     grid.append(stat('Survived', fmtTime(s.time), rec.newBestTime), stat('Level', String(s.level), rec.newBestLevel), stat(w.kills, fmtNum(s.kills), rec.newBestKills));
     for (const [label, value] of ui.resultsStats(s)) grid.append(stat(label, value));
     grid.append(stat('Damage taken', fmtNum(s.damageTaken)));
     const news = el('div', 'news');
     for (const id of rec.newUnlocks) if (id === ui.unlock[0]) news.append(newsLine(`Unlocked: ${ui.unlock[1]}`, ui.unlock[2]));
+    if (rec.firstVictoryAtLevel) news.append(newsLine(`First ${w.victory.toLowerCase()} on ${DIFFICULTIES[s.difficulty].name}`, fmtTime(s.time)));
     if (rec.fastestWin) news.append(newsLine(`${w.fastest} yet`, fmtTime(s.time)));
     for (const id of rec.newAchievements) {
       const a = ui.achievements.find((x) => x.id === id);
@@ -912,7 +957,7 @@ class Game {
       r.append(iconCanvas(icon, 72, sk?.evolved ? 'evolve' : 'skill'), mid);
       dmg.append(r);
     }
-    const nodes: (Node | string)[] = [head, sub, grid];
+    const nodes: (Node | string)[] = [head, sub, level, grid];
     if (news.childElementCount) nodes.push(news);
     if (rows.length) nodes.push(el('h3', 'title-sm', 'Damage by power'), dmg);
     nodes.push(el('h3', 'title-sm', 'Carried'), this.buildPanel());

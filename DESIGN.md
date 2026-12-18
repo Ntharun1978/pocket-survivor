@@ -99,11 +99,11 @@ Evolution: skill at Tier 5 + partner passive owned (any level) → evolution car
 
 ## Saving (localStorage)
 
-Key `wickwarden.save.v2` (since v1.1.0): `{ v: 2, settings, lastMode, modes: { <modeId>: record } }`. Settings are shared (music, effects, shake, reduced flashes, reduced effects — fewer particles and fireflies, no trails, render scale capped at 1.5× instead of 2× — show FPS, vibration). Each mode's record: runs, victories, best time / level / kills, fastest win, elites felled, mid-bosses felled, final bosses felled, evolutions, secrets, wins per starter, achievements, unlocks, coach seen, last run. A v1.0.0 save (`wickwarden.save.v1`, flat) is migrated into the Gloamfen's record on first launch and left in place as the fallback. Gloamfen unlock: the first dawn grants *Second Thoughts* (one card redraw per night).
+Key `wickwarden.save.v2` (since v1.1.0): `{ v: 2, settings, lastMode, modes: { <modeId>: record } }`. Settings are shared (music, effects, shake, reduced flashes, reduced effects — fewer particles and fireflies, no trails, render scale capped at 1.5× instead of 2× — show FPS, vibration). Each mode's record: runs, victories, best time / level / kills, fastest win, elites felled, mid-bosses felled, final bosses felled, evolutions, secrets, wins per starter, achievements, unlocks, coach seen, last run. A v1.0.0 save (`wickwarden.save.v1`, flat) is migrated into the Gloamfen's record on first launch and left in place as the fallback. Gloamfen unlock: the first dawn grants *Second Thoughts* (one card redraw per night). Since v2.1.0 each record also holds `difficulty` and `levels[3]` (see *Difficulty levels* below).
 
 ## Screens
 
-Mode selection (one illustrated card per mode: description, difficulty, best time, most kills, boss status, achievement medals, play) → starter choice (3 illustrated cards; the mode's world is loaded behind it and nothing runs until one is picked) → run (HUD: XP bar, level, health, clock, pause, carried powers with tiers, boss bar with phase ticks, announcement banner, first-run coach, the mode's own HUD) → level-up cards (and gift cards a mode offers between encounters) → pause (build, settings, give up) → results (stats, records, unlocks, achievements, damage by power, build) → replay or mode selection. Journal per mode (the Gloamfen's is the Grimoire): records, achievements, evolutions with recipes, secrets, unlock.
+Mode selection (one illustrated card per mode: description, difficulty pips, Normal / Hard / Brutal level buttons (since v2.1.0), best time, most kills, boss status, achievement medals, play) → starter choice (3 illustrated cards; the mode's world is loaded behind it and nothing runs until one is picked) → run (HUD: XP bar, level, health, clock, pause, carried powers with tiers, boss bar with phase ticks, announcement banner, first-run coach, the mode's own HUD) → level-up cards (and gift cards a mode offers between encounters) → pause (build, settings, give up) → results (stats, records, unlocks, achievements, damage by power, build) → replay or mode selection. Journal per mode (the Gloamfen's is the Grimoire): records, achievements, evolutions with recipes, secrets, unlock.
 
 ## Code map (since v1.1.0)
 
@@ -118,6 +118,36 @@ Mode selection (one illustrated card per mode: description, difficulty, best tim
 ## Out of scope (follow-ups)
 
 More heroes, more arenas, more enemy families, endless mode.
+
+---
+
+# Difficulty levels (both modes, since v2.1.0)
+
+Source of truth: `game/src/sim/difficulty.ts` (shared levels), `RIME_DIFFICULTY` in `game/src/modes/rimepass/data.ts` (the Rimepass's own values). Chosen with three buttons on each mode's card before playing; remembered per mode. Normal is the game exactly as balanced before (all dials 1; the recorded v1.0.0 replays still match). The pips on the card show the mode's base difficulty plus the level (at most 5).
+
+| Dial | What it does | Gloamfen N / H / B (shared) | Rimepass N / H / B |
+|---|---|---|---|
+| `spawn` | How fast ordinary enemies arrive; size of scripted surges and boss broods | 1 / 1.4 / 1.85 | 1 / 1.3 / 1.6 |
+| `cap` | How many may be alive at once | 1 / 1.3 / 1.6 | 1 / 1.25 / 1.5 |
+| `pace` | Move speed of elites, mid-bosses and final bosses | 1 / 1.15 / 1.3 | 1 / 1.15 / 1.3 (shared) |
+| `tempo` | How quickly they attack again (rests and cooldowns divided by it) | 1 / 1.25 / 1.55 | 1 / 1.25 / 1.55 (shared) |
+| `tough` | Health of everything hostile | 1 / 1.25 / 1.6 | 1 / 1.15 / 1.3 |
+| `hurt` | Damage the hero takes from enemies and their attacks | 1 / 1.15 / 1.35 | 1 / 1.1 / 1.2 |
+
+Rules:
+- The extra crowd swells in over the first 90 s of a run (`Sim.SWELL`): the spawn-rate and alive-cap dials rise linearly from 1 to their full value (`spawnMul`, `capMul`).
+- Warning times of attacks are never shortened; only rests between attacks are.
+- A marked charge still ends where its mark ends: the Whitestag's charge is not lengthened by pace.
+- Pace applies to elites, mid-bosses and final bosses only.
+- Scripted surges and per-kind caps use the full dial from the start (never below the original count).
+
+Where each dial is applied:
+- **Gloamfen:** spawn rate and cap in `director.ts`, surge rings and sides scaled by `spawn`; snuffer rests (`rules.ts`) and Noctua's rests (`boss.ts`) by `tempo`; Noctua's broods by `spawn`; `tough`, `hurt` and each enemy's `pace` set in `sim/sim.ts`, pace applied in the shared movement (`sim/enemies.ts`).
+- **Rimepass:** spawn rate, cap and per-kind caps (by `cap`) in `journey.ts`; `QUENCH.rest` / `STAG.rest` by `tempo` (`enemies.ts`); mid-boss and final boss rests and cooldowns by `tempo` (`sim/bossfw.ts`); the Coil's `orbit` by pace (`bosses.ts`); `tough`, `hurt` and pace as in the Gloamfen.
+
+Saving: each mode's record gains `difficulty` (the level chosen) and `levels[3]` (runs, victories, best time, best level, best kills, fastest win per level). The existing fields stay the totals and bests over all levels. A save from before v2.1.0 is read as all-Normal (its records copied into `levels[0]`). The save stays format v2 under the same key.
+
+Screens: level buttons and per-level stats on the mode card (a small diamond marks a level that has been won); the level named on the pause and results screens; "First <victory> on <level>" on the results; a "By difficulty" table in each mode's journal.
 
 ---
 

@@ -1,3 +1,4 @@
+import { scaled } from '../../sim/difficulty';
 import { ARENA_R } from '../../sim/data';
 import { hold, moveToward } from '../../sim/enemies';
 import type { Sim } from '../../sim/sim';
@@ -54,6 +55,7 @@ function ring(sim: Sim, e: Enemy, n: number, speed: number, offset: number): voi
 }
 
 function brood(sim: Sim, e: Enemy, n: number): void {
+  n = scaled(n, sim.diff.spawn);
   for (let i = 0; i < n; i++) {
     const a = sim.rng.angle();
     const s = sim.spawnEnemy('flit', e.x + Math.cos(a) * 50, e.y + Math.sin(a) * 50, sim.director.hpMul() * 0.8);
@@ -155,7 +157,8 @@ export function updateBoss(sim: Sim, e: Enemy, dt: number): void {
   } else if (d > 190) moveToward(e, h.x, h.y, e.speed * (phase === 2 ? 1.25 : 1), dt);
   else moveToward(e, e.x - dy, e.y + dx, e.speed * 0.6, dt); // circle at arm's length
 
-  e.t -= dt;
+  // a harder level shortens the pause between attacks; marks warn for as long as ever
+  e.t -= dt * sim.diff.tempo;
   if (e.t > 0) return;
   const step = e.beat++;
 

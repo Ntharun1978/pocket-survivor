@@ -11,7 +11,7 @@ describe.skipIf(!process.env.BALANCE)('balance report', () => {
   it('full runs', () => {
     for (const starter of STARTERS) {
       for (const seed of seeds) {
-        const sim = new Sim({ seed });
+        const sim = new Sim({ seed, difficulty: Number(process.env.DIFF ?? 0) });
         sim.chooseStarter(starter);
         const marks: string[] = [];
         let nextMark = 60;

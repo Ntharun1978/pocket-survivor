@@ -1,4 +1,5 @@
 // The mode registry and the parts of the engine a mode plugs into (Node).
+import { defaultModeSave } from '../src/save';
 import { describe, expect, it } from 'vitest';
 import { GLOAMFEN_UI } from '../src/modes/gloamfen/ui';
 import { ACTIVE_POOL, PASSIVE_IDS, STARTERS } from '../src/sim/data';
@@ -160,7 +161,7 @@ describe('mode menu definition', () => {
     const lamps = ui.achievements.find((a) => a.id === 'all_lamps')!;
     const sim = new Sim({ seed: 1 });
     sim.chooseStarter('storm');
-    const m = { runs: 0, victories: 0, bestTime: 0, bestLevel: 0, bestKills: 0, fastestWin: 0, eliteKills: 0, midBosses: 0, finalBosses: 0, evolutions: [], secrets: [], starterWins: {}, achievements: [], unlocks: [], coachDone: false };
+    const m = defaultModeSave();
     expect(lamps.test(m, null)).toBe(false);
     expect(lamps.test(m, sim.summary())).toBe(false);
     for (const l of sim.lamps) l.lit = true;

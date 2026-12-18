@@ -1,3 +1,4 @@
+import { DIFFICULTIES, difficultyId, type Difficulty } from './difficulty';
 import { ENEMIES, HERO_BASE_HP, HERO_BASE_PICKUP, HERO_BASE_SPEED, MAX_TIER, PASSIVES, SKILLS, xpForLevel } from './data';
 import { updateEnemy } from './enemies';
 import { rulesFor, type ModeRules, type ModeRuntime, type Pacer } from './mode';
@@ -52,6 +53,8 @@ export interface SimOptions {
   tutorial?: boolean;
   /** What the mode's saved record has unlocked for this run (the mode reads them). */
   perks?: string[];
+  /** Difficulty level (0 Normal, 1 Hard, 2 Brutal). Defaults to Normal. */
+  difficulty?: number;
 }
 
 const LEVEL_CARDS: CardContext = { source: 'level', title: '', sub: '' };
@@ -103,6 +106,10 @@ export class Sim {
   /** Centre of the spatial grid. Fixed for an arena; a travelling mode moves it with the hero. */
   gridX = 0;
   gridY = 0;
+  /** The difficulty this run is played at. */
+  readonly diff: Difficulty;
+  /** How far into the opening a harder level's extra crowd has arrived (seconds until it is all there). */
+  static readonly SWELL = 90;
   private nextId = 1;
   private grid: Enemy[][] = [];
   private scratch: Enemy[] = [];
@@ -159,6 +166,9 @@ export class Sim {
       extra: {},
     };
     this.mode = rulesFor(opts.mode ?? 'gloamfen');
+    const level = difficultyId(opts.difficulty);
+    const own = this.mode.difficulty?.[level];
+    this.diff = own ? { ...DIFFICULTIES[level], ...own } : DIFFICULTIES[level];
     this.rt = this.mode.init(this);
     this.director = this.rt.pacer;
   }
@@ -410,6 +420,21 @@ export class Sim {
 
   // ------------------------------------------------------------------ combat
 
+  /**
+   * The spawn-rate dial as it applies right now: a harder level's extra crowd swells in over
+   * the opening, so nobody is buried before the first level-up. Exactly 1 on Normal.
+   */
+  spawnMul(): number {
+    const k = this.diff.spawn;
+    return k === 1 ? 1 : 1 + (k - 1) * Math.min(1, this.time / Sim.SWELL);
+  }
+
+  /** The alive-cap dial as it applies right now (see spawnMul). */
+  capMul(): number {
+    const k = this.diff.cap;
+    return k === 1 ? 1 : 1 + (k - 1) * Math.min(1, this.time / Sim.SWELL);
+  }
+
   spawnEnemy(kind: EnemyKind, x: number, y: number, hpMul = 1): Enemy {
     const d = ENEMIES[kind];
     const e: Enemy = {
@@ -419,8 +444,8 @@ export class Sim {
       y,
       kx: 0,
       ky: 0,
-      hp: d.hp * hpMul,
-      maxHp: d.hp * hpMul,
+      hp: d.hp * hpMul * this.diff.tough,
+      maxHp: d.hp * hpMul * this.diff.tough,
       r: d.r,
       speed: d.speed,
       dmg: d.dmg,
@@ -457,6 +482,7 @@ export class Sim {
       burnSrc: 'moths',
       u: 0,
       v: 0,
+      pace: d.elite || d.boss ? this.diff.pace : 1,
     };
     this.enemies.push(e);
     return e;
@@ -530,6 +556,7 @@ export class Sim {
   hurtHero(dmg: number, x: number, y: number, src = 'other'): boolean {
     const h = this.hero;
     if (h.iframes > 0 || this.resumeGrace > 0 || this.phase !== 'playing') return false;
+    if (this.diff.hurt !== 1) dmg *= this.diff.hurt;
     h.hp -= dmg;
     h.iframes = 0.4;
     h.hurtT = 0.35;
@@ -701,6 +728,7 @@ export class Sim {
     const h = this.hero;
     return {
       mode: this.mode.id,
+      difficulty: this.diff.id,
       time: this.time,
       level: h.level,
       midBosses: this.stats.midBosses,

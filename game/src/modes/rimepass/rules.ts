@@ -4,7 +4,7 @@
 import { distToSegment, HERO_R, type Sim } from '../../sim/sim';
 import { registerRules, type ModeRuntime } from '../../sim/mode';
 import type { Card, Enemy, Gem } from '../../sim/types';
-import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, LEASH, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, STAG, TARN, WAIN } from './data';
+import { CACHE, COIL, EVENTS, FLAKE, GIFT, GIFTS, ICE, LEASH, PICK_COAL, QUENCH, RIME, RIME_ACTIVES, RIME_BOONS, RIME_DIFFICULTY, RIME_PASSIVE_POOL, RIME_STARTERS, RIMEPASS, ROAD, roadX, SNOW, STAG, TARN, WAIN } from './data';
 import { behave, onEnemyDeath } from './enemies';
 import { giftCards, Journey } from './journey';
 import './skills';
@@ -470,6 +470,7 @@ registerRules({
   starters: RIME_STARTERS,
   passives: RIME_PASSIVE_POOL,
   boons: RIME_BOONS,
+  difficulty: RIME_DIFFICULTY,
   init(sim: Sim): ModeRuntime {
     const st = newState(sim);
     sim.ms = st;

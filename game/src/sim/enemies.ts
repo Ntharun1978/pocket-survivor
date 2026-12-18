@@ -8,7 +8,7 @@ export function moveToward(e: Enemy, tx: number, ty: number, speed: number, dt: 
   const dx = tx - e.x;
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy) || 1;
-  let sp = speed;
+  let sp = e.pace === 1 ? speed : speed * e.pace;
   if (e.freezeT > 0 || e.stunT > 0) sp = 0;
   else {
     if (e.chillT > 0) sp *= 0.5;

@@ -573,3 +573,14 @@ export const GIFT = {
   lanternDmg: 20,
   kettle: 1.2,
 };
+
+/**
+ * The difficulty dials as the Rimepass uses them. Wick is tied to the Hearthring and cannot
+ * outrun a crowd the way he can in open ground, so the crowd, its health and its bite grow
+ * less here than the shared values; elites and gatekeepers keep the shared pace and tempo.
+ */
+export const RIME_DIFFICULTY = [
+  {},
+  { spawn: 1.3, cap: 1.25, tough: 1.15, hurt: 1.1 },
+  { spawn: 1.6, cap: 1.5, tough: 1.3, hurt: 1.2 },
+] as const;

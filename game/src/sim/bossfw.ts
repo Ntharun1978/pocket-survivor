@@ -107,7 +107,7 @@ export class BossBrain<S> {
     const spec = this.spec;
     if (e.dead) return;
     this.t += dt;
-    for (const k in this.cds) if (this.cds[k] > 0) this.cds[k] -= dt;
+    for (const k in this.cds) if (this.cds[k] > 0) this.cds[k] -= dt * sim.diff.tempo;
 
     if (this.mode === 'intro') {
       spec.onIntro?.(c, dt, this.t);
@@ -115,7 +115,7 @@ export class BossBrain<S> {
         e.armor = 1;
         this.mode = 'idle';
         this.t = 0;
-        this.rest = spec.rest[0];
+        this.rest = spec.rest[0] / sim.diff.tempo;
       }
       spec.always?.(c, dt);
       return;
@@ -144,7 +144,8 @@ export class BossBrain<S> {
         this.mode = 'idle';
         this.t = 0;
         const [lo, hi] = spec.rest;
-        this.rest = (lo + sim.rng.next() * (hi - lo)) * (1 - 0.12 * (this.phase - 1));
+        // a harder level shortens the rest between attacks, never an attack's warning
+        this.rest = ((lo + sim.rng.next() * (hi - lo)) * (1 - 0.12 * (this.phase - 1))) / sim.diff.tempo;
       }
     } else {
       spec.idle(c, dt);
