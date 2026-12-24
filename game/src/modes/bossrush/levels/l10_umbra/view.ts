@@ -64,6 +64,7 @@ interface Flash {
   g: Graphics;
   life: number;
   max: number;
+  close: boolean;
 }
 
 /** What the body is doing, as amounts; the drawn pose eases toward the wanted one. */
@@ -127,6 +128,10 @@ class UmbraView implements LevelView<UmbraArena> {
   private beacon: Sprite[] = [];
   private overG = new Graphics();
   private laneSign: Sprite[] = [];
+  /** Stand-ins for the doors of lanes that start out of sight. */
+  private laneDoor: Sprite[] = [];
+  /** 0..1: how far it has thinned because Wick is behind it. */
+  private hides = 0;
   // the puppet
   private body = new Container();
   private flip = new Container();
@@ -275,7 +280,7 @@ class UmbraView implements LevelView<UmbraArena> {
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
       s.position.set(x, y);
-            this.watchers.push({ s, x, y, ph: rnd() * 20, on: 0 });
+      this.watchers.push({ s, x, y, ph: rnd() * 20, on: 0 });
       this.beyond.addChild(s);
     }
     for (let i = 0; i < 10; i++) {
@@ -312,11 +317,14 @@ class UmbraView implements LevelView<UmbraArena> {
     this.flatEyes = sp('umbra_eyes');
     for (let i = 0; i < 4; i++) this.beacon.push(sp('umbra_shaft', true, C.amber2));
     this.front.addChild(this.flatAura, this.flat, this.flatEyes, ...this.beacon);
-    for (let i = 0; i < 6; i++) this.laneSign.push(sp('umbra_sign0'));
+    for (let i = 0; i < 6; i++) {
+      this.laneSign.push(sp('umbra_sign0'));
+      this.laneDoor.push(sp('umbra_door0'));
+    }
     L.top.addChildAt(this.dark, 0);
     L.top.addChildAt(this.beyond, 1);
     L.top.addChildAt(this.front, 2);
-    L.top.addChild(this.overG, ...this.laneSign);
+    L.top.addChild(this.overG, ...this.laneDoor, ...this.laneSign);
     // --- the dawn
     this.wash = sp('umbra_pool', true, C.dawn);
     for (let i = 0; i < 6; i++) this.shafts.push(sp('umbra_shaft', true, i ? 0xffc27a : 0xffdca6));
@@ -476,7 +484,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.body.visible = false;
     this.flat.visible = this.flatAura.visible = this.flatEyes.visible = false;
     this.wash.visible = false;
-    for (const s of [...this.shafts, ...this.laneSign, ...this.beacon]) s.visible = false;
+    for (const s of [...this.shafts, ...this.laneSign, ...this.laneDoor, ...this.beacon]) s.visible = false;
   }
 
   reset(_sim: Sim): void {
@@ -527,11 +535,11 @@ class UmbraView implements LevelView<UmbraArena> {
     }
   }
 
-  private flash(life: number, add = true): Graphics {
+  private flash(life: number, add = true, close = false): Graphics {
     const g = new Graphics();
     g.blendMode = add ? 'add' : 'normal';
     (add ? this.L.add : this.front).addChild(g);
-    this.flashes.push({ g, life, max: life });
+    this.flashes.push({ g, life, max: life, close });
     return g;
   }
 
@@ -626,7 +634,9 @@ class UmbraView implements LevelView<UmbraArena> {
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const f = this.flashes[i];
       f.life -= dt;
-      f.g.alpha = Math.max(0, f.life / f.max);
+      const left = Math.max(0, f.life / f.max);
+      if (f.close) f.g.scale.y = Math.max(0.001, Math.min(1, left * 1.35) ** 2);
+      else f.g.alpha = left;
       if (f.life <= 0) {
         f.g.destroy();
         this.flashes.splice(i, 1);
@@ -846,13 +856,13 @@ class UmbraView implements LevelView<UmbraArena> {
     }
   }
 
-  /** A lane whose door is out of sight carries that door's sign at the edge of the view. */
+  /** The rim is mostly out of sight, so a lane's own door also stands where the lane comes into view, and opens there. */
   private drawLaneSigns(sim: Sim, a: UmbraArena, cull: Cull): void {
     let n = 0;
-    const x0 = cull.camX - cull.hw + 106;
-    const x1 = cull.camX + cull.hw - 106;
+    const x0 = cull.camX - cull.hw + 112;
+    const x1 = cull.camX + cull.hw - 112;
     const y0 = cull.camY - cull.top + 330;
-    const y1 = cull.camY + cull.bot - 120;
+    const y1 = cull.camY + cull.bot - 170;
     for (const z of sim.hazards) {
       if (z.kind !== HZ.door || n >= this.laneSign.length) continue;
       const dx = z.x2 - z.x;
@@ -873,15 +883,30 @@ class UmbraView implements LevelView<UmbraArena> {
       if (t0 >= t1) continue;
       const i = a.doors.findIndex((d) => Math.hypot(d.x - z.x, d.y - z.y) < 1);
       if (i < 0) continue;
+      const door = this.laneDoor[n];
       const s = this.laneSign[n++];
       this.tex(s, 'umbra_sign' + i);
       s.visible = true;
-      s.position.set(z.x + dx * t0, z.y + dy * t0);
+      const px = z.x + dx * t0;
+      const py = z.y + dy * t0;
       const k = clamp01(z.t * 6);
+      // only when the true door is off the screen: it slams up, then swings open before the lane fires
+      const away = t0 * Math.hypot(dx, dy) > 90;
+      door.visible = away;
+      if (away) {
+        const open = z.t > 0.35;
+        const kick = open ? Math.max(0, 1 - (z.t - 0.35) * 4) : 0;
+        this.tex(door, (open ? 'umbra_door_open' : 'umbra_door') + i);
+        door.position.set(px, py + 58);
+        door.scale.set(0.82 + kick * 0.14, (0.82 + kick * 0.08) * smooth(z.t * 7));
+      }
+      // the door carries its own sign
+      s.visible = !away;
+      s.position.set(px, py);
       s.scale.set((1.05 + 0.5 * (1 - k) + 0.07 * Math.sin(this.time * 14)) * 1.1);
       s.alpha = k;
     }
-    for (; n < this.laneSign.length; n++) this.laneSign[n].visible = false;
+    for (; n < this.laneSign.length; n++) this.laneSign[n].visible = this.laneDoor[n].visible = false;
   }
 
   /** Marks drawn over the dark: relighting, lamps to be found, and the way to shelter. */
@@ -1097,7 +1122,10 @@ class UmbraView implements LevelView<UmbraArena> {
     // while the lights are out it never stands in front of the shelter
     let veil = 0;
     if (this.lo > 0.05) for (const l of a.lamps) if (l.lit && Math.abs(l.x - x) < 125 && l.y > y - 240 && l.y < y + 70) veil = this.lo;
-    this.body.alpha = 1 - 0.6 * veil;
+    // nor does it hide him: when he is behind it, it thins
+    const hid = this.deadT < 0 && Math.abs(sim.hero.x - x) < 78 && sim.hero.y < y + 4 && sim.hero.y > y - 190 ? 1 : 0;
+    this.hides += (hid - this.hides) * Math.min(1, dt * 9);
+    this.body.alpha = 1 - Math.max(0.6 * veil, 0.42 * this.hides);
     this.flip.position.set(0, -lift);
     this.flip.scale.set(fx * S * (1 + p.squash * 0.6 + (1 - stand) * 0.5 - this.pop * 0.5), S * stand * (1 - p.squash + this.pop * 0.35));
     this.flip.rotation = p.lean + (walking ? step * 0.03 : 0) + Math.max(-0.12, Math.min(0.12, vx * 0.0009)) * (jump ? 0 : 1);
@@ -1379,10 +1407,14 @@ class UmbraView implements LevelView<UmbraArena> {
   private strike(x: number, y: number, x2: number, y2: number, r: number, col: number): void {
     const glow = this.flash(0.4);
     glow.moveTo(x, y).lineTo(x2, y2).stroke({ width: r * 3.4, color: col, alpha: 0.4, cap: 'round' });
-    const g = this.flash(0.34, false);
-    g.moveTo(x, y).lineTo(x2, y2).stroke({ width: r * 2, color: col, alpha: 1, cap: 'round' });
-    g.moveTo(x, y).lineTo(x2, y2).stroke({ width: r * 1.7, color: 0xffffff, alpha: 1, cap: 'round' });
-    g.moveTo(x, y).lineTo(x2, y2).stroke({ width: r * 1.05, color: 0x050209, alpha: 1, cap: 'round' });
+    // the blade closes to a line as it goes, so it never lies about as a grey band
+    const len = Math.hypot(x2 - x, y2 - y);
+    const g = this.flash(0.26, false, true);
+    g.position.set(x, y);
+    g.rotation = Math.atan2(y2 - y, x2 - x);
+    g.rect(0, -r, len, r * 2).fill(col);
+    g.rect(0, -r * 0.86, len, r * 1.72).fill(0xffffff);
+    g.rect(0, -r * 0.56, len, r * 1.12).fill(0x050209);
   }
 
   event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {
@@ -1518,7 +1550,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.L.rim.alpha = 1;
     const all: Container[] = [
       this.floor, this.sheen, this.seal, ...this.petals, ...this.petalSign, ...this.pools, this.wickMirror, this.umbraMirror, this.threadG, this.crackG,
-      ...this.lampSpr, ...this.lampGlow, ...this.wall, ...this.wallGlow, this.body, this.dark, this.beyond, this.front, this.overG, ...this.laneSign, this.wash, ...this.shafts,
+      ...this.lampSpr, ...this.lampGlow, ...this.wall, ...this.wallGlow, this.body, this.dark, this.beyond, this.front, this.overG, ...this.laneSign, ...this.laneDoor, this.wash, ...this.shafts,
     ];
     for (const o of all) o.destroy({ children: true });
   }
