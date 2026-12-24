@@ -15,11 +15,11 @@
 | 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `8776ad59f46eb08911c602a7b1a35337da0341f1100c1392d5b8c4711e69463c` |
 | 3 levels 3–6 | **done** | v2.3.0 (14), 795490 bytes, sha256 `abfba33e8319c1ab618577a1c16229ca0616551e685d31af06bc3e4f69ff92f8` |
 | 4 levels 7–9 | **done** | v2.4.0 (15), 820066 bytes, sha256 `04e25e872fe41a2649be199245d237e886422d2efc7ec67f014e9642d85b2441` |
-| 5 level 10 | view done, sound being written | |
+| 5 level 10 | **done** | v2.5.0 (16), 832354 bytes, sha256 `7847a16b201710ce45e988ca7dd8f745ab8e117d5d03511a3fae804a7dd3c85d` |
 | 6 balance, second audit, proof | whole-run balance done once (below) | |
 | 7 final v3.0.0 | | |
 
-`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (9 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
+`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (all 10 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
 
 ### Milestone 2 log (v2.2.0)
 
@@ -47,11 +47,17 @@
 - Sorrel's bot walks back within its powers' reach of her: an automated-player fix, not a balance change.
 - Checks: 436 passed, 10 report tools skipped (*Node, cloud*); 98 of 98 browser checks and the touch-only smoke (*headless Chromium, cloud*).
 
+### Milestone 5 log (v2.5.0)
+
+- Ward 10 open: Umbra, four phases, eleven attacks, four arenas. The descent is complete: ten wards, victory at the end.
+- Phase banners in this mode stay two seconds and leave when a boss falls (`briefBanners`; Modes 1 and 2 unchanged).
+- Checks: 436 passed, 10 report tools skipped (*Node, cloud*); 98 of 98 browser checks, touch-only smoke, and the mode's fifteen screens at 412x915 and 360x640 without page errors (*headless Chromium, cloud*).
+
 ### How to resume
 
 - Re-read the three briefs, this file and DESIGN.md. `git log --oneline` shows which level branches are merged. Per level: `game/src/modes/bossrush/levels/lNN_<id>/NOTES.md` when it is finished.
 - Useful tools (from `game/`, after `npm run build:dev`): `node tools/bossrush/shots.mjs <level> out.png` (contact sheet of a fight), `node tools/bossrush/screens.mjs <dir>` (the mode's screens), `PART=fresh|switch|saves|phones node tools/shell-check.mjs` (parts can run side by side), `MODE=bossrush node tools/smoke.mjs <dir>/` (production bundle, touch only).
-- **Next concrete action:** set `READY = 9`, run the gate, deliver v2.4.0 (code 15); then Umbra, `READY = 10`, v2.5.0.
+- **Next concrete action:** milestone 6: visual rounds, second audit in the design documents, performance, the small Rimepass memory growth, screenshots in `docs/screenshots/v3/`; then v3.0.0 (code 17).
 
 ---
 
@@ -64,7 +70,7 @@
   - Link: https://github.com/Ntharun1978/pocket-survivor/blob/claude/tender-davinci-pvap9r/dist/wickwarden.apk
   - Actions runs: v2.1.0 build commit `a69ceef` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50330455061 (success); v2.0.0 final source `b7bc0b4` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50298941428 and final commit `8d1252c` https://github.com/Ntharun1978/pocket-survivor/actions/runs/50302048450 (both success).
 - **Not verified on Android:** nothing in this file is an Android result.
-- **Next concrete action:** play Hard and Brutal on a phone and say whether each needs to go further or come back; the dials are one table in `game/src/sim/difficulty.ts` (and the Rimepass's own values at the end of `game/src/modes/rimepass/data.ts`). The next phase is Boss Rush, see `docs/BOSS_RUSH_NOTES.md`.
+- **Next concrete action:** milestone 6: visual rounds, second audit in the design documents, performance, the small Rimepass memory growth, screenshots in `docs/screenshots/v3/`; then v3.0.0 (code 17).
 
 ## Phase 2 log
 

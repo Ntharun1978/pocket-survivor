@@ -436,6 +436,7 @@ const rec = (m: ModeSave) => brRecord(m);
 export const BOSSRUSH_UI: ModeUi = {
   title: 'The Ten Wards',
   oneDifficulty: true,
+  briefBanners: true,
   kicker: 'Ten bosses, one descent',
   description: 'Beneath the fen, ten warded doors. Behind each, one thing the old lamplighters could not kill. Break them in order, take their trophies, and grow between the fights.',
   difficulty: 'Hard',

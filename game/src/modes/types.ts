@@ -194,6 +194,8 @@ export interface ModeUi {
   hud?: { build(root: HTMLElement): void; update(sim: Sim): void };
   /** Optional: the mode is balanced at one difficulty; its card offers no level buttons and its screens name none. */
   oneDifficulty?: boolean;
+  /** Phase banners stay two seconds and leave when the boss falls. */
+  briefBanners?: boolean;
   /** Optional: the record tiles on the mode card (default: best time, most kills, the final boss). */
   cardStats?(m: ModeSave): { label: string; value: string; won?: boolean }[];
   /**

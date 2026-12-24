@@ -1254,7 +1254,11 @@ class Game {
         break;
       case 'bossPhase': {
         const line = this.mode.ui.phaseBanner(this.sim.boss?.kind ?? this.bossKind, ev.phase);
-        if (line) this.announce(line[0], line[1], 'boss');
+        if (line) {
+          this.announce(line[0], line[1], 'boss');
+          // a fight goes on under this one
+          if (this.mode.ui.briefBanners) this.bannerT = 2;
+        }
         this.haptic(50);
         break;
       }
@@ -1263,6 +1267,10 @@ class Game {
         if (this.sim.stats.bossDefeated) {
           this.musicHeld = true;
           this.audio.setMusic('none');
+        }
+        if (this.mode.ui.briefBanners && this.bannerT > 0) {
+          this.bannerT = 0;
+          this.banner.classList.add('out');
         }
         this.haptic(120);
         break;

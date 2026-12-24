@@ -19,7 +19,7 @@ import { LEVEL as L10 } from './levels/l10_umbra';
 export const ALL_LEVELS: BossLevel[] = [L01, L02, L03, L04, L05, L06, L07, L08, L09, L10];
 
 /** Levels finished, reviewed and open in the delivered build. */
-export const READY = 9;
+export const READY = 10;
 
 export const LEVELS: BossLevel[] = ALL_LEVELS.slice(0, READY);
 
