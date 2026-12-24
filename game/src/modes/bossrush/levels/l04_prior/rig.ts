@@ -7,6 +7,8 @@
 import type { Dir } from './art';
 
 export const FORE = 0.6;
+/** Height of the shield's middle when it hangs on his back: its rim stands clear of his shoulders. */
+const BACK_H = 72;
 
 export type Act = 'walk' | 'sweepWind' | 'sweepStrike' | 'sweepRec' | 'bash' | 'dash' | 'kick' | 'throw' | 'flip' | 'stun' | 'kneel';
 
@@ -52,6 +54,13 @@ export function dirFor(face: number): [Dir, number] {
   ] as [Dir, number][])[idx];
 }
 
+/** Where the shield hangs (ground angle), wherever it is in a guard flip. Shared by the sprite and the floor arc. */
+export function shieldAngle(face: number, shieldBack: boolean, act: Act, p: number): number {
+  if (act !== 'flip') return shieldBack ? face + Math.PI : face;
+  const from = shieldBack ? face : face + Math.PI;
+  return from + Math.PI * ease((p - 0.15) / 0.5) * (shieldBack ? 1 : -1);
+}
+
 /** A pole lying along ground direction psi, held at (x, y): rotation and length scale for an up-pointing sprite. */
 function lying(psi: number): { rot: number; len: number } {
   const dx = Math.cos(psi);
@@ -71,33 +80,41 @@ export function rig(r: RigIn): Part[] {
 
   // ---- body
   let suffix = '0';
-  if (r.act === 'kneel') suffix = '';
+  if (r.act === 'kneel') suffix = r.p < 0.3 ? 'stun' : '';
+  else if (r.act === 'stun') suffix = 'stun';
   else if (r.act === 'kick') suffix = 'kick';
   else if (r.act === 'bash' || r.act === 'dash') suffix = 'lean';
   else if (r.act === 'throw' && r.p < 0.75) suffix = 'throw';
   else if (r.moving) suffix = String(Math.floor(r.stepPh / (Math.PI / 2)) % 4);
-  const bodyTex = r.act === 'kneel' ? 'prior_kneel' : `prior_${dir}_${suffix}`;
+  const down = r.act === 'kneel' && r.p >= 0.3;
+  const bodyTex = down ? 'prior_kneel' : `prior_${dir}_${suffix}`;
   let bob = r.moving && r.act === 'walk' ? Math.abs(Math.sin(r.stepPh)) * 2.5 : 0;
   let lean = 0;
   if (r.act === 'dash') lean = 8;
-  if (r.act === 'stun') lean = Math.sin(r.time * 7) * 0.06;
-  parts.push({ tex: bodyTex, x: fx * lean, y: -bob + fy * lean * FORE, rot: r.act === 'stun' ? lean : 0, sx: r.act === 'kneel' ? (fx >= 0 ? 1 : -1) : mir, sy: 1, z: 0 });
+  if (r.act === 'stun') lean = Math.sin(r.time * 5) * 0.09;
+  parts.push({ tex: bodyTex, x: fx * lean, y: -bob + fy * lean * FORE, rot: r.act === 'stun' ? lean : 0, sx: down ? (fx >= 0 ? 1 : -1) : mir, sy: 1, z: 0 });
   bob = Math.round(bob);
 
   // ---- shield
+  const flat = fx >= 0 ? 1 : -1;
   if (r.act === 'kneel') {
-    parts.push({ tex: 'prior_shield_flat', x: fx * 34 + 6, y: fy * 34 * FORE + 6, rot: 0, sx: 1, sy: 1, z: 2 });
+    // it slides off his arm, lands on its foot and falls flat
+    const q = Math.min(1, r.p / 0.42);
+    const x = flat * lerp(16, 48, ease(q));
+    if (q < 1) parts.push({ tex: 'prior_shield', x, y: lerp(-46, -14, q * q), rot: flat * q * 1.1, sx: 1, sy: lerp(1, 0.62, q * q), z: 2 });
+    else parts.push({ tex: 'prior_shield_flat', x, y: 8, rot: 0, sx: 1.15, sy: 1.15, z: 2 });
+  } else if (r.act === 'stun') {
+    // the arm has dropped: the shield drags on its point beside him and covers nothing
+    parts.push({ tex: 'prior_shield', x: -flat * 42, y: -20 + Math.sin(r.time * 5) * 1.5, rot: -flat * (0.62 + Math.sin(r.time * 5) * 0.05), sx: 0.95, sy: 0.95, z: 2 });
   } else {
-    let phi = r.shieldBack ? th + Math.PI : th;
+    const phi = shieldAngle(th, r.shieldBack, r.act, r.p);
     let dist = r.shieldBack ? 12 : 18;
-    let h = r.shieldBack ? 62 : 50;
+    let h = r.shieldBack ? BACK_H : 50;
     if (r.act === 'flip') {
       // the shield swings round his shield side to the other face
       const q = ease((r.p - 0.15) / 0.5);
-      const from = r.shieldBack ? th : th + Math.PI;
-      phi = from + Math.PI * q * (r.shieldBack ? 1 : -1);
       dist = lerp(r.shieldBack ? 18 : 12, r.shieldBack ? 12 : 18, q) + Math.sin(q * Math.PI) * 10;
-      h = lerp(r.shieldBack ? 50 : 62, r.shieldBack ? 62 : 50, q) + Math.sin(q * Math.PI) * 8;
+      h = lerp(r.shieldBack ? 50 : BACK_H, r.shieldBack ? BACK_H : 50, q) + Math.sin(q * Math.PI) * 8;
     }
     if (!r.shieldBack && (r.act === 'bash' || r.act === 'dash')) {
       dist = r.act === 'dash' ? 30 : 26;
@@ -108,23 +125,30 @@ export function rig(r: RigIn): Part[] {
     const side = r.shieldBack ? 0 : 5;
     const [sx, sy, gz] = g(Math.cos(phi) * dist + lx * side, Math.sin(phi) * dist + ly * side, h - bob);
     const s = Math.sin(phi);
+    // worn on the back it is seen behind him when he faces you: larger, so the rim shows all round
+    const big = r.shieldBack && s < 0 ? 1.3 : 1.12;
     let tex = 'prior_shield_edge';
-    let scx = 1;
+    let scx = Math.cos(phi) >= 0 ? 1 : -1;
     if (s > 0.3) {
       tex = 'prior_shield';
-      scx = Math.max(0.4, s);
+      scx = Math.max(0.62, s);
     } else if (s < -0.3) {
       tex = 'prior_shield_back';
-      scx = Math.max(0.4, -s);
+      scx = Math.max(0.62, -s);
     }
-    parts.push({ tex, x: sx, y: sy, rot: Math.cos(phi) * 0.06, sx: scx, sy: 1, z: gz >= 0 ? 2 : -2 });
+    parts.push({ tex, x: sx, y: sy, rot: Math.cos(phi) * 0.06, sx: scx * big, sy: big, z: gz >= -4 ? 2 : -2 });
   }
 
   // ---- halberd (and javelin)
   const hand = (gx: number, gy: number, h: number) => g(gx, gy, h - bob);
   const half = r.half ?? 1.2;
   if (r.act === 'kneel') {
-    parts.push({ tex: 'prior_halberd', x: -fx * 10 + rx * 30, y: (-fy * 10 + ry * 30) * FORE + 4, rot: fx >= 0 ? 1.45 : -1.45, sx: 1, sy: 0.9, z: -1 });
+    // he goes down on the halberd's staff; then it topples too
+    const q = Math.min(1, Math.max(0, (r.p - 0.62) / 0.22));
+    parts.push({ tex: 'prior_halberd', x: -flat * lerp(20, 24, q), y: lerp(-40, 4, q * q), rot: -flat * lerp(0.05, 1.5, q * q), sx: 1, sy: 1, z: -1 });
+  } else if (r.act === 'stun') {
+    // knocked out of his hand: it lies on the flagstones behind him
+    parts.push({ tex: 'prior_halberd', x: flat * 34, y: 6, rot: flat * 1.38, sx: 1, sy: 0.92, z: -4 });
   } else if (r.act === 'sweepWind' || r.act === 'sweepStrike' || r.act === 'sweepRec') {
     // the swing runs from his weapon side, across the front, to his shield side
     const cock = th + half + 0.35;
@@ -163,7 +187,6 @@ export function rig(r: RigIn): Part[] {
       gx = rx * 16 - fx * 10;
       gy = ry * 16 - fy * 10;
     }
-    if (r.act === 'stun') tilt += Math.sin(r.time * 7) * 0.08;
     const [x, y, gz] = hand(gx, gy, 40);
     parts.push({ tex: 'prior_halberd', x, y, rot: tilt, sx: 1, sy: 1, z: gz >= 0 ? 1 : -1 });
   }

@@ -456,30 +456,3 @@ describe('Level 4: Sir Pellam, the Iron Prior', () => {
     expect(inArc(z, 190, 0)).toBe(false);
   });
 });
-
-describe.runIf(process.env.PRIOR_DEBUG)('debug', () => {
-  it('bot', () => {
-    for (const picks of [5]) for (const starter of ['storm', 'wick']) {
-      const ts: string[] = [];
-      for (const seed of [61, 62, 63, 64, 65, 66, 67, 68]) {
-        const { sim, f, a } = setup(seed, starter, picks);
-        run(sim, f, 300, (s, o) => (s.tick % 4 === 0 ? botInput(s, o) : o), undefined, () => f.won);
-        ts.push((f.won ? f.t.toFixed(0) : 'L' + (sim.phase === 'defeat' ? 'd' : 't') + Math.round(f.ctx.boss?.hp ?? 0)) + JSON.stringify(sim.stats.takenBy).replace(/["{}]/g,''));
-        void a;
-      }
-      console.log('picks', picks, starter, ts.join(' '));
-    }
-  });
-  it('sweephits', () => {
-    const { sim, f, a } = setup(65, 'storm', 4);
-    let last = 0;
-    const trail: string[] = [];
-    run(sim, f, 300, (s, o) => (s.tick % 4 === 0 ? botInput(s, o) : o), () => {
-      const e = f.ctx.boss; if (!e) return;
-      const h = sim.hero;
-      const d = Math.hypot(h.x-e.x,h.y-e.y); const off = angDiff(Math.atan2(h.y-e.y,h.x-e.x), a.face);
-      if (a.arcs.length && sim.tick % 6 === 0) trail.push(`${sim.time.toFixed(2)} d${d.toFixed(0)} off${off.toFixed(2)} t${a.arcs[0].t.toFixed(2)} h(${h.x|0},${h.y|0}) b(${e.x|0},${e.y|0})`);
-      if (sim.stats.damageTaken > last) { last = sim.stats.damageTaken; console.log('HIT', JSON.stringify(sim.stats.takenBy), trail.slice(-6).join(' | ')); }
-    }, () => f.won);
-  });
-});
