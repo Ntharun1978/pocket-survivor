@@ -14,7 +14,7 @@ await p.waitForSelector('.br-tile');
 const stat = async () => {
   await cdp.send('HeapProfiler.collectGarbage');
   const m = await cdp.send('Runtime.getHeapUsage');
-  const c = await p.evaluate(() => { const r = window.__ww.game.renderer.app.renderer; const live = (h) => Object.values(h.items).filter(Boolean).length; return { contexts: live(r.graphicsContext._managedContexts), buffers: live(r.buffer._managedBuffers), textures: r.texture.managedTextures?.length ?? -1 }; });
+  const c = await p.evaluate(() => { const r = window.__ww.game.renderer.app.renderer; const live = (h) => Object.values(h.items).filter(Boolean).length; return { contexts: live(r.graphicsContext._managedContexts), buffers: live(r.buffer._managedBuffers), textures: (r.texture.managedTextures ?? []).filter(Boolean).length }; });
   return { ...c, heapKB: Math.round(m.usedSize / 1024) };
 };
 for (let k = 1; k <= rounds; k++) {
