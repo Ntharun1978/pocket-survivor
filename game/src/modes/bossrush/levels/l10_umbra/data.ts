@@ -65,8 +65,8 @@ export const LAMP = {
 };
 /** P4: the floor cracks and the walkable ring shrinks to this radius. */
 export const RING = { r: 300, shrink: 4.5 };
-/** Darkness by phase (0 = none), and during Lights Out. */
-export const DARK = [0, 0.72, 0.55, 0.68];
+/** Darkness by phase (0 = none), and during Lights Out. Only the view reads it. */
+export const DARK = [0, 0.78, 0.3, 0.6];
 export const DARK_LO = 0.94;
 
 export const DOOR_NAMES = ['Mossjaw', 'the Tallow Abbess', 'Sexton Marrowbell', 'Sir Pellam', 'Veyra', 'Grist', 'Canticle', 'Mother Sorrel', 'the Wyrd Three', 'Umbra'];
