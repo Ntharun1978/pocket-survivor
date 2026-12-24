@@ -192,6 +192,11 @@ function fair(sim: Sim, a: CantArena, extra: Entry[]): boolean {
   return !!planEscape(h.x, h.y, a.t, evs, holds, h.speed * 0.82, cellsLike(like), 0.45);
 }
 
+/** Note orbs still turning after Wick: no blow with a short warning starts under them (songs are long enough to outlast them). */
+function seeking(a: CantArena): boolean {
+  return a.orbs.some((o) => o.age < o.launch + C.orbSeek);
+}
+
 function shuffle<T>(sim: Sim, xs: T[]): T[] {
   for (let i = xs.length - 1; i > 0; i--) {
     const j = Math.floor(sim.rng.next() * (i + 1));
@@ -355,6 +360,7 @@ const ATTACKS: BossAttack<S>[] = [
     // three cells at once
     id: 'chord',
     phases: [1, 2],
+    ready: (c) => !seeking(c.s.a),
     begin(c) {
       const { sim, s } = c;
       const a = s.a;
@@ -416,6 +422,7 @@ const ATTACKS: BossAttack<S>[] = [
     // two cells sound together and keep sounding: where it erupted is no longer safe
     id: 'held',
     phases: [2, 3],
+    ready: (c) => !seeking(c.s.a),
     begin(c) {
       const { sim, s } = c;
       const a = s.a;
@@ -499,8 +506,8 @@ export const CANTICLE_SPEC: BossSpec<S> = {
   attacks: ATTACKS,
   rhythm: [
     ['canticle', 'notes', 'canticle', 'chord'],
-    ['canticle', 'held', 'reprise', 'notes', 'chord'],
-    ['march', 'canticle', 'reprise', 'notes', 'held'],
+    ['canticle', 'held', 'notes', 'reprise', 'chord'],
+    ['march', 'canticle', 'notes', 'reprise', 'held'],
   ],
   vary: 0.2,
   state(sim, e) {
@@ -524,6 +531,8 @@ export const CANTICLE_SPEC: BossSpec<S> = {
   },
   onPhase(c, phase) {
     c.s.a.phase = phase;
+    // the next song waits until the phase banner is off her board
+    c.brain.hold(2.1);
     mev(c.sim, 'cant_phase', c.e.x, c.e.y, phase);
   },
   always(c, dt) {

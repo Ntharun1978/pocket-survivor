@@ -176,6 +176,11 @@ export class BossBrain<S> {
     spec.always?.(c, dt);
   }
 
+  /** Between attacks: the next one starts no sooner than `s` seconds from now. */
+  hold(s: number): void {
+    if (this.mode === 'idle') this.rest = Math.max(this.rest, this.t + s);
+  }
+
   private choose(): BossAttack<S> | null {
     const c = this.ctx;
     const all = this.spec.attacks;

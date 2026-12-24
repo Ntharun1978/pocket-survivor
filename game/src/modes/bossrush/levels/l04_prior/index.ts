@@ -22,7 +22,7 @@ export const LEVEL: BossLevel<PriorArena> = {
   targetTime: [110, 200],
   enemy: PRIOR_ENEMY,
   spec: PRIOR_SPEC,
-  phaseBanners: [['Turnabout', 'His shield swings to his back. Face him']],
+  phaseBanners: [['Turnabout', 'His shield changes sides. Strike where the plates are not']],
   bar: { name: 'Sir Pellam, the Iron Prior', ticks: [0.5] },
   patterns: [
     { id: 'sweep', name: 'Halberd Sweep', phases: [1, 2], hz: [HZ.sweep] },

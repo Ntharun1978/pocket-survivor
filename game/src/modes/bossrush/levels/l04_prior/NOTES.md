@@ -32,5 +32,4 @@ Files: `sim.ts` rules, `data.ts` numbers, `rig.ts` where his parts go (shared wi
 ## Weak spots
 - When he faces the camera in phase 2 the plates lie behind him and are mostly hidden: the bare red front and the rim over his shoulders carry it there.
 - When he stands at the east or west wall the shell's camera limit leaves him close to the edge of the screen; `subjects` draws the view back but cannot move that limit.
-- Ward-Sense lengthens engine marks but not the sweep's own arc, nor his run in the charge, which then leaves before its lane lands.
 - The song has been measured (levels, no clipping) but not judged by ear.

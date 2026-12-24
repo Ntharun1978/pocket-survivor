@@ -127,7 +127,10 @@ export class Fx {
   /** How solid the player's lightning is drawn (1 everywhere but in fights against one large boss it must not hide). */
   set boltAlpha(a: number) {
     this.boltLayer.alpha = a;
+    this.impact = a;
   }
+  /** Strength of the glow where the player's lightning lands (follows `boltAlpha`). */
+  private impact = 1;
 
   clear(): void {
     for (const p of this.parts) this.release(p.s);
@@ -301,9 +304,9 @@ export class Fx {
     const sc = r / 26;
     // big bolts get a wider bloom, but never one that hides who is standing in it
     const gs = big ? 2.3 : sc;
-    this.tween(this.tGlow, x, y, big ? 0.34 : 0.22, core, gs * 1.7, gs * 0.5, 1, 0, 1, 'ground');
-    this.tween(this.tGlow, x, y, big ? 0.5 : 0.3, mid, gs * 2.4, gs * 3.2, 0.5, 0, 1, 'ground');
-    this.tween(this.tGlow, x, y - 6, 0.12, 0xffffff, big ? 1.1 : 0.7, 0.2, 0.9, 0); // the point of contact itself
+    this.tween(this.tGlow, x, y, big ? 0.34 : 0.22, core, gs * 1.7, gs * 0.5, this.impact, 0, 1, 'ground');
+    this.tween(this.tGlow, x, y, big ? 0.5 : 0.3, mid, gs * 2.4, gs * 3.2, 0.5 * this.impact, 0, 1, 'ground');
+    this.tween(this.tGlow, x, y - 6, 0.12, 0xffffff, big ? 1.1 : 0.7, 0.2, 0.9 * this.impact, 0); // the point of contact itself
     this.tween(this.tRing, x, y, big ? 0.45 : 0.28, mid, 0.15, r / 52, 1, 0, 0.55);
     const n = low ? (big ? 8 : 3) : big ? 26 : 9;
     for (let i = 0; i < n; i++) {
