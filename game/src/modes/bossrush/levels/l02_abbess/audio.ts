@@ -41,6 +41,15 @@ const R: Record<string, Recipe> = {
     noiseHit(v, 'pink', 'lowpass', 900 * p, 300 * p, 0.7, t + 0.02, 0.02, 0.3, 0.35, v.out, rnd);
     fmBell(v, 1568 * p, t + 0.03, 0.5, 0.08, 2, 0.8);
   },
+  // two seconds of a hymn left: three quickening strikes of a hand-bell, each a step higher
+  br_abbess_last: (v, { p }) => {
+    const t = v.t;
+    [83, 84, 88].forEach((m, i) => {
+      const tt = t + [0, 0.34, 0.6][i];
+      fmBell(v, mtof(m) * p, tt, 0.45, 0.16 + i * 0.05, 3.5, 1.4);
+      tone(v, 'triangle', mtof(m - 12) * p, null, tt, 0.002, 0.12, 0.1);
+    });
+  },
   // the hymn's last note: a sustained sung tone and a bell — the ray is marked
   br_abbess_hymn: (v, { p }) => {
     const t = v.t;
@@ -117,6 +126,7 @@ const S = (gap: number, max: number, len: number, gain: number, jitter: number, 
 const SP: Record<string, SfxSpec> = {
   br_abbess_kindle: S(300, 1, 1.4, 0.7, 20, 2),
   br_abbess_lit: S(60, 3, 0.6, 0.6, 80, 1),
+  br_abbess_last: S(200, 2, 1.1, 0.7, 10, 2),
   br_abbess_hymn: S(120, 2, 1.0, 0.75, 20, 2),
   br_abbess_ray: S(80, 3, 0.6, 0.7, 40, 2),
   br_abbess_drip: S(45, 4, 0.3, 0.55, 120, 1),
@@ -243,6 +253,9 @@ export const AUDIO: LevelAudio = {
         return true;
       case 'abLit':
         play('br_abbess_lit', { pan: pan(ev.x) });
+        return true;
+      case 'abLast':
+        play('br_abbess_last', { pan: pan(ev.x) });
         return true;
       case 'abHymn':
         play('br_abbess_hymn', { pan: pan(ev.x), pitch: 1 + ev.c * 0.06 });

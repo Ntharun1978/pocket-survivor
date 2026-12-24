@@ -6,7 +6,7 @@ import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
 import type { Cull, EnemyArt, ViewCtx } from '../../../types';
 import type { LevelView, LevelViewDef } from '../../contract';
 import { abbessGround, abbessSprites, abbessVignette } from './art';
-import { AB, ALTAR, BOSS_KIND, CANDLE_KIND, HZ, PEWS, SCONCES } from './data';
+import { AB, ALTAR, BOSS_KIND, CANDLE_KIND, HZ, PEWS, pewCut, SCONCES, type Rect } from './data';
 import { POSE, type AbbessArena } from './sim';
 
 const DANGER = 0xa184ff;
@@ -18,6 +18,43 @@ const WAX_EDGE = 0xa8702f;
 const WAX_BODY = 0xeab974;
 const WAX_HOT = 0xffe2a4;
 const SMOKE = 0x6d5d55;
+const INK = 0x140a08;
+/** Lamp gold: everything that shelters Wick is drawn in it (never a danger). */
+const SHELTER = 0xffd98a;
+
+/** The last seconds of a hymn, when a candle can no longer be mistaken for a quiet one. */
+const LATE = 2;
+/** Where the frame ends for a pointer, in screen pixels: clear of the boss bar above and the thumb below. */
+const EDGE = { side: 30, top: 192, bottom: 70 };
+
+/** A Vesper ray that has just been loosed. */
+interface Beam {
+  x: number;
+  y: number;
+  x2: number;
+  y2: number;
+  t: number;
+}
+
+/** The pew a ray ends on, if it ends on one. */
+const pewAt = (x: number, y: number): Rect | null => {
+  for (const p of PEWS) if (x > p.x0 - 2 && x < p.x1 + 2 && y > p.y0 - 2 && y < p.y1 + 2) return p;
+  return null;
+};
+
+/** A candle flame as an outline, its tip pointing along (ux, uy). */
+const flamePath = (x: number, y: number, s: number, ux: number, uy: number): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * Math.PI * 2;
+    const c = Math.cos(a);
+    // round at the foot, drawn out to a point at the tip
+    const along = c > 0 ? Math.pow(c, 1.6) * 1.9 : c * 0.75;
+    const side = Math.sin(a) * (c > 0 ? 1 - 0.45 * c : 1) * 0.72;
+    out.push(x + (ux * along - uy * side) * s, y + (uy * along + ux * side) * s);
+  }
+  return out;
+};
 
 interface Mover {
   s: Sprite;
@@ -48,6 +85,10 @@ class AbbessView implements LevelView<AbbessArena> {
   private stains: Sprite[] = [];
   private waxG = new Graphics();
   private hymnG = new Graphics();
+  private beamG = new Graphics();
+  private beams: Beam[] = [];
+  /** Pointers already placed this frame (x, y pairs), so two never sit on each other. */
+  private spots: number[] = [];
   private boss: Sprite;
   private puddle: Sprite;
   private crownGlow: Sprite;
@@ -110,6 +151,7 @@ class AbbessView implements LevelView<AbbessArena> {
     }
     L.groundFx.addChild(this.waxG);
     L.top.addChild(this.hymnG);
+    L.add.addChild(this.beamG);
     this.puddle = new Sprite(at.get('abbess_puddle'));
     this.puddle.anchor.set(0.5);
     L.groundFx.addChild(this.puddle);
@@ -148,6 +190,7 @@ class AbbessView implements LevelView<AbbessArena> {
     this.introAt = -1;
     for (const m of this.movers) m.s.destroy();
     this.movers.length = 0;
+    this.beams.length = 0;
     this.hideBoss();
   }
 
@@ -160,7 +203,7 @@ class AbbessView implements LevelView<AbbessArena> {
     this.movers.push({ s, x0, y0, x1, y1, t: 0, life, arc, s0, s1 });
   }
 
-  update(sim: Sim, a: AbbessArena, dt: number, _cull: Cull, low: boolean, time: number): void {
+  update(sim: Sim, a: AbbessArena, dt: number, cull: Cull, low: boolean, time: number): void {
     this.time = time;
     const at = this.ctx.atlas;
     const fx = this.ctx.fx;
@@ -200,36 +243,42 @@ class AbbessView implements LevelView<AbbessArena> {
     // each candle's hymn: a clock that fills, gold to violet as the ray nears
     const h = this.hymnG;
     h.clear();
+    this.spots.length = 0;
     this.candleSeen.clear();
     for (const e of sim.enemies) {
       if (e.dead || e.kind !== CANDLE_KIND) continue;
       this.candleSeen.add(e.id);
-      const p = Math.min(1, e.t / AB.hymn);
-      const late = p > 0.78;
+      // its ray is already marked: the clock stays full until it is loosed
+      let ray = -1;
+      for (const z of sim.hazards) if (z.kind === HZ.ray && z.x === e.x && z.y === e.y) ray = z.t / z.warn;
+      const p = ray >= 0 ? 1 : Math.min(1, e.t / AB.hymn);
+      /** 0 while it sings, 0..1 through its last seconds, 1 while its ray is marked. */
+      const w = ray >= 0 ? 1 : Math.max(0, 1 - (AB.hymn - e.t) / LATE);
+      const late = w > 0;
       const pulse = 0.7 + Math.sin(time * (late ? 18 : 6)) * 0.3;
-      const col = late ? lerpColor(GOLD, DANGER, Math.min(1, (p - 0.78) / 0.15)) : GOLD;
+      const col = late ? lerpColor(GOLD, DANGER, Math.min(1, w * 2.5)) : GOLD;
       const cx = e.x;
-      const cy = e.y - 92;
-      h.circle(cx, cy, 12).fill({ color: 0x140a08, alpha: 0.75 });
-      h.circle(cx, cy, 12).stroke({ width: 2, color: 0x3a2618, alpha: 0.9 });
-      if (p > 0.01) {
-        h.moveTo(cx, cy).arc(cx, cy, 10, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2).lineTo(cx, cy).fill({ color: col, alpha: 0.9 });
-      }
-      h.circle(cx, cy, 12).stroke({ width: late ? 3 : 2, color: late ? DANGER_HOT : 0xffe7b0, alpha: late ? pulse : 0.5 });
+      const cy = e.y - 98;
+      if (late) this.warnCandle(h, sim, e, w, ray, pulse);
+      const R = 13 + w * 7;
+      h.circle(cx, cy, R + 3).fill({ color: INK, alpha: 0.85 });
+      if (p > 0.01) h.moveTo(cx, cy).arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2).lineTo(cx, cy).fill({ color: col, alpha: 0.95 });
+      h.circle(cx, cy, R + 1).stroke({ width: late ? 3.5 : 2, color: late ? DANGER_HOT : 0xffe7b0, alpha: late ? pulse : 0.65 });
       // ground ring around the candle's foot follows the same clock
-      h.ellipse(e.x, e.y, 30, 12).stroke({ width: 2, color: col, alpha: 0.25 + (late ? 0.35 * pulse : 0) });
-      // the glow of the flame swells through the hymn
+      h.ellipse(e.x, e.y, 30, 12).stroke({ width: late ? 3 : 2, color: col, alpha: 0.3 + (late ? 0.5 * pulse : 0) });
+      this.pointer(h, cull, e.x, e.y - 60, p, w, pulse, col);
+      // the glow of the flame swells through the hymn, and turns cold at its end
       let gl = this.candleGlows.get(e.id);
       if (!gl) {
         gl = new Sprite(at.get('glow'));
         gl.anchor.set(0.5);
         gl.blendMode = 'add';
-        gl.tint = FLAME;
         this.ctx.layers.add.addChild(gl);
         this.candleGlows.set(e.id, gl);
       }
+      gl.tint = late ? lerpColor(FLAME, DANGER, Math.min(1, w * 2)) : FLAME;
       gl.position.set(e.x, e.y - 66);
-      gl.scale.set((1.4 + p * 1.6) * (0.95 + Math.sin(time * 13 + e.id) * 0.05));
+      gl.scale.set((1.4 + p * 1.6 + w * 1.6) * (0.95 + Math.sin(time * 13 + e.id) * 0.05));
       gl.alpha = 0.35 + p * 0.35;
       // notes of the hymn rising
       const nt = (this.noteT.get(e.id) ?? 0) - dt;
@@ -245,6 +294,8 @@ class AbbessView implements LevelView<AbbessArena> {
         this.noteT.delete(id);
       }
     }
+
+    this.drawBeams(dt);
 
     // flying flames and streams of light
     for (let i = this.movers.length - 1; i >= 0; i--) {
@@ -285,6 +336,89 @@ class AbbessView implements LevelView<AbbessArena> {
         this.melt = null;
         this.hideBoss();
       }
+    }
+  }
+
+  /**
+   * A candle in the last seconds of its hymn: its flame stands up tall and
+   * violet, a ring closes on it, and its gaze falls on Wick (a dotted line
+   * that already stops at any pew between them).
+   */
+  private warnCandle(g: Graphics, sim: Sim, e: Enemy, w: number, ray: number, pulse: number): void {
+    const x = e.x;
+    const y = e.y - 64;
+    const big = 9 + w * 11 + pulse * 2;
+    g.poly(flamePath(x, y, big + 3, 0, -1)).fill({ color: INK, alpha: 0.6 });
+    g.poly(flamePath(x, y, big, 0, -1)).fill({ color: DANGER, alpha: 0.95 });
+    g.poly(flamePath(x, y + 1, big * 0.55, 0, -1)).fill({ color: DANGER_HOT, alpha: 0.95 });
+    if (ray >= 0) return;
+    const ring = 26 + (1 - w) * 74;
+    g.circle(x, y, ring).stroke({ width: 6, color: INK, alpha: 0.4 * w + 0.15 });
+    g.circle(x, y, ring).stroke({ width: 3, color: DANGER_HOT, alpha: 0.35 + 0.6 * w });
+    // the gaze
+    const h = sim.hero;
+    const cut = pewCut(e.x, e.y, h.x, h.y);
+    const dx = (h.x - e.x) * cut;
+    const dy = (h.y - e.y) * cut;
+    const len = Math.hypot(dx, dy);
+    if (len < 60) return;
+    const G = this.waxG;
+    for (let d = 34; d < len - 16; d += 20) G.circle(e.x + (dx / len) * d, e.y + (dy / len) * d, 3.6).fill({ color: DANGER_HOT, alpha: 0.35 + 0.5 * w });
+  }
+
+  /** A lit candle out of the frame: a small flame at the frame's edge, leaning toward it, inside its clock. */
+  private pointer(g: Graphics, cull: Cull, x: number, y: number, p: number, w: number, pulse: number, col: number): void {
+    const o = this.ctx.renderer.toScreen(0, 0);
+    const k = 1 / (this.ctx.renderer.toScreen(1, 0).x - o.x); // world units in one screen pixel
+    const x0 = cull.camX - (cull.hw - 70);
+    const x1 = cull.camX + (cull.hw - 70);
+    const y0 = cull.camY - (cull.top - 110);
+    const y1 = cull.camY + (cull.bot - 70);
+    if (x > x0 + 6 * k && x < x1 - 6 * k && y > y0 + (EDGE.top - 60) * k && y < y1 + 22 * k) return;
+    let px = Math.max(x0 + EDGE.side * k, Math.min(x1 - EDGE.side * k, x));
+    let py = Math.max(y0 + EDGE.top * k, Math.min(y1 - EDGE.bottom * k, y));
+    for (let i = 0; i < this.spots.length; i += 2) {
+      if (Math.hypot(this.spots[i] - px, this.spots[i + 1] - py) > 50 * k) continue;
+      // slide along the edge it is on
+      if (px > x0 + (EDGE.side + 1) * k && px < x1 - (EDGE.side + 1) * k) px = this.spots[i] + (px >= this.spots[i] ? 50 : -50) * k;
+      else py = this.spots[i + 1] + (py >= this.spots[i + 1] ? 50 : -50) * k;
+    }
+    this.spots.push(px, py);
+    const d = Math.hypot(x - px, y - py) || 1;
+    const ux = (x - px) / d;
+    const uy = (y - py) / d;
+    const R = (17 + w * 5 * (0.6 + 0.4 * pulse)) * k;
+    if (w > 0) g.circle(px, py, R + (3 + (1 - w) * 26) * k).stroke({ width: 2.5 * k, color: DANGER_HOT, alpha: 0.3 + 0.6 * w });
+    g.circle(px, py, R + 3 * k).fill({ color: INK, alpha: 0.9 });
+    // a small beak, so the direction reads at a glance
+    const b = R + 3 * k;
+    g.poly([px + ux * (b + 9 * k), py + uy * (b + 9 * k), px + ux * b * 0.8 - uy * b * 0.55, py + uy * b * 0.8 + ux * b * 0.55, px + ux * b * 0.8 + uy * b * 0.55, py + uy * b * 0.8 - ux * b * 0.55]).fill({ color: w > 0 ? DANGER_HOT : col, alpha: 0.95 });
+    g.circle(px, py, R).stroke({ width: 3.5 * k, color: 0x4a3526, alpha: 1 });
+    if (p > 0.01) g.moveTo(px, py - R).arc(px, py, R, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2).stroke({ width: 4 * k, color: col, alpha: 1 });
+    const s = (7.5 + w * 2.5 * pulse) * k;
+    g.poly(flamePath(px, py + 4 * k, s, 0, -1)).fill({ color: w > 0 ? DANGER : FLAME, alpha: 1 });
+    g.poly(flamePath(px, py + 5 * k, s * 0.5, 0, -1)).fill({ color: w > 0 ? DANGER_HOT : 0xfff1b8, alpha: 1 });
+  }
+
+  /** The Vesper ray itself: cold light down the marked line, breaking on whatever stopped it. */
+  private drawBeams(dt: number): void {
+    const g = this.beamG;
+    g.clear();
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i];
+      b.t += dt;
+      const u = b.t / 0.38;
+      if (u >= 1) {
+        this.beams.splice(i, 1);
+        continue;
+      }
+      const f = 1 - u;
+      const w = AB.rayHalf * 2;
+      g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * (0.7 + 0.3 * f), color: DANGER, alpha: 0.55 * f });
+      g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * 0.55 * f, color: DANGER_HOT, alpha: 0.8 * f });
+      g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * 0.22 * f, color: 0xffffff, alpha: f });
+      g.moveTo(b.x, b.y - 64).lineTo(b.x, b.y).stroke({ width: 14 * f, color: DANGER_HOT, alpha: 0.7 * f, cap: 'round' });
+      g.circle(b.x2, b.y2, 14 + u * 30).stroke({ width: 5 * f, color: DANGER_HOT, alpha: f });
     }
   }
 
@@ -382,21 +516,98 @@ class AbbessView implements LevelView<AbbessArena> {
   }
 
   drawHazard(g: Graphics, z: Hazard, p: number, time: number): boolean {
-    if (z.kind !== HZ.snuff) return false;
-    // the snuff circle closes in like a breath drawn: rings collapse toward her
     const pulse = 0.75 + Math.sin(time * 16) * 0.25;
     const late = p > 0.7;
-    g.circle(z.x, z.y, z.r).fill({ color: DANGER, alpha: 0.1 + p * 0.08 });
+    if (z.kind === HZ.ray) {
+      this.drawRay(g, z, p, time, pulse);
+      return true;
+    }
+    if (z.kind === HZ.drip) {
+      // a dark seam and a thicker tint under the shared circle, so it holds over pews and flagstones alike
+      g.circle(z.x, z.y, z.r).fill({ color: DANGER, alpha: 0.12 });
+      g.circle(z.x, z.y, z.r).stroke({ width: 7, color: INK, alpha: 0.5 });
+      return false;
+    }
+    if (z.kind === HZ.trail) {
+      const d = Math.hypot(z.x2 - z.x, z.y2 - z.y) || 1;
+      const nx = (-(z.y2 - z.y) / d) * z.r;
+      const ny = ((z.x2 - z.x) / d) * z.r;
+      g.poly([z.x + nx, z.y + ny, z.x2 + nx, z.y2 + ny, z.x2 - nx, z.y2 - ny, z.x - nx, z.y - ny]);
+      g.fill({ color: DANGER, alpha: 0.1 }).stroke({ width: 6, color: INK, alpha: 0.5 });
+      // wax already seething along it: this lane is hers, and no pew will stop it
+      for (let j = 0; j * 26 < d * p; j++) {
+        const q = (j * 26 + 13) / d;
+        if (q > 1) break;
+        const o = Math.sin(j * 12.9) * 0.72;
+        const b = (time * 1.6 + j * 0.37) % 1;
+        g.circle(z.x + (z.x2 - z.x) * q + nx * o, z.y + (z.y2 - z.y) * q + ny * o, 3 + b * 6).fill({ color: WAX_BODY, alpha: 0.75 * (1 - b) });
+      }
+      return false;
+    }
+    if (z.kind !== HZ.snuff) return false;
+    // the snuff circle closes in like a breath drawn: rings collapse toward her
+    g.circle(z.x, z.y, z.r).fill({ color: DANGER, alpha: 0.12 + p * 0.1 });
     for (let k = 0; k < 3; k++) {
       const q = 1 - (((time * 0.9 + k / 3) % 1));
       g.circle(z.x, z.y, Math.max(2, z.r * q)).stroke({ width: 2, color: DANGER_HOT, alpha: 0.35 * q });
     }
     g.circle(z.x, z.y, Math.max(1, z.r * p)).stroke({ width: 1.5, color: DANGER_HOT, alpha: 0.5 });
-    g.circle(z.x, z.y, z.r).stroke({ width: late ? 3.5 : 2.5, color: late ? DANGER_HOT : DANGER, alpha: 0.75 + 0.25 * pulse });
+    g.circle(z.x, z.y, z.r).stroke({ width: 7, color: INK, alpha: 0.5 });
+    g.circle(z.x, z.y, z.r).stroke({ width: late ? 4 : 3, color: late ? DANGER_HOT : DANGER, alpha: 0.75 + 0.25 * pulse });
     return true;
   }
 
-  event(ev: SimEvent, _sim: Sim, low: boolean): boolean {
+  /**
+   * A Vesper ray on its way: a violet lane that fills from the candle. Where a
+   * pew stops it, the lane breaks on the wood, the pew lights up in lamp gold
+   * and the floor behind it stays warm: that is where to stand.
+   */
+  private drawRay(g: Graphics, z: Hazard, p: number, time: number, pulse: number): void {
+    const late = p > 0.7;
+    const dx = z.x2 - z.x;
+    const dy = z.y2 - z.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy * z.r;
+    const ny = ux * z.r;
+    const quad = (f: number): number[] => [z.x + nx, z.y + ny, z.x + dx * f + nx, z.y + dy * f + ny, z.x + dx * f - nx, z.y + dy * f - ny, z.x - nx, z.y - ny];
+    const pew = pewAt(z.x2, z.y2);
+    if (pew) {
+      // shelter: the strip of floor the pew keeps the ray from
+      const depth = Math.min(150, Math.max(0, -(z.x2 * ux + z.y2 * uy) + Math.sqrt(Math.max(0, (z.x2 * ux + z.y2 * uy) ** 2 - (z.x2 * z.x2 + z.y2 * z.y2 - AB.arenaR * AB.arenaR)))));
+      for (let k = 0; k < 3; k++) {
+        const d = (depth * (k + 1)) / 3;
+        g.poly([z.x2 + nx, z.y2 + ny, z.x2 + ux * d + nx, z.y2 + uy * d + ny, z.x2 + ux * d - nx, z.y2 + uy * d - ny, z.x2 - nx, z.y2 - ny]).fill({ color: SHELTER, alpha: 0.07 });
+      }
+    }
+    g.poly(quad(1)).fill({ color: DANGER, alpha: 0.18 });
+    g.poly(quad(p)).fill({ color: DANGER, alpha: 0.24 + (late ? 0.12 * pulse : 0) });
+    for (let d = 30 + ((time * 220) % 46); d < len - 10; d += 46) {
+      const cx = z.x + ux * d;
+      const cy = z.y + uy * d;
+      g.moveTo(cx - ux * 9 + nx * 0.55, cy - uy * 9 + ny * 0.55)
+        .lineTo(cx + ux * 5, cy + uy * 5)
+        .lineTo(cx - ux * 9 - nx * 0.55, cy - uy * 9 - ny * 0.55);
+    }
+    g.stroke({ width: 3, color: DANGER_HOT, alpha: 0.6 });
+    g.poly(quad(1)).stroke({ width: 7, color: INK, alpha: 0.55, join: 'round' });
+    g.poly(quad(1)).stroke({ width: late ? 4 : 3, color: late ? DANGER_HOT : DANGER, alpha: 0.8 + 0.2 * pulse, join: 'round' });
+    if (!pew) return;
+    // the pew holds: its outline in gold, a bright lip and sparks where the lane breaks on it
+    g.roundRect(pew.x0 - 4, pew.y1 - 44, pew.x1 - pew.x0 + 8, 48, 5).stroke({ width: 7, color: INK, alpha: 0.5 });
+    g.roundRect(pew.x0 - 4, pew.y1 - 44, pew.x1 - pew.x0 + 8, 48, 5).stroke({ width: 3, color: SHELTER, alpha: 0.6 + 0.4 * pulse });
+    g.moveTo(z.x2 + nx * 1.25, z.y2 + ny * 1.25).lineTo(z.x2 - nx * 1.25, z.y2 - ny * 1.25).stroke({ width: 6, color: SHELTER, alpha: 1, cap: 'round' });
+    for (let k = -2; k <= 2; k++) {
+      const a = Math.atan2(-uy, -ux) + k * 0.5;
+      const r0 = 10 + pulse * 3;
+      const r1 = r0 + 9 + p * 9;
+      g.moveTo(z.x2 + Math.cos(a) * r0, z.y2 + Math.sin(a) * r0).lineTo(z.x2 + Math.cos(a) * r1, z.y2 + Math.sin(a) * r1);
+    }
+    g.stroke({ width: 3, color: SHELTER, alpha: 0.9, cap: 'round' });
+  }
+
+  event(ev: SimEvent, _sim: Sim, low: boolean, calm: boolean): boolean {
     const fx = this.ctx.fx;
     const at = this.ctx.atlas;
     const R = this.ctx.renderer;
@@ -408,7 +619,7 @@ class AbbessView implements LevelView<AbbessArena> {
     }
     if (ev.t === 'death' && ev.kind === BOSS_KIND) {
       this.melt = { x: ev.x, y: ev.y, t: 0, face: this.boss.scale.x < 0 ? -1 : 1 };
-      fx.screenFlash(0.25, GOLD, ev.x, ev.y - 100);
+      if (!calm) fx.screenFlash(0.25, GOLD, ev.x, ev.y - 100);
       R.shake(6, 0.4);
       return true;
     }
@@ -421,7 +632,10 @@ class AbbessView implements LevelView<AbbessArena> {
     if (ev.t === 'hazardHit') {
       switch (ev.kind) {
         case HZ.ray:
-          fx.beamFire(ev.x, ev.y - 60, ev.x2, ev.y2, AB.rayHalf * 2, low);
+          this.beams.push({ x: ev.x, y: ev.y, x2: ev.x2, y2: ev.y2, t: 0 });
+          fx.burst(ev.x2, ev.y2, low ? 5 : 14, DANGER_HOT, 220, 0.35, 1.2);
+          // stopped by a pew: gold splinters fly from the wood
+          if (pewAt(ev.x2, ev.y2)) fx.burst(ev.x2, ev.y2 - 10, low ? 4 : 10, SHELTER, 170, 0.5, 1.1, 320);
           R.shake(3, 0.15);
           return true;
         case HZ.drip:
@@ -451,6 +665,10 @@ class AbbessView implements LevelView<AbbessArena> {
       case 'abKindle':
         // a flame leaps from her raised hands to the sconce
         this.mover('glow', ev.x, ev.y - 170, ev.a, ev.b - 66, ev.c, FLAME, 120, 0.7, 0.45);
+        return true;
+      case 'abLast':
+        // the last seconds of the hymn: a cold flash at the wick
+        fx.tween(at.get('ring'), ev.x, ev.y - 66, 0.45, DANGER_HOT, 0.2, 1.4, 1, 0, 1);
         return true;
       case 'abLit':
         fx.ring(ev.x, ev.y - 40, 46, GOLD, 0.4);
@@ -510,6 +728,8 @@ class AbbessView implements LevelView<AbbessArena> {
     this.movers.length = 0;
     this.waxG.destroy();
     this.hymnG.destroy();
+    this.beamG.destroy();
+    this.beams.length = 0;
     this.boss.destroy();
     this.puddle.destroy();
     this.crownGlow.destroy();

@@ -323,17 +323,7 @@ describe('the Tallow Abbess: every pattern can be dodged by walking alone', () =
         const { sim, f } = setup(seed, 'storm', 40);
         sim.hero.skills.length = 0;
         const fl = ids.length ? forceLoop(f, ids) : undefined;
-        let last = 0;
-        const hist: string[] = [];
-        const each = () => {
-          fl?.();
-          hist.push(`${sim.time.toFixed(2)} h(${sim.hero.x.toFixed(0)},${sim.hero.y.toFixed(0)}) b(${f.ctx.boss!.x.toFixed(0)},${f.ctx.boss!.y.toFixed(0)}) ` + sim.hazards.map((z) => `${z.kind}${z.shape[0]}(${z.x.toFixed(0)},${z.y.toFixed(0)}${z.shape === 'line' ? '>' + z.x2.toFixed(0) + ',' + z.y2.toFixed(0) : ''} r${z.r} ${(z.warn - z.t).toFixed(2)})`).join(' '));
-          if (hist.length > 50) hist.shift();
-          if (process.env.DBG && sim.stats.damageTaken > last) {
-            last = sim.stats.damageTaken;
-            console.log(name, seed, '\n' + hist.slice(-40).filter((_, i) => i % 3 === 0).join('\n'));
-          }
-        };
+        const each = () => fl?.();
         run(sim, 50, dodge, undefined, each);
         if (ids.length) for (const id of ids) expect(f.ctx.brain!.log.filter((x) => x === id).length, id).toBeGreaterThanOrEqual(6);
         expect(sim.stats.damageTaken, `${name} seed ${seed}: ${JSON.stringify(sim.stats.takenBy)}`).toBe(0);
