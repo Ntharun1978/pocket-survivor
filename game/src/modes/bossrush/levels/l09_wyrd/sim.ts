@@ -85,6 +85,13 @@ export const W = {
   // together (phase 3)
   countBeat: 0.4,
   togetherDartWarn: 1.0,
+  // before a turn of her own a sister comes this close to Wick, so she is in the frame when she acts
+  near: 250,
+  nearSpeed: [260, 360, 260],
+  // before the count of a together-turn the three walk to places this far from their middle
+  spreadR: 200,
+  spreadSpeed: 340,
+  spreadMin: 0.45,
 };
 
 export const SIS_B = 0;
@@ -160,6 +167,16 @@ export interface Weave {
   k: number;
 }
 
+/** Phase 3, before the count: the three walk to separate places around Wick. */
+export interface Spread {
+  t: number;
+  rot: number;
+  /** Which corner each sister takes. */
+  order: [number, number, number];
+  /** Where each sister is going (follows Wick until they have arrived). */
+  at: [number, number][];
+}
+
 export interface WyrdState {
   sim: Sim;
   anchor: Enemy | null;
@@ -177,6 +194,11 @@ export interface WyrdState {
   defeated: boolean;
   /** Last sister struck (the fall happens there). */
   lastHit: number;
+  /** A sister walking in before her own turn (-1 nobody). */
+  walk: number;
+  spread: Spread | null;
+  /** When the attack proper began, on the attack's clock (after the walking). */
+  t0: number;
   /** Attack-local memory. */
   step: number;
   k: number;
@@ -217,6 +239,9 @@ export function initArena(sim: Sim): WyrdState {
     phase: 1,
     defeated: false,
     lastHit: 0,
+    walk: -1,
+    spread: null,
+    t0: 0,
     step: 0,
     k: 0,
     aim: 0,
@@ -428,24 +453,19 @@ function dashTo(c: WC, si: Sister, tx: number, ty: number): void {
   si.actT = 0;
 }
 
-function threadPair(a: WyrdState, sim: Sim, allowS: boolean): [number, number] | null {
+/** The pairs of sisters a new thread could join, the one passing closest to Wick first. */
+function threadPairs(a: WyrdState, sim: Sim, allowS: boolean): [number, number][] {
   const pairs: [number, number][] = allowS ? [[SIS_B, SIS_M], [SIS_S, SIS_M], [SIS_B, SIS_S]] : [[SIS_B, SIS_M]];
   const h = sim.hero;
-  let best: [number, number] | null = null;
-  let bd = Infinity;
-  for (const [i, j] of pairs) {
-    const p = a.sis[i].e;
-    const q = a.sis[j].e;
-    const len = Math.hypot(p.x - q.x, p.y - q.y);
-    if (len < 150 || len > 900) continue;
-    if (a.threads.some((t) => (t.a === i && t.b === j) || (t.a === j && t.b === i))) continue;
-    const d = distToSegment(h.x, h.y, p.x, p.y, q.x, q.y);
-    if (d < bd) {
-      bd = d;
-      best = [i, j];
-    }
-  }
-  return best;
+  const far = ([i, j]: [number, number]): number => distToSegment(h.x, h.y, a.sis[i].e.x, a.sis[i].e.y, a.sis[j].e.x, a.sis[j].e.y);
+  return pairs
+    .filter(([i, j]) => {
+      const p = a.sis[i].e;
+      const q = a.sis[j].e;
+      const len = Math.hypot(p.x - q.x, p.y - q.y);
+      return len >= 150 && len <= 900 && !a.threads.some((t) => (t.a === i && t.b === j) || (t.a === j && t.b === i));
+    })
+    .sort((p, q) => far(p) - far(q));
 }
 
 function threadLine(sim: Sim, a: WyrdState, i: number, j: number): void {
@@ -479,7 +499,52 @@ function stringThread(c: WC, i: number, j: number, x1: number, y1: number, x2: n
 
 // ----------------------------------------------------------------- attacks
 
-const ATTACKS: BossAttack<WyrdState>[] = [
+/**
+ * A sister's own turn, begun only once she stands near Wick: crowned, she walks
+ * in first (nothing is marked yet), then the attack runs on its own clock.
+ */
+function walkInFirst(who: number, atk: BossAttack<WyrdState>): BossAttack<WyrdState> {
+  return {
+    ...atk,
+    begin(c) {
+      atk.begin(c);
+      c.s.walk = who;
+      c.s.sis[who].act = 0;
+    },
+    tick(c, dt, t) {
+      const { sim, s: a } = c;
+      if (a.walk === who) {
+        const si = a.sis[who];
+        const h = sim.hero;
+        const dx = h.x - si.e.x;
+        const dy = h.y - si.e.y;
+        const d = Math.hypot(dx, dy) || 1;
+        si.ang = Math.atan2(dy, dx);
+        if (d > W.near + 1) {
+          // the longer it takes the faster she comes: nobody outruns her for long, and no frost holds her for ever
+          const to: [number, number] = [h.x - (dx / d) * W.near, h.y - (dy / d) * W.near];
+          stride(si.e, to[0], to[1], W.nearSpeed[who] + 260 * t, dt, t > 2);
+          return false;
+        }
+        a.walk = -1;
+        a.t0 = t;
+        si.act = 1;
+        si.actT = 0;
+      }
+      return atk.tick(c, dt, t - a.t0);
+    },
+  };
+}
+
+function stride(e: Enemy, tx: number, ty: number, speed: number, dt: number, unstoppable: boolean): void {
+  if (!unstoppable) return steer(e, tx, ty, speed, dt);
+  const d = Math.hypot(tx - e.x, ty - e.y) || 1;
+  const step = Math.min(d, speed * dt);
+  e.x += ((tx - e.x) / d) * step;
+  e.y += ((ty - e.y) / d) * step;
+}
+
+const TURNS: BossAttack<WyrdState>[] = [
   {
     // Brannoch lifts the stone hammer and brings it down along a marked lane in front of her
     id: 'slam',
@@ -577,7 +642,7 @@ const ATTACKS: BossAttack<WyrdState>[] = [
       const { sim, s: a } = c;
       const m = a.sis[SIS_M];
       if (a.step === 0 && t >= W.threadWind) {
-        const pair = threadPair(a, sim, a.phase >= 2);
+        const pair = threadPairs(a, sim, a.phase >= 2)[0];
         if (pair) {
           threadLine(sim, a, pair[0], pair[1]);
           m.act = 4;
@@ -754,11 +819,22 @@ const ATTACKS: BossAttack<WyrdState>[] = [
         s.busy = true;
         s.act = 0;
       }
+      // the last count's thread frays as they take new places: each count strings its own
+      for (const th of a.threads) mev(c.sim, 'wyrd_fray', (th.x1 + th.x2) / 2, (th.y1 + th.y2) / 2, th.id);
+      a.threads.length = 0;
+      a.spread = takePlaces(a, c.sim);
+      mev(c.sim, 'wyrd_spread', c.sim.hero.x, c.sim.hero.y);
     },
-    tick(c, _dt, t) {
+    tick(c, dt, clock) {
       const { sim, s: a } = c;
       const h = sim.hero;
       const [B, S, M] = a.sis;
+      if (a.spread) {
+        if (!walkToPlaces(a, sim, dt)) return false;
+        a.spread = null;
+        a.t0 = clock;
+      }
+      const t = clock - a.t0;
       // the count: one, two, three
       const beat = Math.min(3, Math.floor(t / W.countBeat) + 1);
       if (a.step < 3 && beat > a.count && beat <= 3) {
@@ -819,6 +895,69 @@ const ATTACKS: BossAttack<WyrdState>[] = [
   },
 ];
 
+const WALKS: Record<string, number> = { slam: SIS_B, quake: SIS_B, dart: SIS_S, thread: SIS_M };
+const ATTACKS = TURNS.map((atk) => (atk.id in WALKS ? walkInFirst(WALKS[atk.id], atk) : atk));
+
+// ------------------------------------------------- places around Wick (phase 3)
+
+/** The three corners around Wick for a turn `rot`. By the rim their middle stays inside and Wick faces one side of it. */
+function places(sim: Sim, sp: { rot: number }): { at: [number, number][]; off: number } {
+  const h = sim.hero;
+  const [cx, cy] = clampIn(h.x, h.y, R - 56 - W.spreadR);
+  const off = Math.hypot(h.x - cx, h.y - cy);
+  const third = (Math.PI * 2) / 3;
+  if (off > 30) {
+    const out = Math.atan2(h.y - cy, h.x - cx) + third / 2;
+    sp.rot = out + Math.round((sp.rot - out) / third) * third;
+  }
+  const at: [number, number][] = [];
+  for (let i = 0; i < 3; i++) at.push([cx + Math.cos(sp.rot + i * third) * W.spreadR, cy + Math.sin(sp.rot + i * third) * W.spreadR]);
+  return { at, off };
+}
+
+/** Chooses who goes where: the least walking. */
+function takePlaces(a: WyrdState, sim: Sim): Spread {
+  let best: Spread | null = null;
+  let bc = Infinity;
+  for (let k = 0; k < 8; k++) {
+    const sp = { rot: (k / 8) * ((Math.PI * 2) / 3) };
+    const { at } = places(sim, sp);
+    for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] as [number, number, number][]) {
+      let cost = 0;
+      for (let i = 0; i < 3; i++) cost += Math.hypot(a.sis[i].e.x - at[order[i]][0], a.sis[i].e.y - at[order[i]][1]) ** 2;
+      if (cost < bc - 1e-6) {
+        bc = cost;
+        best = { t: 0, rot: sp.rot, order, at: order.map((o) => at[o]) };
+      }
+    }
+  }
+  return best!;
+}
+
+/** Walks the three to their places, which follow Wick. True once all of them stand there. */
+function walkToPlaces(a: WyrdState, sim: Sim, dt: number): boolean {
+  const sp = a.spread!;
+  sp.t += dt;
+  const h = sim.hero;
+  const { at, off } = places(sim, sp);
+  // the corner across the room is Murrin's: a hammer or a needle would not reach him from there
+  if (off > 120) {
+    for (const i of [SIS_B, SIS_S]) {
+      const [x, y] = at[sp.order[i]];
+      if (Math.hypot(x - h.x, y - h.y) > W.spreadR + off - 1) [sp.order[i], sp.order[SIS_M]] = [sp.order[SIS_M], sp.order[i]];
+    }
+  }
+  let there = sp.t >= W.spreadMin;
+  for (let i = 0; i < 3; i++) {
+    const si = a.sis[i];
+    const [x, y] = (sp.at[i] = at[sp.order[i]]);
+    stride(si.e, x, y, W.spreadSpeed + 300 * sp.t, dt, sp.t > 2);
+    si.ang = Math.atan2(h.y - si.e.y, h.x - si.e.x);
+    if (Math.hypot(si.e.x - x, si.e.y - y) > 4) there = false;
+  }
+  return there;
+}
+
 /** Strips a slam from Brannoch at angle `ang` would cover. */
 function slamStrip(b: Enemy, ang: number): Strip {
   const ux = Math.cos(ang);
@@ -828,8 +967,8 @@ function slamStrip(b: Enemy, ang: number): Strip {
 
 /**
  * Plans a together-turn: Brannoch's slam at the hero, Síle's dart through or
- * beside him, Murrin's thread between the other two. Pieces are moved or
- * dropped until a spot the hero can reach in time is clear of all of them.
+ * beside him, Murrin's thread between two of them. Pieces are moved (and only
+ * then dropped) until a spot the hero can reach in time is clear of all of them.
  */
 export function planTogether(c: WC): void {
   const { sim, s: a } = c;
@@ -838,8 +977,7 @@ export function planTogether(c: WC): void {
   // time to get clear: the earliest of the three lands after togetherDartWarn (thread 1.0, dart 1.0, slam 1.1)
   const reach = h.speed * (Math.min(W.togetherDartWarn, W.threadWarn) - 0.25);
   const slamA = Math.atan2(h.y - B.e.y, h.x - B.e.x);
-  const pair = threadPair(a, sim, true);
-  const threadOpts: ([number, number] | null)[] = pair ? [pair, null] : [null];
+  const threadOpts: ([number, number] | null)[] = [...threadPairs(a, sim, true), null];
   const sides = [0, 60, -60, 110, -110];
   for (const th of threadOpts) {
     for (const side of sides) {
@@ -1176,6 +1314,8 @@ export function onDefeat(c: LevelCtx<WyrdState>): void {
   a.crown = -1;
   a.count = 0;
   a.weave = null;
+  a.spread = null;
+  a.walk = -1;
   for (const th of a.threads) mev(c.sim, 'wyrd_cut', (th.x1 + th.x2) / 2, (th.y1 + th.y2) / 2, th.id, -1);
   a.threads.length = 0;
   a.needles.length = 0;

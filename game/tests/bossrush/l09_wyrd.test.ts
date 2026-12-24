@@ -360,27 +360,94 @@ describe('The Wyrd Three: avoidable (a player who only moves takes no damage)', 
     }
   });
 
-  it('every together-turn leaves a reachable safe spot (planner check)', () => {
+  it('together: they stand apart around Wick before the count, all three act, and a reachable safe spot is left', () => {
     let turns = 0;
-    for (const seed of [8, 9, 10]) {
-      const { sim, f, a } = fight(seed);
-      sim.hero.skills.length = 0;
-      sim.hero.maxHp = sim.hero.hp = 1e9;
-      f.ctx.boss!.hp = f.ctx.boss!.maxHp * 0.3;
-      const brain = f.ctx.brain!;
-      let seen = 0;
-      for (let i = 0; i < 40 * 60; i++) {
-        sim.step(DT, botInput(sim));
-        if (brain.current?.id === 'together' && a.step === 1 && seen !== brain.log.length) {
-          seen = brain.log.length;
-          turns++;
-          const strips: Strip[] = sim.hazards.map((z) => ({ x1: z.x, y1: z.y, x2: z.x2, y2: z.y2, r: z.r }));
-          const reach = sim.hero.speed * (W.togetherDartWarn - 0.25);
-          expect(safeSpot(a, sim.hero.x, sim.hero.y, strips, reach)).not.toBeNull();
+    let falls = 0;
+    // walkers: the bot, one who keeps to the rim, one who runs from side to side, one who stands still
+    const walk = [
+      (sim: Sim) => botInput(sim),
+      (sim: Sim): Input => {
+        const t = Math.atan2(sim.hero.y, sim.hero.x);
+        return { mx: Math.cos(t) * 0.5 - Math.sin(t), my: Math.sin(t) * 0.5 + Math.cos(t) };
+      },
+      (sim: Sim): Input => ({ mx: Math.sin(sim.time * 0.5) > 0 ? 1 : -1, my: 0.2 }),
+      (): Input => ({ mx: 0, my: 0 }),
+    ];
+    for (const [w, go] of walk.entries()) {
+      for (const seed of [8, 9, 10]) {
+        const { sim, f, a } = fight(seed);
+        sim.hero.skills.length = 0;
+        sim.hero.maxHp = sim.hero.hp = 1e9;
+        f.ctx.boss!.hp = f.ctx.boss!.maxHp * 0.3;
+        const brain = f.ctx.brain!;
+        let counted = -1;
+        let marked = -1;
+        let begun = -1;
+        let at = 0;
+        const tag = `walker ${w} seed ${seed}`;
+        for (let i = 0; i < 40 * 60; i++) {
+          sim.step(DT, go(sim));
+          const n = brain.log.length;
+          if (brain.current?.id !== 'together') continue;
+          if (begun !== n) {
+            begun = n;
+            at = sim.time;
+          }
+          if (a.count === 0 && a.step === 0) expect(sim.hazards.length, `${tag}: nothing is marked while they walk`).toBe(0);
+          if (a.count === 1 && counted !== n) {
+            // the count begins: three separate places, all inside, none on top of Wick, reached without dawdling
+            counted = n;
+            expect(sim.time - at, tag).toBeLessThan(2.5);
+            for (let p = 0; p < 3; p++) {
+              const e = a.sis[p].e;
+              const q = a.sis[(p + 1) % 3].e;
+              expect(Math.hypot(e.x - q.x, e.y - q.y), tag).toBeGreaterThanOrEqual(260);
+              expect(Math.hypot(e.x, e.y), tag).toBeLessThanOrEqual(R - 36);
+              expect(Math.hypot(e.x - sim.hero.x, e.y - sim.hero.y), tag).toBeGreaterThan(120);
+              expect(Math.hypot(e.x - sim.hero.x, e.y - sim.hero.y), tag).toBeLessThan(460);
+            }
+          }
+          if (a.step === 1 && marked !== n) {
+            marked = n;
+            turns++;
+            expect(counted, tag).toBe(n);
+            expect(sim.hazards.map((z) => z.kind).sort(), tag).toEqual([HZ.slam, HZ.dart, HZ.thread]);
+            const strips: Strip[] = sim.hazards.map((z) => ({ x1: z.x, y1: z.y, x2: z.x2, y2: z.y2, r: z.r }));
+            const reach = sim.hero.speed * (W.togetherDartWarn - 0.25);
+            expect(safeSpot(a, sim.hero.x, sim.hero.y, strips, reach), tag).not.toBeNull();
+          }
         }
+        falls += sim.stats.extra.wyrdPlanFallback ?? 0;
       }
     }
-    expect(turns).toBeGreaterThan(5);
+    console.log(`[wyrd] together-turns checked: ${turns}`);
+    expect(turns).toBeGreaterThan(30);
+    expect(falls).toBe(0);
+  });
+
+  it('a sister comes near Wick before a turn of her own, however far off he is', () => {
+    for (const [id, who, phase] of [['slam', 0, 1], ['dart', 1, 1], ['thread', 2, 1], ['quake', 0, 2]] as [string, number, number][]) {
+      for (const run of [0, 1]) {
+        const { sim, f, a } = fight(12);
+        sim.hero.skills.length = 0;
+        sim.hero.maxHp = sim.hero.hp = 1e9;
+        const boss = f.ctx.boss!;
+        const brain = f.ctx.brain!;
+        for (let i = 0; i < 3.2 * 60; i++) sim.step(DT, { mx: 0, my: 0 });
+        boss.hp = boss.maxHp * (phase === 1 ? 0.99 : 0.6);
+        // far south, against the rim (and running along it the second time)
+        sim.hero.x = 0;
+        sim.hero.y = R - 30;
+        sim.hazards.length = 0;
+        brain.interrupt(0);
+        brain.force(id);
+        let i = 0;
+        for (; i < 5 * 60 && sim.hazards.length === 0; i++) sim.step(DT, { mx: run, my: 0.3 * run });
+        const e = a.sis[who].e;
+        expect(sim.hazards.length, `${id} is marked within ${(i / 60).toFixed(1)} s`).toBeGreaterThan(0);
+        expect(Math.hypot(e.x - sim.hero.x, e.y - sim.hero.y), id).toBeLessThan(320);
+      }
+    }
   });
 });
 
