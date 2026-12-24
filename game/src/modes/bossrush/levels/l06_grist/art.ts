@@ -980,7 +980,8 @@ export function paintStone(inner: boolean, scale: number): HTMLCanvasElement {
       c.stroke();
     }
   }
-  // the six master furrows (the grooves that flare): deep, with a lit bevel
+  // the six master furrows (the grooves that flare): deep, with a lit bevel.
+  // Cold grey-brown, packed with ash: nothing on the bare stone may look alight
   for (let k = 0; k < 6; k++) {
     const a = Math.PI / 6 + (k / 6) * TAU;
     const ux = Math.cos(a);
@@ -993,13 +994,13 @@ export function paintStone(inner: boolean, scale: number): HTMLCanvasElement {
     c.moveTo(ux * s, uy * s);
     c.lineTo(ux * e, uy * e);
     c.lineWidth = 30;
-    c.strokeStyle = withAlpha(GP.char1, 0.5);
+    c.strokeStyle = withAlpha(GP.stone0, 0.5);
     c.stroke();
     c.lineWidth = 20;
-    c.strokeStyle = GP.char1;
+    c.strokeStyle = '#4a4138';
     c.stroke();
-    c.lineWidth = 8;
-    c.strokeStyle = withAlpha(GP.ember0, 0.5);
+    c.lineWidth = 9;
+    c.strokeStyle = '#5d5348';
     c.stroke();
     c.beginPath();
     c.moveTo(ux * s + nx * 11, uy * s + ny * 11);
@@ -1010,7 +1011,7 @@ export function paintStone(inner: boolean, scale: number): HTMLCanvasElement {
     // ash caught in the furrow
     for (let i = 0; i < 26; i++) {
       const d = s + rnd() * (e - s);
-      c.fillStyle = withAlpha(rnd() < 0.3 ? GP.ember1 : GP.ash3, 0.5);
+      c.fillStyle = withAlpha(rnd() < 0.3 ? GP.flour : GP.ash3, 0.4);
       circle(c, ux * d + nx * (rnd() - 0.5) * 12, uy * d + ny * (rnd() - 0.5) * 12, 0.8 + rnd() * 1.8);
       c.fill();
     }

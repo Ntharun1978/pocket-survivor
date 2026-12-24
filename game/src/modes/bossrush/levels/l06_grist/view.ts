@@ -20,6 +20,7 @@ const TAU = Math.PI * 2;
 const C = {
   danger: 0xff5a1f,
   hot: 0xffc46b,
+  ember0: 0x7a2410,
   ember1: 0xc8461a,
   ember2: 0xff7a2a,
   ember3: 0xffb35c,
@@ -303,23 +304,40 @@ class GristView implements LevelView<GristArena> {
       const y0 = -G.CHUTE_R0;
       const y1 = -G.CHUTE_R1;
       const w = G.CHUTE_W;
-      fg.poly([-w, y0, w, y0, w, y1, 0, y1 + w * 0.8, -w, y1]).fill({ color: C.char1, alpha: 0.78 * k });
-      fg.poly([-w * 0.6, y0, w * 0.6, y0, w * 0.55, y1, -w * 0.55, y1]).fill({ color: 0x3a2a22, alpha: 0.7 * k });
-      // embers flowing down the lane
-      for (let i = 0; i < 9; i++) {
-        const u = (time * 0.9 + i / 9) % 1;
-        const y = y0 + (y1 - y0) * u;
-        const x = Math.sin(i * 7.1 + time * 2) * w * 0.55;
-        gg.circle(x, y, 9 + (i % 3) * 4).fill({ color: C.ember2, alpha: 0.35 * k });
+      // It burns until it is gone: a bed of coals, brightest down the middle, with
+      // licks of flame running along it. Never darker than the stone around it.
+      const bed = [-w, y0, w, y0, w, y1, 0, y1 + w * 0.8, -w, y1];
+      fg.poly(bed).fill({ color: C.ember1, alpha: 0.92 * k });
+      fg.poly([-w * 0.74, y0, w * 0.74, y0, w * 0.74, y1, 0, y1 + w * 0.5, -w * 0.74, y1]).fill({ color: C.ember2, alpha: 0.9 * k });
+      fg.poly([-w * 0.36, y0, w * 0.36, y0, w * 0.36, y1, 0, y1 + w * 0.25, -w * 0.36, y1]).fill({ color: C.ember3, alpha: (0.75 + 0.2 * pulse) * k });
+      // dark clinker riding down it shows the flow without cooling it
+      for (let i = 0; i < 12; i++) {
+        const u = (time * 0.7 + i / 12) % 1;
+        const x = Math.sin(i * 7.1) * w * 0.66;
+        fg.ellipse(x, y0 + (y1 - y0) * u, 6 + (i % 3) * 3, 9 + (i % 3) * 4).fill({ color: C.ember0, alpha: 0.6 * k });
       }
-      gg.moveTo(0, y0).lineTo(0, y1).stroke({ width: w * 1.6, color: C.ember1, alpha: 0.16 * k * pulse });
-      // the edges of the lane stay marked while it burns
-      mg.moveTo(-w, y0).lineTo(-w, y1).stroke({ width: 3, color: C.danger, alpha: 0.75 * k });
-      mg.moveTo(w, y0).lineTo(w, y1).stroke({ width: 3, color: C.danger, alpha: 0.75 * k });
+      // tongues of flame along both edges and up the middle
+      const tongues = low ? 9 : 18;
+      for (let i = 0; i < tongues; i++) {
+        const u = (i + 0.5) / tongues;
+        const y = y0 + (y1 - y0) * u;
+        const x = (i % 3 === 0 ? 0 : i % 3 === 1 ? -0.72 : 0.72) * w + Math.sin(time * 5 + i * 2.4) * 5;
+        const h = 24 + 13 * Math.sin(time * 13 + i * 1.9);
+        const tip = x + Math.sin(time * 11 + i) * 7;
+        gg.moveTo(tip, y - h)
+          .quadraticCurveTo(x - 1, y - h * 0.55, x - 9, y - 4)
+          .quadraticCurveTo(x, y + 10, x + 9, y - 4)
+          .quadraticCurveTo(x + 7, y - h * 0.45, tip, y - h)
+          .fill({ color: i % 3 === 0 ? C.ember4 : C.ember3, alpha: 0.6 * k });
+      }
+      gg.moveTo(0, y0).lineTo(0, y1).stroke({ width: w * 2.5, color: C.ember2, alpha: 0.2 * k * pulse });
+      // the edge of the lane is the edge of the harm
+      mg.poly(bed).stroke({ width: 7, color: C.char0, alpha: 0.55 * k });
+      mg.poly(bed).stroke({ width: 3.5, color: C.ember4, alpha: 0.95 * k });
       if (!low) {
         for (let n = 0; n < 2; n++) {
           if (Math.random() < dt * 40) {
-            fx.part(at.get('grist_flake'), (Math.random() - 0.5) * w * 1.4, y0 + 10, (Math.random() - 0.5) * 30, 260 + Math.random() * 120, 1.6, Math.random() < 0.3 ? C.ember3 : C.ash3, 1.8, 1, 0.4, 0, false, false, 1);
+            fx.part(at.get('grist_flake'), (Math.random() - 0.5) * w * 1.4, y0 + 10, (Math.random() - 0.5) * 30, 260 + Math.random() * 120, 1.6, Math.random() < 0.7 ? C.ember4 : C.ember0, 1.8, 1, 0.4, 0, false, false, 1);
           }
         }
         if (Math.random() < dt * 25) fx.part(at.get('dot'), (Math.random() - 0.5) * w * 1.6, y0 + Math.random() * (y1 - y0), (Math.random() - 0.5) * 20, -40 - Math.random() * 40, 0.7, C.ember2, 1.6, 0, 1);

@@ -6,7 +6,7 @@
 // over and over, the automated player with an ordinary build, determinism.
 import { describe, expect, it, vi } from 'vitest';
 import { LEVEL } from '../../src/modes/bossrush/levels/l03_sexton';
-import { AT, HZ, SX, arenaOf, isBell } from '../../src/modes/bossrush/levels/l03_sexton/sim';
+import { AT, HZ, SX, arenaOf, isBell, tolled, wayOut } from '../../src/modes/bossrush/levels/l03_sexton/sim';
 import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight, type Fight } from '../../src/modes/bossrush/fight';
 import { botInput, greedyPolicy, type CardPolicy } from '../../src/sim/bot';
 import { registerRules, type ModeRuntime } from '../../src/sim/mode';
@@ -241,11 +241,9 @@ describe('Sexton Marrowbell (level 3)', () => {
 
   it('measures the warning time of every hazard kind (all >= 0.9 s)', () => {
     const warn = new Map<number, number>();
-    const tollLeft: number[] = [];
     for (const seed of [1, 2, 3]) {
       const { sim, f } = setup(seed, { skills: false, hpMul: 30 });
       const seen = new Set<number>();
-      const w0 = new Map<number, number>();
       const brain = f.ctx.brain!;
       run(sim, f, 25, 'dodge', [AT.sow, AT.shovel, AT.sow, AT.toll], () => {
         for (const z of sim.hazards) {
@@ -255,30 +253,75 @@ describe('Sexton Marrowbell (level 3)', () => {
         }
       });
       f.ctx.boss!.hp = f.ctx.boss!.maxHp * 0.4;
-      const a = arenaOf(sim)!;
-      let lastToll = a.tollT;
       run(sim, f, 25, 'dodge', [AT.rise, AT.sow, AT.toll], () => {
         for (const z of sim.hazards) {
           if (seen.has(z.id)) continue;
           seen.add(z.id);
-          w0.set(z.id, z.warn);
           warn.set(z.kind, Math.min(warn.get(z.kind) ?? Infinity, z.warn));
-        }
-        if (a.tollT !== lastToll) {
-          lastToll = a.tollT;
-          for (const z of sim.hazards) if (isBell(z.kind) && z.warn !== w0.get(z.id)) tollLeft.push(z.warn - z.t);
         }
       });
       expect(brain.log).toContain(AT.rise);
     }
     for (const p of LEVEL.patterns) for (const k of p.hz) expect(warn.has(k), `kind ${k}`).toBe(true);
     for (const [k, w] of warn) expect(w, `kind ${k}`).toBeGreaterThanOrEqual(0.9);
-    // the toll leaves every waiting bell one second (plus the 0.9 s wind-up before it)
-    expect(tollLeft.length).toBeGreaterThan(0);
-    for (const t of tollLeft) expect(t).toBeLessThanOrEqual(SX.tollFuse + 1e-6);
-    for (const t of tollLeft) expect(t).toBeGreaterThan(SX.tollFuse - 0.02);
     const rows = [...warn.entries()].sort((a, b) => a[0] - b[0]).map(([k, w]) => `${k}: ${w.toFixed(2)} s`);
-    console.log('[sexton] measured warnings:', rows.join(', '), `| toll: fuses left ${Math.min(...tollLeft).toFixed(2)}-${Math.max(...tollLeft).toFixed(2)} s after a ${SX.tollWind} s wind-up`);
+    console.log('[sexton] measured warnings:', rows.join(', '));
+  });
+
+  it('a toll takes half of every waiting fuse, never below 0.9 s, and always leaves a way out', () => {
+    const cuts: number[] = [];
+    let tolls = 0;
+    let moved = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const { sim, f } = setup(seed, { skills: false, hpMul: 40 });
+      if (seed % 2) f.ctx.boss!.hp = f.ctx.boss!.maxHp * 0.45;
+      const a = arenaOf(sim)!;
+      let before = new Map<number, number>();
+      let last = a.tollT;
+      run(sim, f, 60, 'dodge', undefined, () => {
+        if (a.tollT !== last) {
+          last = a.tollT;
+          tolls++;
+          let n = 0;
+          for (const z of sim.hazards) {
+            const was = before.get(z.id);
+            if (was === undefined || !isBell(z.kind)) continue;
+            const now = z.warn - z.t;
+            if (now < was - 0.05) {
+              n++;
+              cuts.push(was - now);
+              expect(now).toBeGreaterThanOrEqual(SX.tollFloor - 0.02);
+              expect(now).toBeGreaterThanOrEqual(was * SX.tollCut - 0.04);
+            }
+          }
+          if (n > 0) {
+            moved++;
+            expect(wayOut(sim, (z) => z.warn - z.t)).toBe(true);
+          }
+        }
+        before = new Map(sim.hazards.map((z) => [z.id, z.warn - z.t]));
+      });
+    }
+    // it changes the fight: nearly every toll catches fuses, and takes about a second off the longest
+    expect(tolls).toBeGreaterThanOrEqual(12);
+    expect(moved / tolls).toBeGreaterThan(0.6);
+    expect(Math.max(...cuts)).toBeGreaterThan(1);
+    console.log(`[sexton] tolls ${tolls}, that moved fuses ${moved}, taken off each: median ${cuts.sort((x, y) => x - y)[cuts.length >> 1].toFixed(2)} s, most ${cuts[cuts.length - 1].toFixed(2)} s`);
+  });
+
+  it('a toll that would shut Wick in is held back', () => {
+    const { sim, f } = setup(9, { skills: false, hpMul: 40 });
+    run(sim, f, SX.intro + 0.2, 'still');
+    sim.hazards.length = 0;
+    // a wall of long fuses, packed on every side of him: at half there is no walking out in time
+    for (const [x, y] of [[0, 0], [90, 0], [-90, 0], [0, 90], [0, -90], [80, 80], [-80, 80], [80, -80], [-80, -80]]) {
+      sim.addHazard({ shape: 'circle', x: sim.hero.x + x, y: sim.hero.y + y, r: SX.bellR, warn: 2.4, dmg: SX.bellDmg, kind: HZ.bellM });
+    }
+    expect(wayOut(sim, (z) => tolled(z.warn - z.t, SX.tollCut))).toBe(false);
+    f.ctx.brain!.interrupt(0);
+    f.ctx.brain!.force(AT.toll);
+    run(sim, f, SX.tollWind + 0.1, 'still');
+    expect(sim.hazards.filter((z) => isBell(z.kind)).every((z) => z.warn === 2.4)).toBe(true);
   });
 
   const forced: [string, string[], boolean][] = [
@@ -302,39 +345,66 @@ describe('Sexton Marrowbell (level 3)', () => {
     });
   }
 
-  it('the lamp-posts light after a second beside them and hush nearby bells', () => {
+  it('a lamp-post catches as Wick runs past, hushes bells for 7 s, then smoulders before it can catch again', () => {
     const { sim, f } = setup(5, { skills: false, hpMul: 40 });
     const a = arenaOf(sim)!;
     const p = a.posts[0];
-    sim.hero.x = p.x;
-    sim.hero.y = p.y + 30;
-    run(sim, f, 1.1, 'still');
-    expect(p.lit).toBeGreaterThan(SX.postLit - 0.2);
-    // a bell sown beside the lit post is hushed
+    const walk = (mx: number, s: number): void => {
+      for (let t = 0; t < s; t += DT) {
+        sim.step(DT, { mx, my: 0 });
+        sim.events.length = 0;
+      }
+    };
+    // standing beside it does nothing
+    sim.hero.x = a.px = p.x - 40;
+    sim.hero.y = a.py = p.y + 20;
+    walk(0, 2);
+    expect(p.lit).toBe(0);
+    // a few steps past it do
+    walk(1, 0.5);
+    expect(p.lit).toBeGreaterThan(SX.postLit - 0.6);
+    // a bell in its light is hushed
     sim.addHazard({ shape: 'circle', x: p.x + 60, y: p.y, r: SX.bellR, warn: 2.4, dmg: SX.bellDmg, kind: HZ.bellM });
-    run(sim, f, 0.1, 'still');
+    walk(0, 0.1);
     expect(sim.hazards.some((z) => z.kind === HZ.bellM && Math.hypot(z.x - p.x, z.y - p.y) < SX.hushR)).toBe(false);
     expect(a.duds.length).toBeGreaterThan(0);
-    sim.hero.x = 0;
-    sim.hero.y = 0;
-    run(sim, f, 13, 'still');
+    // it burns out, and brushing past while it smoulders does not light it
+    walk(0, SX.postLit);
     expect(p.lit).toBe(0);
+    expect(p.cool).toBeGreaterThan(3);
+    walk(-1, 0.4);
+    expect(p.lit).toBe(0);
+    walk(0, SX.postSmoulder);
+    expect(p.cool).toBe(0);
+    sim.hero.x = a.px = p.x - 30;
+    sim.hero.y = a.py = p.y + 20;
+    walk(1, 0.4);
+    expect(p.lit).toBeGreaterThan(0);
   });
 
   it('the automated player with an ordinary level-3 build beats him inside the target time', () => {
     // ordinary build at level 3: starter + four picks (the level-select draft), chosen at random
     const times: number[] = [];
     const hp: number[] = [];
+    let lit = 0;
     const starters = ['storm', 'wick'];
     for (const seed of [21, 22, 23, 24, 25, 26, 27, 28]) {
       const st = starters[seed % 2];
       const { sim, f } = setup(seed, { starter: st, level: 5 });
-      run(sim, f, 240, 'bot');
+      let posts = 0;
+      const a = arenaOf(sim)!;
+      const was = a.posts.map(() => 0);
+      run(sim, f, 240, 'bot', undefined, () => a.posts.forEach((p, i) => {
+        if (p.lit > was[i]) posts++;
+        was[i] = p.lit;
+      }));
       expect(f.won, `seed ${seed} (${st}): ${JSON.stringify(sim.stats.takenBy)} t ${f.t.toFixed(0)} hp ${sim.hero.hp.toFixed(0)} boss ${(f.ctx.boss?.hp ?? 0).toFixed(0)}`).toBe(true);
+      lit += posts;
       times.push(f.t);
       hp.push(sim.hero.hp);
     }
-    console.log('[sexton] bot fight times (s):', times.map((t) => t.toFixed(0)).join(', '), '| hero hp left:', hp.map((h) => h.toFixed(0)).join(', '));
+    console.log('[sexton] bot fight times (s):', times.map((t) => t.toFixed(0)).join(', '), '| hero hp left:', hp.map((h) => h.toFixed(0)).join(', '), '| posts lit', lit);
+    expect(lit).toBeGreaterThan(times.length);
     for (const t of times) expect(t).toBeLessThanOrEqual(LEVEL.targetTime[1]);
     const sorted = times.slice().sort((a, b) => a - b);
     const median = (sorted[3] + sorted[4]) / 2;

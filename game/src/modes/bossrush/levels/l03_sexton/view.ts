@@ -4,7 +4,8 @@
 // bell in the ground carries the same clock (the whole edge of its circle is
 // the fuse, drawn to one common scale: a shorter arc always rings sooner) and
 // a gravedigger's tally in the soil: one stroke for the bells that ring next,
-// two for the ones after them, three for the last.
+// two for the ones after them, three for the last. The tallies lie over
+// everything else, and strokes fly off them when he tolls.
 import { arcPath } from '../../arc';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
@@ -43,6 +44,22 @@ interface Fuse {
   rank: number;
   rem: number;
   seen: boolean;
+  x: number;
+  y: number;
+  /** Seconds since it was sown. */
+  age: number;
+  /** Strokes just struck off, and how fresh that is (1 fades to 0). */
+  lost: number;
+  pop: number;
+}
+
+/** Wick's flame on its way to a post. */
+interface Leap {
+  x0: number;
+  y0: number;
+  x: number;
+  y: number;
+  t: number;
 }
 
 interface Fall {
@@ -68,6 +85,10 @@ class SextonView implements LevelView<SextonArena> {
   private floor = new Graphics();
   private marks = new Graphics();
   private air = new Graphics();
+  /** The tallies: a layer of their own over every mark, so no ring ever crosses one. */
+  private tallies = new Graphics();
+  private leaps: Leap[] = [];
+  private tollSeen = -99;
   private railS = new Graphics();
   private stones: { s: Sprite; x: number; y: number }[] = [];
   private posts: { s: Sprite; glow: Sprite; pool: Sprite; lit: boolean }[] = [];
@@ -105,6 +126,8 @@ class SextonView implements LevelView<SextonArena> {
     this.decor.zIndex = -9999;
     L.groundFx.addChild(this.marks);
     L.shots.addChild(this.air);
+    // (the marks are drawn by the engine, above every layer a level is given: go over them)
+    (L.top.parent ?? L.top).addChild(this.tallies);
     this.railS.zIndex = 5000;
     L.ents.addChild(this.railS);
     this.bossPool = this.mk('glow', L.groundFx, true);
@@ -293,6 +316,9 @@ class SextonView implements LevelView<SextonArena> {
     this.time = 0;
     this.timers.length = 0;
     this.fuses.clear();
+    this.tallies.clear();
+    this.leaps.length = 0;
+    this.tollSeen = -99;
     this.beat = 0;
     this.slam = 9;
     this.introT = 0;
@@ -332,7 +358,7 @@ class SextonView implements LevelView<SextonArena> {
       const j = wake >= 0 && wake < 1.4 ? Math.sin(time * 50 + st.x) * 2.4 * (1 - wake / 1.4) : 0;
       st.s.x = st.x + j;
     }
-    this.drawPosts(a, time);
+    this.drawPosts(a, dt, low, time);
     for (const m of this.mist) {
       m.x += m.vx * dt;
       if (m.x > 650) m.x -= 1300;
@@ -348,13 +374,15 @@ class SextonView implements LevelView<SextonArena> {
         this.ctx.fx.part(this.tex('sexton_leaf'), cull.camX + (Math.random() * 2 - 1.2) * cull.hw, cull.camY - cull.top + Math.random() * (cull.top + cull.bot), 26 + Math.random() * 26, 26 + Math.random() * 20, 2.6, c, 0.9, 0.8, 0.1, 6, false, false, (Math.random() - 0.5) * 5);
       }
     }
-    this.readFuses(sim, dt);
+    this.readFuses(sim, a, dt);
     this.drawBells(sim, a);
+    this.drawLeaps(dt);
+    this.drawTallies(dt, time);
     if (a.defeat && !this.fall) this.startFall(a);
     if (this.fall) this.runFall(this.fall, dt, low);
   }
 
-  private drawPosts(a: SextonArena, time: number): void {
+  private drawPosts(a: SextonArena, dt: number, low: boolean, time: number): void {
     const g = this.marks;
     g.clear();
     a.posts.forEach((p, i) => {
@@ -365,20 +393,36 @@ class SextonView implements LevelView<SextonArena> {
         this.setTex(v.s, lit ? 'sexton_post_on' : 'sexton_post_off');
       }
       const left = p.lit / SX.postLit;
-      const gutter = lit && left < 0.2 ? 0.65 + Math.sin(time * 31) * 0.2 : 1;
-      v.glow.alpha = lit ? (0.55 + Math.sin(time * 7 + i) * 0.06) * gutter : 0.2 + Math.sin(time * 3 + i) * 0.08;
-      v.glow.scale.set(lit ? 2.8 : 0.7);
-      v.pool.alpha = lit ? 0.42 * gutter : 0;
-      v.pool.scale.set(5.4, 4.6);
+      const gutter = lit && p.lit < 1.5 ? 0.6 + Math.sin(time * 31) * 0.25 : 1;
       if (lit) {
-        // the hush it casts, and how long it has left
-        g.circle(p.x, p.y, SX.hushR).fill({ color: SCN.warm, alpha: 0.05 });
-        g.circle(p.x, p.y, SX.hushR).stroke({ width: 2, color: SCN.warm, alpha: 0.3 });
-        arcPath(g, p.x, p.y, SX.hushR - 6, TOP, TOP + TAU * left).stroke({ width: 3, color: SCN.warm, alpha: left < 0.2 ? 0.4 + Math.sin(time * 14) * 0.3 : 0.6 });
+        // the flame burns down: big when it catches, a bead when it goes
+        v.glow.tint = SCN.warm;
+        v.glow.alpha = (0.62 + Math.sin(time * 7 + i) * 0.06) * gutter;
+        v.glow.scale.set(1 + 2.4 * left);
+        v.pool.alpha = (0.2 + 0.28 * left) * gutter;
+        v.pool.scale.set(5.4, 4.6);
+        // the hush it casts, and its edge burning away with the time left
+        g.circle(p.x, p.y, SX.hushR).fill({ color: SCN.warm, alpha: 0.06 });
+        g.circle(p.x, p.y, SX.hushR).stroke({ width: 2, color: SCN.warm, alpha: 0.28 });
+        const end = TOP + TAU * left;
+        arcPath(g, p.x, p.y, SX.hushR, TOP, end).stroke({ width: 5, color: SCN.warm, alpha: 0.85 * gutter });
+        g.circle(p.x + Math.cos(end) * SX.hushR, p.y + Math.sin(end) * SX.hushR, 5.5).fill({ color: 0xfff1cf, alpha: gutter });
+      } else if (p.cool > 0) {
+        // spent: a red bead in the glass and a thread of smoke, nothing that invites
+        const u = p.cool / SX.postSmoulder;
+        v.glow.tint = 0x9c5a4a;
+        v.glow.alpha = 0.16 + 0.3 * u;
+        v.glow.scale.set(0.45);
+        v.pool.alpha = 0;
+        arcPath(g, p.x, p.y + 2, 20, TOP, TOP + TAU * (1 - u)).stroke({ width: 3, color: 0x8b93b4, alpha: 0.5 });
+        if (!low && Math.random() < dt * 7) this.ctx.fx.part(this.tex('glow'), p.x, p.y - 92, 6 + Math.random() * 8, -34, 1.3, 0x7e869c, 0.12, 0.5, 0.6, 0, false, false);
       } else {
-        // a dark post invites: a faint ring at its foot, filling while Wick stands there
-        for (let k = 0; k < 8; k++) arcPath(g, p.x, p.y + 2, SX.postReach, (k / 8) * TAU + time * 0.25, (k / 8 + 0.075) * TAU + time * 0.25).stroke({ width: 2.4, color: SCN.warm, alpha: 0.34 + Math.sin(time * 3 + i) * 0.1 });
-        if (p.charge > 0) arcPath(g, p.x, p.y + 2, SX.postReach, TOP, TOP + TAU * Math.min(1, p.charge / SX.postCharge)).stroke({ width: 5, color: SCN.warm, alpha: 0.9 });
+        // ready: turning dashes mark how near he has to run
+        v.glow.tint = SCN.warm;
+        v.glow.alpha = 0.3 + Math.sin(time * 3 + i) * 0.1;
+        v.glow.scale.set(0.8);
+        v.pool.alpha = 0;
+        for (let k = 0; k < 8; k++) arcPath(g, p.x, p.y + 2, SX.postReach, (k / 8) * TAU + time * 0.5, (k / 8 + 0.075) * TAU + time * 0.5).stroke({ width: 3, color: SCN.warm, alpha: 0.5 + Math.sin(time * 3 + i) * 0.14 });
       }
     });
     // silenced bells: a muffled grey mark, plainly not a danger
@@ -387,8 +431,30 @@ class SextonView implements LevelView<SextonArena> {
     }
   }
 
+  /** Wick's flame jumping to a post: a bright bead on a short arc, with a tail. */
+  private drawLeaps(dt: number): void {
+    const g = this.air;
+    for (let i = this.leaps.length - 1; i >= 0; i--) {
+      const l = this.leaps[i];
+      l.t += dt;
+      const q = l.t / 0.24;
+      if (q > 1.35) {
+        this.leaps.splice(i, 1);
+        continue;
+      }
+      for (let k = 6; k >= 0; k--) {
+        const u = q - k * 0.07;
+        if (u < 0 || u > 1) continue;
+        const r = 11 - k * 1.3;
+        const x = lerp(l.x0, l.x, u);
+        const y = lerp(l.y0, l.y, u) - Math.sin(u * Math.PI) * 34;
+        g.circle(x, y, r).fill({ color: k === 0 ? 0xfff1cf : SCN.warm, alpha: k === 0 ? 1 : 0.6 - k * 0.07 });
+      }
+    }
+  }
+
   /** Works out which bells ring next, and lets the burning edges run (and snap, when he tolls). */
-  private readFuses(sim: Sim, dt: number): void {
+  private readFuses(sim: Sim, a: SextonArena, dt: number): void {
     for (const f of this.fuses.values()) f.seen = false;
     this.order.length = 0;
     for (const z of sim.hazards) {
@@ -396,17 +462,19 @@ class SextonView implements LevelView<SextonArena> {
       let f = this.fuses.get(z.id);
       const rem = Math.max(0, z.warn - z.t);
       if (!f) {
-        f = { shown: Math.min(1, rem / LAP), rank: 1, rem, seen: true };
+        f = { shown: Math.min(1, rem / LAP), rank: 0, rem, seen: true, x: z.x, y: z.y, age: 0, lost: 0, pop: 0 };
         this.fuses.set(z.id, f);
       }
       f.seen = true;
       f.rem = rem;
+      f.age = z.t;
       const want = Math.min(1, rem / LAP);
       f.shown += (want - f.shown) * Math.min(1, dt * 16);
       this.order.push(f);
     }
     for (const [id, f] of this.fuses) if (!f.seen) this.fuses.delete(id);
     this.order.sort((p, q) => p.rem - q.rem);
+    const tolled = a.tollT !== this.tollSeen && a.tollT > 0;
     let rank = 1;
     let first = this.order.length ? this.order[0].rem : 0;
     for (let i = 0; i < this.order.length; i++) {
@@ -414,8 +482,15 @@ class SextonView implements LevelView<SextonArena> {
         rank++;
         first = this.order[i].rem;
       }
-      this.order[i].rank = rank;
+      const f = this.order[i];
+      if (tolled && f.rank > 0) {
+        // the count jumps with the sound of his bell
+        f.lost = Math.max(0, f.rank - rank);
+        f.pop = 1;
+      }
+      f.rank = rank;
     }
+    if (a.tollT !== this.tollSeen) this.tollSeen = a.tollT;
   }
 
   // ----------------------------------------------------------------- bells
@@ -513,8 +588,6 @@ class SextonView implements LevelView<SextonArena> {
     const sy = z.y + Math.sin(end) * rr;
     g.circle(sx, sy, next ? 7 + pulse * 2 : 4.5).fill({ color: SCN.danger, alpha: 0.55 });
     g.circle(sx, sy, next ? 4 : 2.6).fill({ color: 0xffffff, alpha: 0.95 });
-    // the tally in the soil under it: one stroke rings next
-    if (z.t > FLY * 0.6) this.tally(g, z.x, z.y + 34, Math.min(4, rank), next, hot ? pulse : 0);
     // the toll snaps every fuse: a flash round each edge
     if (a && a.t - a.tollT < 0.4 && a.t >= a.tollT) {
       const q = (a.t - a.tollT) / 0.4;
@@ -523,15 +596,38 @@ class SextonView implements LevelView<SextonArena> {
     return true;
   }
 
-  /** Gravedigger's count: `n` upright strokes, cut bold enough to read at arm's length. */
-  private tally(g: Graphics, x: number, y: number, n: number, bold: boolean, pulse: number): void {
-    const h = bold ? 13 + pulse * 2 : 9.5;
-    const gap = bold ? 10 : 8;
-    const x0 = x - ((n - 1) * gap) / 2;
-    for (let i = 0; i < n; i++) g.moveTo(x0 + i * gap - 1.5, y - h).lineTo(x0 + i * gap + 1.5, y + h);
-    g.stroke({ width: bold ? 10 : 7.5, color: 0x0b0a14, alpha: 0.8, cap: 'round' });
-    for (let i = 0; i < n; i++) g.moveTo(x0 + i * gap - 1.5, y - h).lineTo(x0 + i * gap + 1.5, y + h);
-    g.stroke({ width: bold ? 5.5 : 3.6, color: bold ? 0xffffff : 0xe7b3b6, alpha: bold ? 1 : 0.85, cap: 'round' });
+  /** Gravedigger's count under each bell: one stroke rings next. The latest are drawn first, the next on top. */
+  private drawTallies(dt: number, time: number): void {
+    const g = this.tallies;
+    g.clear();
+    for (let i = this.order.length - 1; i >= 0; i--) {
+      const f = this.order[i];
+      if (f.pop > 0) f.pop = Math.max(0, f.pop - dt / 0.6);
+      if (f.age < FLY * 0.6) continue;
+      const next = f.rank === 1;
+      const n = Math.min(4, f.rank);
+      const x = f.x;
+      const y = f.y + 30;
+      const beat = next && f.rem < 1 ? 0.5 + Math.sin(time * 18) * 0.5 : 0;
+      const k = 1 + f.pop * f.pop * 0.5 + beat * 0.12;
+      const h = (next ? 15 : 13.5) * k;
+      const gap = 12 * k;
+      const w = ((n - 1) * gap) / 2;
+      // a dark slab under the strokes, so the count reads over bell, ring or puddle
+      g.roundRect(x - w - 11 * k, y - h - 7, w * 2 + 22 * k, h * 2 + 14, 9).fill({ color: 0x0b0a14, alpha: next ? 0.82 : 0.68 });
+      for (let j = 0; j < n; j++) g.moveTo(x - w + j * gap - 1.5, y - h).lineTo(x - w + j * gap + 1.5, y + h);
+      g.stroke({ width: (next ? 6.5 : 5.5) * k, color: next || f.pop > 0.4 ? 0xffffff : 0xffc2c0, alpha: 1, cap: 'round' });
+      // strokes struck off by the toll fly up and out
+      if (f.pop > 0 && f.lost > 0) {
+        const u = 1 - f.pop;
+        for (let j = 0; j < f.lost; j++) {
+          const lx = x + w + (j + 1) * 12 + u * 26;
+          const ly = y - u * 46;
+          g.moveTo(lx - 6 * u, ly - 12).lineTo(lx + 6 * u, ly + 12);
+        }
+        g.stroke({ width: 5.5, color: SCN.danger, alpha: f.pop, cap: 'round' });
+      }
+    }
   }
 
   hazardObject(z: Hazard, p: number, time: number): { tex: string; x: number; y: number; scale: number; rot: number; alpha: number } | null {
@@ -903,9 +999,16 @@ class SextonView implements LevelView<SextonArena> {
         fx.tween(this.tex('glow'), ev.x, ev.y - 10, 0.4, SCN.warm, 0.4, 1, 0.8, 0, 1);
         break;
       case 'sx_postlit':
-        fx.tween(this.tex('ring'), ev.x, ev.y, 0.6, SCN.warm, 0.3, SX.hushR / 57, 1, 0, 1);
-        fx.tween(this.tex('glow'), ev.x, ev.y - 80, 0.6, SCN.warm, 1, 3.5, 1, 0, 1);
-        if (!low) fx.burst(ev.x, ev.y - 80, 14, SCN.warm, 160, 0.6, 1.2);
+        // from the lantern in his hand to the lamp's head, and then it takes
+        this.leaps.push({ x0: ev.b + 14, y0: ev.c - 22, x: ev.x, y: ev.y - 80, t: 0 });
+        this.after(0.22, () => {
+          fx.tween(this.tex('ring'), ev.x, ev.y, 0.5, SCN.warm, 0.3, SX.hushR / 57, 1, 0, 1);
+          fx.tween(this.tex('glow'), ev.x, ev.y - 80, 0.5, SCN.warm, 1, 4, 1, 0, 1);
+          if (!low) fx.burst(ev.x, ev.y - 80, 14, SCN.warm, 160, 0.6, 1.2);
+        });
+        break;
+      case 'sx_postready':
+        fx.tween(this.tex('ring'), ev.x, ev.y, 0.5, SCN.warm, 1.4, SX.postReach / 57, 0, 0.7, 0.8);
         break;
       case 'sx_postout':
         fx.tween(this.tex('glow'), ev.x, ev.y - 90, 1.2, 0x5e6677, 0.6, 1.6, 0.5, 0, 1.6, false);
@@ -955,6 +1058,8 @@ class SextonView implements LevelView<SextonArena> {
     this.decals.destroy({ children: true });
     this.marks.destroy();
     this.air.destroy();
+    this.tallies.destroy();
+    this.leaps.length = 0;
     this.railS.destroy();
     this.ctx.layers.rim.clear();
     this.timers.length = 0;

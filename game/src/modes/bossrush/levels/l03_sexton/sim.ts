@@ -3,10 +3,13 @@
 // Core idea: hazards placed now that go off later, in an order you must read.
 // He sows hand-bells into the soil; each has a fuse (1.6 / 2.4 / 3.2 s, the
 // bigger the bell the longer the fuse) and rings a circle when it runs out.
-// His toll snaps every waiting fuse down to 1.0 s. Four iron lamp-posts stand
-// in the yard: stand beside an unlit one for a second and it lights, and for
-// 12 s every bell within 140 of it is silenced (it still rings, muffled and
-// harmless).
+// After every second sowing he tolls, and every waiting fuse loses half of what
+// it has left (never below 0.9 s): the order you had read closes up on you.
+// Four iron lamp-posts stand in the yard. Run past a dark one and Wick's flame
+// leaps across: it burns for 7 s, silencing every bell within 140 of it (a
+// silenced bell still rings, muffled and harmless), then smoulders for 5 s
+// before it can catch again. Standing beside one does nothing: the skill is the
+// route you run, and when.
 import type { BossAttack, BossCtx, BossSpec } from '../../../../sim/bossfw';
 import { hold, moveToward } from '../../../../sim/enemies';
 import type { EnemyDef } from '../../../../sim/mode';
@@ -32,11 +35,14 @@ export const SX = {
   sowWind: 0.35,
   sowGap: 0.16,
   sowEnd: 1.2,
-  /** He hurries on after sowing (a short rest, so a toll can catch the fuses). */
+  /** Every so many sowings he tolls straight after, while the fuses still burn. */
+  tollEvery: 2,
   sowRest: [0.35, 0.6] as const,
   // toll
   tollWind: 0.6,
-  tollFuse: 1.0,
+  /** What a toll leaves of a fuse, and the least it may leave. */
+  tollCut: 0.5,
+  tollFloor: 0.9,
   tollEnd: 1.5,
   // shovel
   shovelR: 60,
@@ -55,9 +61,11 @@ export const SX = {
   riseEnd: 1.6,
   // lamp-posts
   postRing: 330,
-  postReach: 52,
-  postCharge: 1.0,
-  postLit: 12,
+  postReach: 56,
+  /** He must be running past, not standing there (units per second). */
+  postPace: 40,
+  postLit: 7,
+  postSmoulder: 5,
   hushR: 140,
 };
 
@@ -83,8 +91,8 @@ export interface Post {
   y: number;
   /** Seconds it stays lit (0 = dark). */
   lit: number;
-  /** Seconds the hero has stood beside it while dark (lights at 1). */
-  charge: number;
+  /** Seconds it still smoulders after burning out (it cannot catch until 0). */
+  cool: number;
 }
 
 /** A bell silenced by a lit post: it rings when its fuse runs out, harmlessly. */
@@ -131,7 +139,7 @@ export function initArena(sim: Sim): SextonArena {
   const posts: Post[] = [];
   for (let k = 0; k < 4; k++) {
     const a = Math.PI / 4 + (k * Math.PI) / 2;
-    posts.push({ x: Math.round(Math.cos(a) * SX.postRing), y: Math.round(Math.sin(a) * SX.postRing), lit: 0, charge: 0 });
+    posts.push({ x: Math.round(Math.cos(a) * SX.postRing), y: Math.round(Math.sin(a) * SX.postRing), lit: 0, cool: 0 });
   }
   // two loose rings of graves, fixed (the yard is always laid out the same)
   const graves: [number, number][] = [];
@@ -189,24 +197,30 @@ export function arenaLate(c: LevelCtx<SextonArena>, dt: number): void {
   a.px = h.x;
   a.py = h.y;
   if (a.defeat) return;
+  const pace = Math.hypot(a.hvx, a.hvy);
 
   for (const p of a.posts) {
     if (p.lit > 0) {
       p.lit -= dt;
       if (p.lit <= 0) {
         p.lit = 0;
+        p.cool = SX.postSmoulder;
         sev(sim, 'sx_postout', p.x, p.y);
       }
       continue;
     }
-    if (Math.hypot(h.x - p.x, h.y - p.y) <= SX.postReach) {
-      p.charge += dt;
-      if (p.charge >= SX.postCharge) {
-        p.charge = 0;
-        p.lit = SX.postLit;
-        sev(sim, 'sx_postlit', p.x, p.y);
+    if (p.cool > 0) {
+      p.cool -= dt;
+      if (p.cool <= 0) {
+        p.cool = 0;
+        sev(sim, 'sx_postready', p.x, p.y);
       }
-    } else p.charge = Math.max(0, p.charge - dt * 2);
+      continue;
+    }
+    if (pace >= SX.postPace && Math.hypot(h.x - p.x, h.y - p.y) <= SX.postReach) {
+      p.lit = SX.postLit;
+      sev(sim, 'sx_postlit', p.x, p.y, 0, h.x, h.y);
+    }
   }
 
   // fuses tick audibly in their last second (cosmetic events only)
@@ -243,7 +257,42 @@ export function arenaLate(c: LevelCtx<SextonArena>, dt: number): void {
   }
 }
 
-/** Extra score for the automated players: light dark posts, shelter by lit ones. */
+/**
+ * Is there still somewhere to go? Tries straight walks from where Wick stands
+ * against every mark in the ground, with `left(z)` seconds until each lands.
+ */
+export function wayOut(sim: Sim, left: (z: Hazard) => number): boolean {
+  const h = sim.hero;
+  const sp = h.speed * 0.9;
+  const b = sim.boss;
+  for (let k = 0; k <= 24; k++) {
+    const ux = k === 24 ? 0 : Math.cos((k / 24) * Math.PI * 2);
+    const uy = k === 24 ? 0 : Math.sin((k / 24) * Math.PI * 2);
+    for (let far = k === 24 ? 0 : 30; far <= (k === 24 ? 0 : 180); far += 30) {
+      const ex = h.x + ux * far;
+      const ey = h.y + uy * far;
+      if (Math.hypot(ex, ey) > SX.arenaR - HERO_R - 6) break;
+      if (b && !b.dead && Math.hypot(ex - b.x, ey - b.y) < b.r + HERO_R + 12) continue;
+      let ok = true;
+      for (const z of sim.hazards) {
+        if (z.dmg <= 0) continue;
+        // (0.15 s to see it and turn)
+        const d = Math.min(far, Math.max(0, left(z) - 0.15) * sp);
+        if (Math.hypot(h.x + ux * d - z.x, h.y + uy * d - z.y) < z.r + HERO_R * 0.6 + 6) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+/** What a toll leaves of a fuse with `rem` seconds on it: `cut` of it, never under the floor, never more than it had. */
+export const tolled = (rem: number, cut: number): number => Math.min(rem, Math.max(SX.tollFloor, rem * cut));
+
+/** Extra score for the automated players: run past dark posts when bells are down, shelter by lit ones. */
 export function arenaBotScore(c: LevelCtx<SextonArena>, px: number, py: number): number {
   const { a, sim } = c;
   if (!c.boss) return 0;
@@ -259,13 +308,18 @@ export function arenaBotScore(c: LevelCtx<SextonArena>, px: number, py: number):
     const d = Math.hypot(px - z.x, py - z.y) - (z.r + HERO_R * 0.6 + 12);
     if (d < 0) s -= (rem < 0.6 ? 300 : rem < 1.2 ? 110 : 30) * Math.min(1, 0.35 - d / 40);
   }
-  const bells = sim.hazards.some((z) => isBell(z.kind));
+  // bells whose ring a post would silence, or any at all, make a dark post worth the detour
   for (const p of a.posts) {
     const d = Math.hypot(px - p.x, py - p.y);
-    if (p.lit <= 0) {
-      if (d < SX.postReach - 6) s += 7 + p.charge * 6;
-      else if (bells && d < 220) s += (220 - d) * 0.02;
-    } else if (d < SX.hushR - 20) s += 3;
+    if (p.lit > 0) {
+      if (d < SX.hushR - 20) s += 3 * Math.min(1, p.lit / 2);
+      continue;
+    }
+    if (p.cool > 0 || d > 220) continue;
+    let near = 0;
+    for (const z of sim.hazards) if (isBell(z.kind) && Math.hypot(z.x - p.x, z.y - p.y) < SX.hushR) near++;
+    if (near > 0) s += (220 - d) * 0.05 + (d < SX.postReach ? 8 : 0);
+    else if (c.brain?.current?.id === AT.sow) s += (220 - d) * 0.03;
   }
   return s;
 }
@@ -281,6 +335,8 @@ interface SxS {
   /** Planned bell spots for the sow in progress: x, y, fuse. */
   plan: [number, number, number][];
   done: number;
+  /** Sowings so far. */
+  sown: number;
   dx: number;
   dy: number;
   hx: number;
@@ -369,7 +425,11 @@ const ATTACKS: BossAttack<SxS>[] = [
       }
       if (t >= SX.sowEnd) {
         const [lo, hi] = SX.sowRest;
-        c.brain.interrupt(lo + sim.rng.next() * (hi - lo));
+        if (++s.sown % SX.tollEvery === 0) {
+          // the bell is already in his hand
+          c.brain.interrupt(0.05);
+          c.brain.force(AT.toll);
+        } else c.brain.interrupt(lo + sim.rng.next() * (hi - lo));
       }
       return false;
     },
@@ -400,13 +460,10 @@ const ATTACKS: BossAttack<SxS>[] = [
     },
   },
   {
-    // Toll: the hand-bell rings and every waiting fuse snaps to one second
+    // Toll: the hand-bell rings and every waiting fuse loses half of what is left.
+    // It follows a sowing directly (see sow), so there are always fuses to catch.
     id: AT.toll,
     phases: [1, 2],
-    ready(c) {
-      const min = SX.tollFuse + SX.tollWind + 0.15;
-      return c.sim.hazards.some((z) => isBell(z.kind) && z.warn - z.t > min) || c.s.a.duds.some((d) => d.warn - d.t > min);
-    },
     begin(c) {
       c.e.state = ST.toll;
       c.s.done = 0;
@@ -417,14 +474,25 @@ const ATTACKS: BossAttack<SxS>[] = [
       hold(e, dt);
       if (s.done === 0 && t >= SX.tollWind) {
         s.done = 1;
+        // half, or three quarters, or not at all: never one that shuts Wick in
+        let cut = 1;
+        for (const k of [SX.tollCut, 0.75]) {
+          if (wayOut(sim, (z) => (isBell(z.kind) ? tolled(z.warn - z.t, k) : z.warn - z.t))) {
+            cut = k;
+            break;
+          }
+        }
         let n = 0;
         for (const z of sim.hazards) {
-          if (isBell(z.kind) && z.warn - z.t > SX.tollFuse) {
-            z.warn = z.t + SX.tollFuse;
+          if (!isBell(z.kind)) continue;
+          const rem = z.warn - z.t;
+          const to = tolled(rem, cut);
+          if (to < rem) {
+            z.warn = z.t + to;
             n++;
           }
         }
-        for (const d of s.a.duds) if (d.warn - d.t > SX.tollFuse) d.warn = d.t + SX.tollFuse;
+        for (const d of s.a.duds) d.warn = d.t + tolled(d.warn - d.t, cut);
         s.a.tollT = s.a.t;
         sev(sim, 'sx_toll', e.x, e.y, n);
       }
@@ -485,14 +553,15 @@ export const SEXTON_SPEC: BossSpec<SxS> = {
   rest: [1.3, 1.9],
   attacks: ATTACKS,
   rhythm: [
-    [AT.sow, AT.shovel, AT.sow, AT.toll],
-    [AT.sow, AT.rise, AT.shovel, AT.sow, AT.toll, AT.rise],
+    // (the toll is not a beat of its own: it follows every second sowing)
+    [AT.sow, AT.shovel],
+    [AT.sow, AT.rise, AT.shovel, AT.sow, AT.rise],
   ],
   vary: 0.2,
   state(sim: Sim, e: Enemy): SxS {
     const a = ARENAS.get(sim) ?? initArena(sim);
     e.state = ST.intro;
-    return { a, tx: e.x, ty: e.y, pause: 0.6, plan: [], done: 0, dx: 0, dy: 1, hx: 0, hy: 0 };
+    return { a, tx: e.x, ty: e.y, pause: 0.6, plan: [], done: 0, sown: 0, dx: 0, dy: 1, hx: 0, hy: 0 };
   },
   onIntro(c, dt, t) {
     hold(c.e, dt);
