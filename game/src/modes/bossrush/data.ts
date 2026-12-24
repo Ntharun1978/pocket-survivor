@@ -249,7 +249,7 @@ export const SHARDS = Math.round(1 / SHARD_STEP);
  * seeds, tests/report/bossrun.test.ts) to 20-30 minutes with every fight near
  * its target time for the build a run really carries there.
  */
-export const BOSS_HP_MUL = [1.2, 1.6, 5, 4.9, 7, 5.2, 4.8, 5.1, 4, 1.55];
+export const BOSS_HP_MUL = [1.2, 1.65, 5.2, 4.9, 7.3, 5.2, 4.8, 5.4, 4.4, 1.65];
 
 export const RUN = {
   /** Seconds after a boss falls before the intermission (crystals fly in). */

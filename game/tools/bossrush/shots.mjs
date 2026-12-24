@@ -20,6 +20,7 @@ const times = opt('times', '0.55,1.05,1.7').split(',').map(Number);
 const cols = Number(opt('cols', 6));
 const tile = Number(opt('tile', 300));
 const dsf = Number(opt('dsf', 1));
+const calm = opt('calm', '') === '1'; // --calm 1: reduced flashes and reduced effects
 const n = Number(args[0] ?? 1);
 const out = path.resolve(args[1] ?? path.join(root, `../docs/screenshots/v3/sheets/l${String(n).padStart(2, '0')}_game.png`));
 const W = 412, H = 915;
@@ -29,6 +30,7 @@ const page = await (await browser.newContext({ viewport: { width: W, height: H }
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+if (calm) await page.addInitScript(() => localStorage.setItem('wickwarden.save.v1', JSON.stringify({ v: 1, tutorialDone: true, settings: { music: 0, sfx: 0, shake: false, reducedFlashes: true, reducedEffects: true, showFps: true, haptics: false } })));
 await page.goto('file://' + path.join(dist, 'index.html'));
 await page.waitForSelector('.btn', { timeout: 12000 }).catch(() => { console.log('boot failed:', errors); process.exit(1); });
 await page.waitForTimeout(400);

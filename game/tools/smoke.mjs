@@ -96,4 +96,6 @@ if (!(await page.$('#overlay.results'))) {
 const failed = Object.entries(checks).filter(([, v]) => !v).map(([k]) => k);
 console.log(JSON.stringify({ cards, firstCardAt, endedAt, checks, errors }));
 await browser.close();
-process.exit(errors.length || cards === 0 || failed.length ? 1 : 0);
+// a run that ends before the checks proves nothing: ask for fewer cards (third argument)
+if (!Object.keys(checks).length) console.log('NOT CHECKED: the run ended before the lifecycle checks');
+process.exit(errors.length || cards === 0 || failed.length || !Object.keys(checks).length ? 1 : 0);
