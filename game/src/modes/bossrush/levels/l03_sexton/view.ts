@@ -1054,8 +1054,8 @@ class SextonView implements LevelView<SextonArena> {
     this.posts.length = 0;
     this.mist.length = 0;
     this.stones.length = 0;
-    this.decor.destroy({ children: true });
-    this.decals.destroy({ children: true });
+    this.decor.destroy({ children: true, context: true });
+    this.decals.destroy({ children: true, context: true });
     this.marks.destroy();
     this.air.destroy();
     this.tallies.destroy();

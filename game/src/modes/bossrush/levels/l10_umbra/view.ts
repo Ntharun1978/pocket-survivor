@@ -1607,7 +1607,7 @@ class UmbraView implements LevelView<UmbraArena> {
       this.floor, this.sheen, this.seal, ...this.petals, ...this.petalSign, ...this.pools, this.wickMirror, this.umbraMirror, this.threadG, this.crackG,
       ...this.lampSpr, ...this.lampGlow, ...this.wall, ...this.wallGlow, this.body, this.dark, this.beyond, this.front, this.overG, this.stand, ...this.laneSign, ...this.laneDoor, this.wash, ...this.shafts,
     ];
-    for (const o of all) o.destroy({ children: true });
+    for (const o of all) o.destroy({ children: true, context: true });
   }
 }
 

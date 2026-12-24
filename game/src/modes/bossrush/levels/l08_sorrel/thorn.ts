@@ -348,7 +348,7 @@ export class ThornField {
   }
 
   destroy(): void {
-    this.root.destroy({ children: true });
+    this.root.destroy({ children: true, context: true });
     this.cell.length = this.sprout.length = this.free.length = this.freeSprout.length = this.burns.length = this.grow.length = 0;
   }
 }

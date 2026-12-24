@@ -769,7 +769,7 @@ export class SorrelRig {
   }
 
   destroy(): void {
-    this.root.destroy({ children: true });
+    this.root.destroy({ children: true, context: true });
     this.shadow.destroy();
     this.heart.destroy();
     this.handGlow.destroy();

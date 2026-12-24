@@ -106,6 +106,8 @@ describe('The Ten Wards, all ten', () => {
     [21, 'wick'],
     [22, 'storm'],
     [23, 'moths'],
+    [4, 'storm'],
+    [8, 'wick'],
   ] as [number, SkillId][])('saved and resumed at every intermission, a descent is the same run as one played straight through (seed %i, %s)', (seed, starter) => {
     const opts = { mode: 'bossrush', seed } as const;
     const a = new Sim(opts);

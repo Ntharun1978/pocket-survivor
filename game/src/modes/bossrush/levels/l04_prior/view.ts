@@ -990,7 +990,7 @@ class PriorView implements LevelView<PriorArena> {
       f.glow.destroy();
     }
     if (this.gate) for (const s of [this.gate.dark, this.gate.port, this.gate.arch, this.gate.glow]) s.destroy();
-    this.knight.destroy({ children: true });
+    this.knight.destroy({ children: true, context: true });
     this.shadow.destroy();
     for (const g of [this.floor, this.inlay, this.inlayWalls, this.marks, this.trail]) g.destroy();
     this.ctx.layers.rim.clear();

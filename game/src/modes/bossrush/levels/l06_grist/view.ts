@@ -234,7 +234,7 @@ class GristView implements LevelView<GristArena> {
   }
 
   reset(_sim: Sim): void {
-    for (const cv of this.clouds.values()) cv.c.destroy({ children: true });
+    for (const cv of this.clouds.values()) cv.c.destroy({ children: true, context: true });
     this.clouds.clear();
     this.streaks.length = 0;
     this.dropCorpse();
@@ -450,7 +450,7 @@ class GristView implements LevelView<GristArena> {
       if (!cv.seen) {
         // the cloud thins out into drifting flour
         if (!low) for (let i = 0; i < 6; i++) fx.part(at.get('grist_flake'), cv.c.x + (Math.random() - 0.5) * 80, cv.c.y + (Math.random() - 0.5) * 60, (Math.random() - 0.5) * 40, -20 - Math.random() * 20, 0.9, C.flour, 1.4, 0.4, 1, 0, false, false, 1);
-        cv.c.destroy({ children: true });
+        cv.c.destroy({ children: true, context: true });
         this.clouds.delete(id);
       }
     }
@@ -830,7 +830,7 @@ class GristView implements LevelView<GristArena> {
   private dropCorpse(): void {
     const k = this.corpse;
     if (!k) return;
-    if (!k.c.destroyed) k.c.destroy({ children: true });
+    if (!k.c.destroyed) k.c.destroy({ children: true, context: true });
     k.heap.destroy();
     this.corpse = null;
   }
@@ -916,7 +916,7 @@ class GristView implements LevelView<GristArena> {
   }
 
   destroy(): void {
-    for (const cv of this.clouds.values()) cv.c.destroy({ children: true });
+    for (const cv of this.clouds.values()) cv.c.destroy({ children: true, context: true });
     this.clouds.clear();
     this.dropCorpse();
     for (const s of this.lamps) s.destroy();
@@ -930,11 +930,11 @@ class GristView implements LevelView<GristArena> {
     this.glowG.destroy();
     this.markG.destroy();
     this.wall.destroy();
-    this.props.destroy({ children: true });
+    this.props.destroy({ children: true, context: true });
     this.hopper.destroy();
     this.figure.mask = null;
     this.lip.destroy();
-    this.figure.destroy({ children: true });
+    this.figure.destroy({ children: true, context: true });
   }
 }
 

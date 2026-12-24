@@ -1236,8 +1236,8 @@ class CanticleView implements LevelView<CantArena> {
   destroy(): void {
     for (const l of this.loose) l.s.destroy();
     this.loose.length = 0;
-    this.board.destroy({ children: true });
-    this.pup.destroy({ children: true });
+    this.board.destroy({ children: true, context: true });
+    this.pup.destroy({ children: true, context: true });
     for (const s of [...this.stalls, ...this.flames, ...this.marks]) s.destroy();
     for (const b of this.beams) b.s.destroy();
     for (const o of [this.floor, this.rowsG, this.cellG, this.glowG, this.edgeG, this.orbG, this.niche, this.shadow, this.aura, this.floorGlow]) o.destroy();

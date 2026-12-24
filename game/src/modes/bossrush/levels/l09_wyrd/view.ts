@@ -1410,7 +1410,7 @@ class WyrdView implements LevelView<WyrdState> {
   destroy(): void {
     this.clearFall();
     for (const s of [...this.decor, ...this.pegs, ...this.pins, ...this.shears, ...this.crowns, ...this.glows]) s.destroy();
-    for (const d of this.dolls) d.root.destroy({ children: true });
+    for (const d of this.dolls) d.root.destroy({ children: true, context: true });
     for (const g of this.lines) g.destroy();
     this.decor.length = this.pegs.length = this.pins.length = this.shears.length = this.crowns.length = this.glows.length = this.lines.length = 0;
     this.loomGlow.destroy();
