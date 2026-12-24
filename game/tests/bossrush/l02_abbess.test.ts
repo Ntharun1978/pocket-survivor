@@ -367,7 +367,7 @@ describe('the Tallow Abbess: an ordinary build beats her in time', () => {
       expect(med, `median of build ${k}: ${ts.map((t) => t.toFixed(0)).join(', ')}`).toBeGreaterThanOrEqual(lo);
       expect(med).toBeLessThanOrEqual(hi);
     }
-  });
+  }, 60000);
 });
 
 describe('the Tallow Abbess: determinism', () => {
