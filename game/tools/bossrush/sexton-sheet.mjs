@@ -125,7 +125,7 @@ await page.evaluate(() => {
     c.restore();
   };
   // rim
-  c.strokeStyle = 'rgba(143,195,238,0.25)';
+  c.strokeStyle = 'rgba(255,51,71,0.25)';
   c.lineWidth = 3;
   c.beginPath();
   c.arc(0, 0, 600, 0, Math.PI * 2);
@@ -143,11 +143,11 @@ await page.evaluate(() => {
   const bells = [[-60, 60, 's', 0.3], [70, 70, 'm', 0.65], [-20, 190, 'l', 0.85], [120, 170, 'l', 0.2]];
   for (const [bx, by, k, f] of bells) {
     const r = 70;
-    c.fillStyle = 'rgba(143,195,238,0.08)';
+    c.fillStyle = 'rgba(255,51,71,0.08)';
     c.beginPath();
     c.arc(bx, by, r, 0, Math.PI * 2);
     c.fill();
-    c.strokeStyle = 'rgba(143,195,238,0.75)';
+    c.strokeStyle = 'rgba(255,51,71,0.75)';
     c.lineWidth = 2.5;
     c.stroke();
     // fuse ring: remaining fraction
@@ -157,7 +157,7 @@ await page.evaluate(() => {
     c.beginPath();
     c.arc(bx, by - 8, rr, 0, Math.PI * 2);
     c.stroke();
-    c.strokeStyle = f > 0.7 ? '#f0fbff' : '#8fc3ee';
+    c.strokeStyle = f > 0.7 ? '#ffd2b8' : '#ff3347';
     c.lineWidth = 3.5;
     c.beginPath();
     c.arc(bx, by - 8, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - f));
@@ -165,11 +165,11 @@ await page.evaluate(() => {
     ents.push(['sexton_bell_' + k, bx, by]);
   }
   // a shovel mark
-  c.fillStyle = 'rgba(143,195,238,0.1)';
+  c.fillStyle = 'rgba(255,51,71,0.1)';
   c.beginPath();
   c.arc(-150, 30, 60, 0, Math.PI * 2);
   c.fill();
-  c.strokeStyle = 'rgba(143,195,238,0.8)';
+  c.strokeStyle = 'rgba(255,51,71,0.8)';
   c.stroke();
   ents.push(['sexton_sow_b', 20, -110]);
   ents.sort((a, b) => a[2] - b[2]);

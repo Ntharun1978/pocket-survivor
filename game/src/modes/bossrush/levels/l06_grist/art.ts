@@ -814,6 +814,63 @@ function trophy(c: Ctx): void {
   c.fill();
 }
 
+/** What is left of him: a heap of warm ash with the empty hood on it. Anchor: its foot. */
+function heap(c: Ctx): void {
+  c.beginPath();
+  c.moveTo(-66, 2);
+  c.bezierCurveTo(-50, -8, -40, -26, -16, -32);
+  c.bezierCurveTo(4, -40, 26, -30, 40, -16);
+  c.bezierCurveTo(50, -8, 60, -4, 68, 2);
+  c.quadraticCurveTo(0, 12, -66, 2);
+  c.closePath();
+  c.fillStyle = linear(c, 0, -36, 0, 6, [
+    [0, GP.ash4],
+    [0.5, GP.ash2],
+    [1, GP.ash0],
+  ]);
+  c.fill();
+  stroke(c, 3.2);
+  c.save();
+  c.clip();
+  dust(c, 88, -64, -36, 130, 42, 90, GP.char2, 0.5, 2);
+  dust(c, 89, -64, -36, 130, 42, 50, GP.flour, 0.8, 1.8);
+  dust(c, 90, -40, -16, 90, 20, 16, GP.ember2, 0.9, 2);
+  c.restore();
+  emberCrack(c, [-30, -10, -18, -14, -8, -8, 6, -12], 1.4);
+  c.save();
+  c.translate(10, -40);
+  c.rotate(0.34);
+  c.scale(0.92, 0.72);
+  hood(c, 0, 0);
+  // no one is looking out of it now
+  for (const [ex, ey] of [
+    [8, -2],
+    [24, 0],
+  ]) {
+    c.fillStyle = GP.char0;
+    ellipse(c, ex, ey, 8, 6, 0.1);
+    c.fill();
+  }
+  c.restore();
+}
+
+/** The bust shown on the level select: the sack, the two coals, his ashen shoulders. */
+function portrait(c: Ctx): void {
+  c.save();
+  c.translate(-14, 150);
+  c.scale(1.2, 1.2);
+  body(c);
+  c.restore();
+  c.save();
+  c.translate(-2, 12);
+  c.scale(1.62, 1.62);
+  glow(c, 12, 0, 40, GP.ember2, 0.35);
+  hood(c, 0, 0);
+  glow(c, 8, -2, 11, GP.ember3, 0.7);
+  glow(c, 24, 0, 10, GP.ember3, 0.7);
+  c.restore();
+}
+
 export function gristSprites(): Record<string, SpriteDef> {
   return {
     grist_body: { w: 140, h: 150, ax: 0.5, ay: 0.8, draw: body, flash: true },
@@ -830,6 +887,8 @@ export function gristSprites(): Record<string, SpriteDef> {
     grist_lantern: { w: 26, h: 44, ax: 0.5, ay: 0.02, draw: lantern },
     grist_puff: { w: 110, h: 100, ax: 0.5, ay: 0.5, draw: puff },
     grist_flake: { w: 8, h: 6, ax: 0.5, ay: 0.5, draw: flake },
+    grist_heap: { w: 148, h: 96, ax: 0.5, ay: 0.86, draw: heap },
+    grist_portrait: { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: portrait },
     grist_trophy: { w: 70, h: 70, ax: 0.5, ay: 0.5, draw: trophy },
   };
 }
