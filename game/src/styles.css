@@ -1889,19 +1889,49 @@ body {
 }
 .br-tile-name {
   font-family: var(--display);
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.05;
   color: var(--cream);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .br-tile-rec {
+  margin-top: 1px;
   font-size: 11px;
+  line-height: 1.2;
   color: var(--dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+/* tall phones: the ten doors use the room there is */
+@media (min-height: 780px) {
+  .br-tile {
+    padding: 9px 9px 9px 8px;
+    min-height: 88px;
+  }
+  .br-tile canvas {
+    width: 66px;
+    height: 66px;
+  }
+  .br-tile-name {
+    font-size: 18px;
+  }
+}
+/* the first lesson waits until the powers are chosen */
+body:has(.br-hud):has(#overlay .cards) #coach {
+  visibility: hidden;
+}
+/* names in the HUD stay out from behind the headings of cards and the pause */
+body:has(#overlay.open) :is(.br-hud, .br-hud ~ .hud-boss),
+#hud:has(.br-hud):has(~ #overlay.open) .hud-boss {
+  visibility: hidden;
+}
+@media (max-width: 400px) {
+  .br-resume {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
 }
 .br-go {
   width: 100%;

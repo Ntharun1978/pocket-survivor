@@ -93,8 +93,6 @@ export interface BrState {
   pullX: number;
   pullY: number;
   pullT: number;
-  /** Highest hazard id already seen (Ward-Sense stretches new marks once). */
-  hzSeen: number;
   /** Set by the intermission screen: begin the next fight. */
   go: boolean;
   /** The radius of the arena the hero stands in. */

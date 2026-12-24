@@ -28,6 +28,7 @@ if (mode) {
   await card.scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   await card.locator('.mode-play').tap();
+  if (mode === 'bossrush') await page.locator('.br-go').tap();
 } else await page.tap('.mode-play');
 await page.waitForSelector('.card.starter');
 await page.waitForTimeout(500);

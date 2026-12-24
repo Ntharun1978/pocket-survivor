@@ -1,5 +1,6 @@
 import { distToSegment, type Sim } from './sim';
-import type { Card, Input } from './types';
+import { PASSIVES } from './data';
+import type { Card, Input, PassiveId } from './types';
 
 /**
  * An automated player used by tests and headless playtests. Every few ticks
@@ -157,3 +158,21 @@ export function runBot(sim: Sim, maxSeconds: number, policy: CardPolicy = greedy
   }
   return { phase: sim.phase, time: sim.time, level: sim.hero.level, firstLevelAt: levelTimes[0] ?? -1, levelTimes };
 }
+
+/** For a mode about one strong foe: deepens two or three powers first, then the passives that serve them. */
+export const bossPolicy: CardPolicy = (cards, sim) => {
+  const owned = sim.hero.skills.length;
+  let best = 0;
+  let bs = -1;
+  cards.forEach((c, i) => {
+    let s = 0;
+    if (c.kind === 'evolve') s = 100;
+    else if (c.kind === 'skill') s = c.from > 0 ? 60 + c.from : owned < 3 ? 62 : 40;
+    else if (c.kind === 'passive') s = PASSIVES[c.id as PassiveId]?.evoFor && sim.skill(PASSIVES[c.id as PassiveId].evoFor!) ? (c.from > 0 ? 46 : 63) : c.from > 0 ? 44 : 42;
+    if (s > bs) {
+      bs = s;
+      best = i;
+    }
+  });
+  return best;
+};

@@ -332,10 +332,16 @@ describe('Boss Rush card pool', () => {
     b.armor = 1;
     const hp = b.hp;
     sim.damage(b, 100, 'storm');
-    expect(hp - b.hp).toBeCloseTo(100 * DAMAGE_MUL.storm.all!, 5);
+    expect(hp - b.hp).toBeCloseTo(100 * DAMAGE_MUL.storm[0], 5);
+    // by tier: the evolved Stormcall is held to the same curve as the rest
+    sim.skill('storm')!.tier = 5;
+    sim.skill('storm')!.evolved = true;
+    const hp1 = b.hp;
+    sim.damage(b, 100, 'storm');
+    expect(hp1 - b.hp).toBeCloseTo(100 * DAMAGE_MUL.storm[5], 5);
     const hp2 = b.hp;
     sim.damage(b, 100, 'moths');
-    expect(hp2 - b.hp).toBeCloseTo(135, 5);
+    expect(hp2 - b.hp).toBeCloseTo(100 * DAMAGE_MUL.moths[0], 5);
     // the same hit in Mode 1 is untouched
     const g = new Sim({ seed: 2 });
     const e = g.spawnEnemy('boar', 0, 0);
@@ -354,7 +360,7 @@ describe('Boss Rush card pool', () => {
       let moving = false;
       while (sim.time < 30 && (sim.stats.damageBy[id] ?? 0) === 0) {
         t += 1 / 60;
-        // stand still, then step: the Vigil Flame bursts when Wick moves
+        // the Vigil Flame gathers faster at rest and bursts when full
         moving = Math.floor(t / 3) % 2 === 1;
         sim.hero.hp = sim.hero.maxHp;
         if (sim.boss) {
@@ -465,7 +471,7 @@ describe('Boss Rush trophies', () => {
     const e = b.spawnEnemy('boar', 0, 0);
     const hp = e.hp;
     b.damage(e, 10, 'glaive');
-    expect(hp - e.hp).toBeCloseTo(10 * 1.25 * 1.15, 5);
+    expect(hp - e.hp).toBeCloseTo(10 * DAMAGE_MUL.glaive[0] * 1.15, 5);
   });
 
   it('Last Hymn: every 5th cast echoes for half', () => {
@@ -499,6 +505,22 @@ describe('Boss Rush trophies', () => {
     expect(pickCards(sim).length).toBe(4);
     const plain = fightWith([]);
     expect(pickCards(plain).length).toBe(3);
+  });
+});
+
+describe('Boss Rush evolutions can be planned', () => {
+  it('an intermission always offers the passive a tier-3 power still needs, while there is a slot for it', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const sim = new Sim({ mode: 'bossrush', seed });
+      sim.chooseStarter('storm');
+      sim.skill('storm')!.tier = 3;
+      const need = SKILLS.storm.evoWith!;
+      const cards = pickCards(sim);
+      expect(cards.some((c) => c.id === need), `seed ${seed}`).toBe(true);
+      expect(new Set(cards.map((c) => c.kind + c.id)).size).toBe(cards.length);
+      sim.hero.passives = { [need]: 1 } as typeof sim.hero.passives;
+      expect(pickCards(sim).length).toBe(3);
+    }
   });
 });
 
@@ -706,4 +728,25 @@ describe('Boss Rush leaves nothing behind', () => {
     expect(Object.prototype.hasOwnProperty.call(g, 'hurtHero')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(g, 'nearest')).toBe(false);
   }, 120_000);
+});
+
+describe('Ward-Sense', () => {
+  it('softens blows by 5% a level and never changes how long a mark warns', () => {
+    const run = (lv: number) => {
+      const sim = new Sim({ mode: 'bossrush', seed: 4 });
+      sim.chooseStarter('storm');
+      if (lv) sim.hero.passives = { wardsense: lv } as typeof sim.hero.passives;
+      for (let i = 0; i < 30; i++) sim.step(1 / 60, still);
+      const z = sim.addHazard({ shape: 'circle', x: 300, y: 0, r: 20, warn: 0.9, dmg: 0, kind: 1 } as Parameters<Sim['addHazard']>[0]);
+      sim.step(1 / 60, still);
+      sim.hero.iframes = 0;
+      sim.resumeGrace = 0;
+      const hp = sim.hero.hp;
+      sim.hurtHero(20, 0, 0, 'other');
+      return { warn: (z ?? sim.hazards[sim.hazards.length - 1]).warn, lost: hp - sim.hero.hp };
+    };
+    expect(run(0).lost).toBeCloseTo(20, 5);
+    expect(run(5).lost).toBeCloseTo(15, 5);
+    expect(run(5).warn).toBe(run(0).warn);
+  });
 });

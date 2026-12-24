@@ -243,7 +243,7 @@ describe('the Tallow Abbess: the level', () => {
     expect(sim.hero.hp).toBe(hp);
   });
 
-  it('snuff drinks lit candles and heals her 4% for each', () => {
+  it('snuff drinks lit candles and heals her a little for each', () => {
     const { sim, f } = setup(3, 'storm', 1);
     sim.hero.skills.length = 0;
     run(sim, AB.intro + 0.1, dodge);

@@ -1,0 +1,71 @@
+// The Ten Wards' own screens, driven through the interface: mode card, level select, starter,
+// quick draft, intermission, pause, defeat, victory, ward-book. Headless Chromium, dev bundle (not Android).
+//   node tools/bossrush/screens.mjs <out dir> [width] [height] [--dsf 2] [--open n]   (--open: levels to open, default 10)
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch } from '../drive.mjs';
+const args = process.argv.slice(2);
+const opt = (k, d) => { const i = args.indexOf('--' + k); return i < 0 ? d : args.splice(i, 2)[1]; };
+const dsf = Number(opt('dsf', 1));
+const open = Number(opt('open', 10));
+const [out, width = 412, height = 915] = args;
+fs.mkdirSync(out, { recursive: true });
+const g = await launch({ width: Number(width), height: Number(height), dsf });
+const p = g.page;
+let k = 0;
+const shot = async (name) => { await g.wait(500); await g.shot(path.join(out, `${String(++k).padStart(2, '0')}-${name}.png`)); };
+await p.evaluate((n) => { if (n > 2) window.__wwBrAll(); window.__ww.seed = 7; window.__ww.game.ms && 0; }, open);
+const card = p.locator('.mode-card[data-mode="bossrush"]');
+await card.scrollIntoViewIfNeeded();
+await shot('mode-card');
+await card.locator('.mode-play').tap();
+await p.waitForSelector('.br-tile');
+await shot('level-select-fresh');
+await p.locator('.br-tile').nth(1).tap();
+await shot('level-select-ward2');
+await p.locator('.br-go').tap();
+await p.waitForSelector('.card.starter');
+await shot('starter');
+await p.locator('.card.starter').first().tap();
+await p.waitForTimeout(700);
+await shot('draft');
+for (let i = 0; i < 20; i++) { if (await p.evaluate(() => window.__ww.game.sim.ms.stage === 'fight')) break; const c = p.locator('.card').first(); if (await c.count()) await c.tap(); await g.wait(350); }
+await g.wait(4200);
+await shot('fight');
+// the ward breaks: spoils, trophy, picks, intermission
+await p.evaluate(() => { const s = window.__ww.game.sim; s.boss.armor = 1; s.damage(s.boss, 1e9, 'storm'); });
+await p.waitForSelector('.card', { timeout: 15000 });
+await shot('trophy');
+for (let i = 0; i < 30; i++) { if (await p.evaluate(() => window.__ww.game.screen === 'interlude')) break; const c = p.locator('.card').first(); if (await c.count()) await c.tap().catch(() => {}); await g.wait(400); if (i === 1) await shot('pick'); }
+await shot('intermission');
+await p.evaluate(() => window.__ww.game.showHub());
+await g.wait(400);
+await card.scrollIntoViewIfNeeded();
+await card.locator('.mode-play').tap();
+await p.waitForSelector('.br-tile');
+await shot('level-select-resume');
+await p.locator('.br-resume button').tap();
+await p.waitForTimeout(700);
+await shot('resumed');
+await p.evaluate(() => { const gm = window.__ww.game; if (gm.screen === 'interlude') document.querySelector('#overlay .btn').click(); });
+await g.wait(4500);
+await p.evaluate(() => window.__wwBack());
+await shot('pause');
+await p.evaluate(() => window.__wwBack());
+await g.wait(600);
+await p.evaluate(() => { const s = window.__ww.game.sim; s.hero.iframes = 0; s.hurtHero(1e6, 0, 0, 'other'); });
+await p.waitForFunction(() => window.__ww.game.screen === 'results', null, { timeout: 15000 });
+await shot('defeat');
+await p.evaluate(() => { const gm = window.__ww.game; window.__ww.autoCards = true; gm.showStarter({ modeData: { start: 10 } }); });
+await p.waitForSelector('.card.starter');
+await p.locator('.card.starter').first().tap();
+await p.waitForFunction(() => window.__ww.game.sim.boss?.armor > 0, null, { timeout: 20000 });
+await p.evaluate(() => { const s = window.__ww.game.sim; s.damage(s.boss, 1e9, 'storm'); });
+await p.waitForFunction(() => window.__ww.game.screen === 'results', null, { timeout: 15000 });
+await shot('victory');
+await p.evaluate(() => window.__ww.game.showHub());
+await card.scrollIntoViewIfNeeded();
+await card.locator('.mode-ach').tap();
+await shot('ward-book');
+console.log(`${k} screens -> ${out}`, g.errors.length ? 'PAGE ERRORS ' + JSON.stringify([...new Set(g.errors)].slice(0, 4)) : 'no page errors');
+await g.browser.close();

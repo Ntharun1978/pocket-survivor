@@ -28,6 +28,9 @@ export async function launch({ width = 412, height = 915, dsf = 1, save = null, 
       await card.scrollIntoViewIfNeeded();
       await page.waitForTimeout(350);
       await card.locator('.mode-play').tap();
+      // a mode may ask something first (The Ten Wards: which ward to begin at)
+      await page.waitForSelector('.card.starter, .br-go');
+      if (await page.locator('.br-go').count()) await page.locator('.br-go').tap();
       await page.waitForSelector('.card.starter');
       await page.waitForTimeout(500);
     },

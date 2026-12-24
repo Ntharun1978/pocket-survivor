@@ -4,9 +4,9 @@
 // the run saved. Growth inside a fight comes from ward-shards the boss sheds.
 import { registerRules, type ModeRuntime, type Pacer } from '../../sim/mode';
 import { distToSegment, HERO_R, Sim } from '../../sim/sim';
-import { ENEMIES, xpForLevel } from '../../sim/data';
-import type { Card, Enemy, Hazard } from '../../sim/types';
-import { applyCard as applyShared, rollCards } from '../../sim/upgrades';
+import { ENEMIES, MAX_PASSIVE_SLOTS, SKILLS, xpForLevel } from '../../sim/data';
+import type { Card, Enemy, Hazard, PassiveId, SkillId } from '../../sim/types';
+import { applyCard as applyShared, passiveCard, rollCards } from '../../sim/upgrades';
 import type { BossLevel } from './contract';
 import {
   BOSS_HP_MUL, BOSSRUSH, BR_ACTIVES, BR_BOONS, BR_PASSIVES, BR_STARTERS, DAMAGE_MUL, draftFor, levelXp, RUN, SENSE, SHARD_STEP, SHARDS, STEADY, TROPHIES, TROPHY, WARDSTONE_HP,
@@ -61,9 +61,30 @@ export function trophyOf(lv: BossLevel): string | null {
   return id && TROPHIES[id] ? id : null;
 }
 
-/** The cards of one intermission pick: the usual three, or four with the Three-Fold Cord. */
+/** The passive that would let the most advanced unevolved power evolve, if it is missing and there is room for it. */
+function missingPartner(sim: Sim): Card | null {
+  if (Object.keys(sim.hero.passives).length >= MAX_PASSIVE_SLOTS) return null;
+  let best: PassiveId | null = null;
+  let tier = 2;
+  for (const s of sim.hero.skills) {
+    const need = SKILLS[s.id].evoWith;
+    if (!need || s.evolved || s.tier <= tier || sim.passive(need) > 0) continue;
+    best = need;
+    tier = s.tier;
+  }
+  return best ? passiveCard(sim, best) : null;
+}
+
+/**
+ * The cards of one intermission pick: the usual three, or four with the
+ * Three-Fold Cord. When a power from tier 3 up still lacks the passive it
+ * evolves with, that passive is always among them: an evolution is something
+ * the player can plan for, not a lucky draw.
+ */
 export function pickCards(sim: Sim): Card[] {
   const cards = rollCards(sim);
+  const need = missingPartner(sim);
+  if (need && !cards.some((c) => c.kind === 'passive' && c.id === need.id)) cards[cards.length - 1] = need;
   if (has(sim, 'threefoldcord')) {
     const key = (c: Card) => c.kind + ':' + c.id;
     const seen = new Set(cards.map(key));
@@ -304,13 +325,6 @@ function late(sim: Sim, dt: number): void {
       if (n > 0) dropShards(sim, b, n);
     }
   }
-  // Ward-Sense: every new mark warns a little longer
-  const sense = sim.passive('wardsense');
-  for (const z of sim.hazards) {
-    if (z.id <= st.hzSeen) continue;
-    if (sense > 0) z.warn *= Math.min(SENSE.cap, 1 + SENSE.warn * sense);
-  }
-  for (const z of sim.hazards) if (z.id > st.hzSeen) st.hzSeen = z.id;
   for (const [id, t] of st.brittle) {
     if (t - dt <= 0) st.brittle.delete(id);
     else st.brittle.set(id, t - dt);
@@ -362,7 +376,10 @@ function damageMod(sim: Sim, e: Enemy, amount: number, src: string): number {
   if (st.fight) amount = fightDamageMod(st.fight, sim, e, amount, src);
   if (src !== 'lasthymn') st.lastHit[src] = amount;
   const m = DAMAGE_MUL[src];
-  if (m) amount *= (m.all ?? 1) * (e.boss ? (m.boss ?? 1) : 1);
+  if (m) {
+    const k = sim.skill(src as SkillId);
+    amount *= m[!k ? 0 : k.evolved ? 5 : k.tier - 1];
+  }
   const steady = sim.passive('steady');
   if (steady > 0 && st.p.hitT >= STEADY.calm) amount *= 1 + STEADY.per * steady;
   if (st.brittle.has(e.id)) amount *= 1.1;
@@ -412,6 +429,8 @@ function wrap(sim: Sim): void {
       const al = Math.hypot(h.aimX, h.aimY) || 1;
       if (d > 1 && (dx * h.aimX + dy * h.aimY) / (d * al) > TROPHY.vowCos) dmg *= TROPHY.vow;
     }
+    const sense = this.passive('wardsense');
+    if (sense > 0) dmg *= 1 - SENSE.soften * sense;
     const hit = hurt.call(this, dmg, x, y, src);
     if (!hit) return false;
     st.p.hitT = 0;
@@ -496,7 +515,6 @@ function newState(sim: Sim, start: BrStart): BrState {
     pullX: 0,
     pullY: 0,
     pullT: 0,
-    hzSeen: 0,
     go: false,
     arenaR: all[i]?.arenaR ?? 420,
   };
@@ -572,7 +590,21 @@ registerRules({
       applyCard,
       botScore: (s, px, py) => {
         const f = br(s).fight;
-        return f?.level.arena.botScore ? f.level.arena.botScore(f.ctx, px, py) : 0;
+        if (!f) return 0;
+        let score = f.level.arena.botScore ? f.level.arena.botScore(f.ctx, px, py) : 0;
+        // a build that strikes close has to stand close: the automated player fights at its powers' reach
+        const b = s.boss;
+        if (b && !b.dead) {
+          let near = 0;
+          let all = 0;
+          for (const k of s.hero.skills) {
+            all += k.tier;
+            if (k.id === 'moths' || k.id === 'vigil') near += k.tier;
+          }
+          const want = b.r + (near > all * 0.45 ? 60 : 170);
+          score -= Math.max(0, Math.hypot(b.x - px, b.y - py) - want) * 0.14;
+        }
+        return score;
       },
       summary: (s) => {
         const x = br(s);

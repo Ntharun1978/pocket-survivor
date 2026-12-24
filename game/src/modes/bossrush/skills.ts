@@ -127,24 +127,19 @@ function updateVigil(sim: Sim, s: OwnedSkill, dt: number): void {
   const p = br(sim).p;
   const h = sim.hero;
   const i = s.tier - 1;
-  if (!h.moving) {
-    p.vigil = Math.min(1, p.vigil + dt / (VIGIL.fill[i] * h.cdMul));
-    return;
-  }
-  if (p.vigil < VIGIL.min) {
-    p.vigil = 0;
-    return;
-  }
-  const c = p.vigil;
+  p.vigil = Math.min(1, p.vigil + (dt * (h.moving ? VIGIL.walking : 1)) / (VIGIL.fill[i] * h.cdMul));
+  // a full flame waits for a foe to come close
+  if (p.vigil < 1) return;
+  const r = VIGIL.r[i] * h.areaMul;
+  const foes = sim.query(h.x, h.y, r, []).slice();
+  if (foes.length === 0) return;
   p.vigil = 0;
   s.beat++;
   h.castT = 0.3;
-  const r = VIGIL.r[i] * h.areaMul;
-  mev(sim, 'vigil', h.x, h.y, r, c);
-  const dmg = VIGIL.dmg[i] * c * h.dmgMul;
-  for (const e of sim.query(h.x, h.y, r, []).slice()) {
-    sim.knock(e, h.x, h.y, 120 * c);
-    sim.damage(e, dmg, 'vigil', c > 0.8);
+  mev(sim, 'vigil', h.x, h.y, r, 1);
+  for (const e of foes) {
+    sim.knock(e, h.x, h.y, 120);
+    sim.damage(e, VIGIL.dmg[i] * h.dmgMul, 'vigil', true);
   }
   onCast(sim, 'vigil');
 }

@@ -141,7 +141,7 @@ Shared actives offered: Stormcall, Ember Moths, Wickshot (starters), Sunlance, M
 - **Lamplighter's Hook** — a hook flies to the boss and pulls Wick a short way toward it (or away when the hero moves away), dealing damage; tiers add damage, a second hook, a stun at T4 (0.4 s, once per 8 s), T5 the hook leaves a chain that deals damage over time.
 - **Vigil Flame** — a slow flame that grows while Wick stands still (or nearly) and is spent in a burst when he moves (risk/reward): 30→180 damage, r 90→160.
 
-**Exclusive passives:** **Steady Hand** (+8% damage per level while no hit has been taken for 5 s), **Ward-Sense** (+10% longer telegraph glow and +4% move speed while a hazard is marked under you, per level).
+**Exclusive passives:** **Steady Hand** (+8% damage per level while no hit has been taken for 5 s), **Ward-Sense** (blows land 5% softer, and +4% move speed while a hazard is marked under you, per level; it never stretches the marks, because a boss's own swing keeps its timing).
 
 **Exclusive evolution:** **Dawnward** = Wardbreaker T5 + Steady Hand: the sigil never fades; every detonation also strikes every helper; hit-free stacks are kept through one hit.
 

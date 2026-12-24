@@ -8,7 +8,7 @@ import { ALL_LEVELS, LEVELS } from '../../src/modes/bossrush/levels';
 import { brGo, brWaiting } from '../../src/modes/bossrush/rules';
 import { br } from '../../src/modes/bossrush/state';
 import '../../src/modes/rules';
-import { botInput, greedyPolicy } from '../../src/sim/bot';
+import { bossPolicy, botInput } from '../../src/sim/bot';
 import { Sim } from '../../src/sim/sim';
 import type { Input, SkillId } from '../../src/sim/types';
 
@@ -44,11 +44,12 @@ describe.skipIf(!E.BOSSRUN)('boss rush report', () => {
         let guard = 0;
         while (guard++ < 60 * 60 * 60) {
           if (sim.phase === 'levelup') {
-            sim.chooseCard(greedyPolicy(sim.cards, sim));
+            sim.chooseCard(bossPolicy(sim.cards, sim));
             hp = sim.hero.hp;
             continue;
           }
           if (sim.phase !== 'playing') break;
+          if (E.TRACE && st.fight && sim.tick % 1500 === 0) rows.push(`      ${st.fight.level.id} ${st.fight.t.toFixed(0)}s ${Math.round((100 * (sim.boss?.hp ?? 0)) / (sim.boss?.maxHp ?? 1))}% ${sim.hero.skills.map((s) => s.id + s.tier).join(' ')} | ${Object.entries(sim.hero.passives).map(([k, v]) => k + v).join(' ')} | ${Object.entries(sim.stats.damageBy).map(([k, v]) => k + Math.round(v as number)).join(' ')}`);
           if (st.fights.length > done) {
             done = st.fights.length;
             evo = sim.stats.evolutions.join('+');

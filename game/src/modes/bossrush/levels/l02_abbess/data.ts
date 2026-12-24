@@ -67,7 +67,7 @@ export const AB = {
   snuffR: 150,
   snuffDmg: 22,
   /** Fraction of her health healed per candle she drinks. */
-  snuffHeal: 0.04,
+  snuffHeal: 0.02,
 };
 
 export interface Rect {

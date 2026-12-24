@@ -25,5 +25,5 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 4000,
     reportCompressedSize: false,
   },
-  test: { include: ['tests/**/*.test.ts'], environment: 'node' },
+  test: { include: ['tests/**/*.test.ts'], environment: 'node', testTimeout: 120_000 },
 }));

@@ -648,6 +648,7 @@ class Game {
 
   private showPause(): void {
     const sim = this.sim;
+    this.banner.classList.add('under'); // an announcement waits behind the pause instead of showing through it
     const info = el('div', 'stat-row');
     const words = this.mode.ui.words;
     info.append(stat('Time', fmtTime(sim.time)), stat('Level', String(sim.hero.level)), stat(words.kills, fmtNum(sim.stats.kills)));
@@ -698,6 +699,7 @@ class Game {
   resume(): void {
     if (this.screen !== 'paused') return;
     this.close();
+    this.banner.classList.remove('under');
     this.screen = 'run';
     this.joy.setEnabled(true);
     this.last = 0;

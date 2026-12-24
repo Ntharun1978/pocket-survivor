@@ -181,7 +181,7 @@ function levelSelect(api: PreRunApi): (Node | string)[] {
     tile.append(portrait(lv, n, met, 160));
     const meta = el('div', 'br-tile-meta');
     meta.append(el('div', 'br-tile-n', `Ward ${ROMAN[n - 1]}`), el('div', 'br-tile-name', !lv ? 'Sealed' : met ? lv.name : '???'));
-    const line = !lv ? 'Not yet open' : !b || b.attempts === 0 ? 'Unmet' : b.victories > 0 ? `${b.victories}/${b.attempts} · best ${fmtTime(b.bestTime)}${b.hitless ? ' · unhurt' : ''}` : `${b.attempts} ${b.attempts === 1 ? 'attempt' : 'attempts'}`;
+    const line = !lv ? 'Not yet open' : !b || b.attempts === 0 ? 'Unmet' : b.victories > 0 ? `Best ${fmtTime(b.bestTime)} · ${b.victories} of ${b.attempts}${b.hitless ? ' · unhurt' : ''}` : `${b.attempts} ${b.attempts === 1 ? 'attempt' : 'attempts'}`;
     meta.append(el('div', 'br-tile-rec', line));
     tile.append(meta);
     tile.addEventListener('click', () => {
@@ -435,6 +435,7 @@ const rec = (m: ModeSave) => brRecord(m);
 
 export const BOSSRUSH_UI: ModeUi = {
   title: 'The Ten Wards',
+  oneDifficulty: true,
   kicker: 'Ten bosses, one descent',
   description: 'Beneath the fen, ten warded doors. Behind each, one thing the old lamplighters could not kill. Break them in order, take their trophies, and grow between the fights.',
   difficulty: 'Hard',

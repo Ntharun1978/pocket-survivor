@@ -48,7 +48,7 @@ export function skillCard(sim: Sim, id: SkillId): Card {
   };
 }
 
-function passiveCard(sim: Sim, id: PassiveId): Card {
+export function passiveCard(sim: Sim, id: PassiveId): Card {
   const def = PASSIVES[id];
   const from = sim.passive(id);
   return {

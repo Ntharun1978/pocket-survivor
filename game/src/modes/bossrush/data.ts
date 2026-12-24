@@ -21,22 +21,27 @@ export const BR_PASSIVES: PassiveId[] = [...BR_SHARED_PASSIVES, ...BR_OWN_PASSIV
 export const BR_EXCLUSIVE = new Set<string>([...BR_OWN_ACTIVES, ...BR_OWN_PASSIVES]);
 
 /**
- * Single-target rebalancing, in this mode only, by damage source.
- * `boss` applies only to hits on a boss (Ember Moths are a crowd weapon).
+ * Single-target rebalancing, in this mode only, by damage source and tier
+ * (index 0..4 = tiers 1..5, index 5 = evolved). The shared powers were built
+ * for crowds: alone against one boss an evolved Stormcall did ten times the
+ * damage of a finished Sunlance. These bring every power to about the same
+ * curve per second on a boss (17, 32, 52, 78, 115, evolved 230), so a run is
+ * decided by how a build fits together, not by which card happened to turn up.
+ * Measured by tests/report/bossdps.test.ts.
  */
-export const DAMAGE_MUL: Record<string, { all?: number; boss?: number }> = {
-  storm: { all: 1.15 },
-  moths: { boss: 1.35 },
-  wick: { all: 1.0 },
-  lance: { all: 1.2 },
-  glaive: { all: 1.25 },
-  wisps: { all: 1.2 },
+export const DAMAGE_MUL: Record<string, number[]> = {
+  storm: [1.15, 1.1, 0.98, 0.98, 0.8, 0.61],
+  moths: [1.75, 1.8, 2.3, 1.95, 1.55, 1.8],
+  wick: [0.95, 0.85, 1.0, 0.9, 1.05, 1.0],
+  lance: [1.7, 1.9, 1.9, 3.0, 3.0, 3.0],
+  glaive: [1.5, 1.85, 3.0, 2.75, 3.0, 3.0],
+  wisps: [1.6, 1.6, 1.7, 1.7, 1.45, 1.45],
 };
 
 /** Wardbreaker. Index 0..4 = tiers 1..5, index 5 = Dawnward. */
 export const WARD = {
   every: 3,
-  dmg: [40, 60, 80, 100, 120, 150],
+  dmg: [36, 54, 80, 110, 145, 285],
   stacks: [3, 4, 4, 5, 6, 6],
   /** Each hit-free stack adds this share of the base damage. */
   perStack: 0.3,
@@ -49,7 +54,7 @@ export const WARD = {
 /** Lamplighter's Hook. */
 export const HOOK = {
   cd: [2.6, 2.4, 2.3, 2.1, 1.9],
-  dmg: [34, 46, 58, 70, 84],
+  dmg: [48, 72, 58, 76, 78],
   hooks: [1, 1, 2, 2, 2],
   range: 380,
   pull: 46,
@@ -61,17 +66,19 @@ export const HOOK = {
 
 /** Vigil Flame. */
 export const VIGIL = {
-  dmg: [30, 62, 96, 136, 180],
-  r: [90, 105, 120, 140, 160],
-  /** Seconds standing still for a full flame. */
+  dmg: [44, 80, 125, 185, 260],
+  r: [120, 130, 140, 155, 170],
+  /** Seconds of standing still for a full flame. */
   fill: [2.6, 2.4, 2.2, 2.0, 1.8],
-  /** Charge needed before moving spends it. */
-  min: 0.2,
+  /** How fast it gathers while walking (share of the rate at rest). */
+  walking: 0.35,
 };
 
 /** Steady Hand and Ward-Sense. */
 export const STEADY = { per: 0.08, calm: 5 };
-export const SENSE = { warn: 0.06, speed: 0.04, cap: 1.35 };
+// (Lengthening the marks themselves was tried and dropped: a boss's own swing or charge
+// keeps its timing, so a stretched mark would no longer tell the truth.)
+export const SENSE = { soften: 0.05, speed: 0.04 };
 
 export const BR_SKILLS: Record<string, SkillDef> = {
   wardbreaker: {
@@ -111,13 +118,13 @@ export const BR_SKILLS: Record<string, SkillDef> = {
     name: 'Vigil Flame',
     evoName: '',
     role: 'Risk',
-    blurb: 'A flame grows while you stand still, and bursts around you when you move.',
+    blurb: 'A flame gathers at your feet, three times faster while you stand still, and bursts around you when full.',
     tiers: [
-      'Stand still and a flame grows at your feet; when you move it bursts for up to 30 damage.',
-      'A hotter flame: up to 62 damage, a wider burst.',
-      'Up to 96 damage and it fills faster.',
-      'Up to 136 damage.',
-      'Up to 180 damage in a wide ring, filling in under 2 seconds.',
+      'A flame gathers at your feet and bursts when full for 44 damage. Standing still fills it three times faster.',
+      'A hotter flame: 80 damage, a wider burst.',
+      '125 damage, and it fills faster.',
+      '185 damage in a wider burst.',
+      '260 damage in a wide ring, full in under 2 seconds at rest.',
     ],
     evoText: '',
     evoWith: null,
@@ -135,8 +142,8 @@ export const BR_PASSIVE_DEFS: Record<string, PassiveDef> = {
   wardsense: {
     id: 'wardsense',
     name: 'Ward-Sense',
-    per: '+6% warning time, +4% speed on a marked spot',
-    total: (lv) => `Danger marks warn ${lv * 6}% longer, and you move ${lv * 4}% faster while standing on one`,
+    per: '-5% damage taken, +4% speed on a marked spot',
+    total: (lv) => `Blows land ${lv * 5}% softer, and you move ${lv * 4}% faster while standing on a danger mark`,
     evoFor: null,
   },
 };
@@ -236,8 +243,13 @@ export const WARDSTONE_HP = 8;
 export const SHARD_STEP = 0.04;
 export const SHARDS = Math.round(1 / SHARD_STEP);
 
-/** Boss health multiplier by level number (the level's own `enemy.hp` is tuned for an ordinary build). */
-export const BOSS_HP_MUL = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1];
+/**
+ * Boss health multiplier by level number. A level's own `enemy.hp` was tuned
+ * alone with a drafted build; these bring whole descents (three starters, five
+ * seeds, tests/report/bossrun.test.ts) to 20-30 minutes with every fight near
+ * its target time for the build a run really carries there.
+ */
+export const BOSS_HP_MUL = [1.2, 1.6, 5, 4.9, 7, 5.2, 4.8, 5.1, 4, 1.55];
 
 export const RUN = {
   /** Seconds after a boss falls before the intermission (crystals fly in). */

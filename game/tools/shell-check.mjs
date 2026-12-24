@@ -27,6 +27,10 @@ const state = (g) => g.page.evaluate(() => {
     heading: document.querySelector('#overlay.open h2')?.textContent ?? '',
   };
 });
+// PART=fresh|switch|saves|phones runs one part, so the parts can run side by side; without it, all of them
+const part = (name) => !process.env.PART || process.env.PART.split(',').includes(name);
+const giveUp = (id) => (id === 'bossrush' ? 'Abandon the descent' : 'Give up');
+const recordTiles = { bossrush: [/^Furthest ward=/, /^Fastest clear=/, /^Wards broken=/] };
 const modesOnHub = (g) => g.page.evaluate(() => [...document.querySelectorAll('.mode-card')].map((c) => ({
   id: c.dataset.mode,
   title: c.querySelector('.mode-title')?.textContent ?? '',
@@ -54,7 +58,7 @@ const heap = async (g) => {
 };
 
 // ------------------------------------------------------------ fresh install
-{
+if (part('fresh') || part('switch')) {
   const g = await launch({ width: 412, height: 915, dsf: 1 });
   const s0 = await state(g);
   const cards = await modesOnHub(g);
@@ -63,7 +67,7 @@ const heap = async (g) => {
   check('there is a card for every mode and nothing else (no future or locked slots)', cards.length >= 1 && cards.every((c) => !c.locked) && (await g.page.locator('.hub-rail > *').count()) === cards.length, `${cards.length} cards`);
   for (const c of cards) {
     check(`${c.id}: card shows title, description, difficulty, records, boss status, achievements and a play button`,
-      c.title && c.text.length > 30 && c.diff && c.pips >= 1 && c.stats.length === 3 && /^Best time=/.test(c.stats[0]) && /^Most kills=/.test(c.stats[1]) && c.medals >= 6 && /\d+ \/ \d+/.test(c.count) && c.play && c.art, JSON.stringify(c));
+      c.title && c.text.length > 30 && c.diff && c.pips >= 1 && c.stats.length === 3 && (recordTiles[c.id] ?? [/^Best time=/, /^Most kills=/]).every((re, i) => re.test(c.stats[i])) && c.medals >= 6 && /\d+ \/ \d+/.test(c.count) && c.play && c.art, JSON.stringify(c));
     check(`${c.id}: playable from the first launch`, await g.page.locator(`.mode-card[data-mode="${c.id}"] .mode-play`).isEnabled());
     await g.page.locator(`.mode-card[data-mode="${c.id}"]`).scrollIntoViewIfNeeded();
     await g.wait(400);
@@ -79,13 +83,18 @@ const heap = async (g) => {
 
   // ---- every mode: enter, play, pause, background, leave; then again and again
   const cycles = [];
-  for (const c of cards) {
+  if (part('fresh')) for (const c of cards) {
     await g.enter(c.id);
     let s = await state(g);
     check(`${c.id}: entering loads this mode only`, s.screen === 'starter' && s.loaded === c.id && s.simMode === c.id && s.census.modeLoaded && s.census.textures > 20, JSON.stringify(s.census));
     check(`${c.id}: nothing moves before a starter is chosen`, s.time === 0 && s.enemies === 0);
     await g.page.evaluate(() => window.__wwBack());
     await g.wait(250);
+    if (c.id === 'bossrush') {
+      check('bossrush: Back from the starter choice returns to the level select', (await g.page.locator('.br-tile').count()) === 10);
+      await g.page.evaluate(() => window.__wwBack());
+      await g.wait(250);
+    }
     s = await state(g);
     check(`${c.id}: Back from the starter choice returns to mode selection and releases the mode`, s.screen === 'hub' && s.loaded === null && !s.census.modeLoaded && s.census.textures === 0 && s.census.children === hubChildren, JSON.stringify(s.census));
 
@@ -111,7 +120,7 @@ const heap = async (g) => {
     s = await state(g);
     check(`${c.id}: coming back stays paused with the clock where it was`, s.screen === 'paused' && s.time === t1);
     // give up -> results -> mode selection
-    await g.tapText('Give up');
+    await g.tapText(giveUp(c.id));
     await g.tapText('Tap again');
     await g.wait(300);
     s = await state(g);
@@ -137,14 +146,14 @@ const heap = async (g) => {
   }
 
   // ---- repeated switching: enter each mode, play a little, leave; display objects and heap must not creep
-  for (let round = 0; round < 6; round++) {
+  if (part('switch')) for (let round = 0; round < 6; round++) {
     for (const c of cards) {
       await g.start(round % 3, c.id);
       await g.until(8, 8);
       await g.hooks({ bot: false, speed: 1 });
       const mid = (await state(g)).census;
       await g.page.evaluate(() => window.__wwBack());
-      await g.tapText('Give up');
+      await g.tapText(giveUp(c.id));
       await g.tapText('Tap again');
       await g.wait(150);
       await g.tapText('Modes');
@@ -159,19 +168,19 @@ const heap = async (g) => {
   const half = Math.floor(heaps.length / 2);
   const early = Math.max(...heaps.slice(0, half));
   const late = Math.max(...heaps.slice(half));
-  if (heaps[0] > 0) check('repeated switching: JS heap does not keep growing (later half no more than 15% above the first half)', late <= early * 1.15, `idle ${heap0} kB; after each cycle: ${heaps.join(', ')} kB`);
+  if (heaps.length && heaps[0] > 0) check('repeated switching: JS heap does not keep growing (later half no more than 15% above the first half)', late <= early * 1.15, `idle ${heap0} kB; after each cycle: ${heaps.join(', ')} kB`);
   check('no console errors (fresh install session)', g.errors.length === 0, g.errors.slice(0, 3).join(' | '));
   console.log('heap after each enter/leave cycle (kB, headless Chromium, cloud):', heaps.join(', '), '| idle', heap0);
   await g.browser.close();
 }
 
 // ----------------------------------------------- updating over a v1.0.0 save
-{
+if (part('saves')) {
   const g = await launch({ width: 412, height: 915, dsf: 1, save: v1 });
   const cards = await modesOnHub(g);
   const c = cards.find((x) => x.id === 'gloamfen');
   check('v1.0.0 save: its records appear on the Gloamfen card', c && c.stats[0] === 'Best time=13:15' && c.stats[1] === 'Most kills=5022' && /Felled ×3/.test(c.stats[2]) && c.earned === 6, JSON.stringify(c));
-  for (const o of cards.filter((x) => x.id !== 'gloamfen')) check(`v1.0.0 save: ${o.id} starts untouched`, o.stats[0] === 'Best time=-' && o.earned === 0, JSON.stringify(o.stats));
+  for (const o of cards.filter((x) => x.id !== 'gloamfen')) check(`v1.0.0 save: ${o.id} starts untouched`, /=-$/.test(o.stats[0]) && o.earned === 0, JSON.stringify(o.stats));
   const st = await g.page.evaluate(() => ({ v1: localStorage.getItem('wickwarden.save.v1'), v2: JSON.parse(localStorage.getItem('wickwarden.save.v2')), s: window.__ww.game.save.settings }));
   check('v1.0.0 save: the old record is left in place and a v2 record is written', st.v1 === JSON.stringify(v1) && st.v2?.v === 2 && st.v2.modes.gloamfen.victories === 3);
   check('v1.0.0 save: settings carried over (music 30%, reduced flashes, FPS display)', st.s.music === 0.3 && st.s.reducedFlashes === true && st.s.showFps === true, JSON.stringify(st.s));
@@ -193,7 +202,7 @@ const heap = async (g) => {
 }
 
 // ---------------------------------------------------- a corrupted save file
-for (const [key, label] of [['wickwarden.save.v1', 'v1'], ['wickwarden.save.v2', 'v2']]) {
+if (part('saves')) for (const [key, label] of [['wickwarden.save.v1', 'v1'], ['wickwarden.save.v2', 'v2']]) {
   const g = await launch({ width: 412, height: 915, dsf: 1 });
   await g.page.evaluate((k) => localStorage.setItem(k, '{"runs": 3, "settings": {"music"'), key);
   await g.page.reload();
@@ -205,7 +214,7 @@ for (const [key, label] of [['wickwarden.save.v1', 'v1'], ['wickwarden.save.v2',
 }
 
 // ---------------------------------------------------------- small phones
-for (const [w, h] of [[360, 640], [320, 568], [412, 915], [600, 960]]) {
+if (part('phones')) for (const [w, h] of [[360, 640], [320, 568], [412, 915], [600, 960]]) {
   const g = await launch({ width: w, height: h, dsf: 1, save: v1 });
   const cards = await modesOnHub(g);
   for (const c of cards) {
