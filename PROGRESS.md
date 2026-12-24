@@ -2,30 +2,41 @@
 
 ## Phase 3 — The Ten Wards (Boss Rush), in progress
 
-- **Branch:** `claude/loving-cerf-063z6p` (cut from `claude/tender-davinci-pvap9r`, the v2.0.0 branch). Brief: `PHASE3_BRIEF.md` (GAME_BRIEF.md and PHASE2_BRIEF.md still apply).
-- **v2 checkpoint:** branch `release/v2.0.0` pushed at `8d1252c` (the final v2 commit; never committed to again). v2 APK copied to `dist/archive/wickwarden-v2.0.0.apk`. `dist/wickwarden.apk` is still v2.0.0 (versionCode 10) until the first Phase 3 gate.
-- **Toolchain this session:** Android SDK build-tools 36.0.0 + platform android-36 copied out of `cimg/android:2026.11.4` into `/opt/android-sdk` (dockerd started by hand). A rebuild of the untouched v2 source is signed by the same certificate (SHA-256 `2291ab1a…566bfb07`).
-- **Current milestone:** 1 done (analysis, Mode 2 baselines, design table); milestones 2–5 partly built by agents, unreviewed. Milestone 1: design table and audit written (`docs/BOSS_RUSH_DESIGN.md`, mirrored in DESIGN.md), level contract and one-fight runtime committed (`game/src/modes/bossrush/{contract.ts,fight.ts,levels.ts}`), optional per-phase `rhythm` added to `sim/bossfw.ts` (unused by Modes 1 and 2; all 180 existing tests and the ten Mode 1 baseline replays still pass, Node, cloud machine).
-- **Parallel agents (stopped on request, all work saved):** twelve agents ran, each in its own git worktree. The Mode 2 baseline agent finished. The other eleven were stopped mid-work; each one's unsaved changes were committed as a "WIP snapshot" in its branch, and all of it is merged into this branch and pushed. Nothing was lost; the agents' worktrees are also kept locally under `.claude/worktrees/` (ignored by git).
-- **State of the merged tree (Node, cloud machine):** `npx tsc --noEmit` clean. `npx vitest run`: 395 passed, 2 failed, 6 skipped. The two failures are work in progress: `tests/bossrush/l08_sorrel.test.ts` (the automated player does not yet beat Mother Sorrel in her target time: balance unfinished) and `tests/bossrush/_dbg_wyrd.test.ts` (a debug scratch test the Wyrd agent left; delete or finish it). **All ten Mode 1 baseline replays and all nine Mode 2 baseline replays pass exactly.** No APK has been built from Phase 3 code: `dist/wickwarden.apk` is still v2.0.0.
-- **Done:** Mode 2 baseline (`tests/baseline/mode2.ts`, `tests/baseline2.test.ts`, `tests/fixtures/mode2-baseline.json`: nine seeded climbs recorded from the untouched v2.0.0 source, every boss attack logged in order) and a real v2.0.0 save fixture (`tests/fixtures/save-v2.0.0.json`, written by the v2.0.0 dev bundle in headless Chromium after a Mode 1 victory and a Rimepass climb, settings changed through the settings screen). The shell agent had also written a synthetic one; it is kept as `save-v2.0.0-shell-made.json` and its tests read the real one.
-- **Where each part stopped** (files are in `game/src/modes/bossrush/levels/lNN_<id>/` and `game/tests/bossrush/lNN_<id>.test.ts`; none has a NOTES.md yet; none is in `LEVELS` in `levels.ts` yet):
-  | Part | Has | Was doing when stopped |
-  |---|---|---|
-  | Shell (`game/src/modes/bossrush/*.ts`, `art/`, edits to `main.ts`, `save.ts`, `sim/sim.ts`, `sim/rng.ts`, `modes/index.ts`, `modes/rules.ts`) | rules, run state, record/save, exclusive skills, data, ui, view, audio, a dev test level, `tests/bossrush-shell.test.ts` (passing) | CSS for the new screens (intermission, level select); then SHELL_NOTES.md |
-  | L1 Mossjaw | simulation + arena + tests (committed early), art, view, audio | a live capture tool for the contact sheet (visual review) |
-  | L2 Tallow Abbess | sim, data, art, audio, view started, tests | exposing state codes for the view, then the view |
-  | L3 Sexton Marrowbell | sim, art, view, audio, tests | fuse-tick events in the sim, typecheck |
-  | L4 Iron Prior | sim, rig, data, view, audio, tests | the art module |
-  | L5 Veyra | logic, art, audio, view started, tests, generated warning and bot-run reports | the view |
-  | L6 Grist | sim, rig, art, audio, view started, tests | brain mirroring for the view, then the view |
-  | L7 Canticle | sim (committed), boss, plan, data, tests; art/view/audio started | the art |
-  | L8 Mother Sorrel | sim, data, view, audio, tests (14 of 15 pass) | the test harness; no art.ts yet; balance |
-  | L9 Wyrd Three | index, sim, view, audio started, a debug test | had just started the simulation: least advanced |
-  | L10 Umbra | sim, data, art, audio, tests | the view |
-- **Shared-code changes so far** (from the shell agent, unreviewed): `main.ts`, `save.ts`, `sim/sim.ts`, `sim/rng.ts`, `modes/index.ts` (Boss Rush is the third mode card), `modes/rules.ts`. Mode 1 and Mode 2 baselines still match exactly. Test change: `tests/rimepass.test.ts` now checks that the first two modes are the Gloamfen and the Rimepass instead of that there are exactly two modes.
-- **How to resume:** re-read the three briefs, this file and DESIGN.md. Then, per part, continue from the "was doing" column above: finish each level (view, art, audio, NOTES.md with measured warnings, every test from brief section 8), review all of them against each other and the audit, wire levels into `LEVELS`, finish the shell, and deliver milestone 2 (shell + levels 1–2) as v2.1.0, versionCode 11. Gates and order are in PHASE3_BRIEF.md section 6. Nothing of Phase 3 has been reviewed by me yet beyond a safety scan (no network calls, eval or changes to Android, CI or packages).
-- **Next concrete action:** review the shell's shared-code changes, finish the shell and levels 1–2, build and verify v2.1.0.
+- **Branch:** `claude/loving-cerf-063z6p` (cut from `claude/tender-davinci-pvap9r`). Brief: `PHASE3_BRIEF.md` (GAME_BRIEF.md and PHASE2_BRIEF.md still apply). No pull request, no merge to the default branch, no tags.
+- **v2 checkpoint:** branch `release/v2.0.0` at `8d1252c`, never committed to again. APK kept at `dist/archive/wickwarden-v2.0.0.apk`.
+- **The difficulty work (v2.1.0) is merged in.** Another session finished Normal / Hard / Brutal on `claude/tender-davinci-pvap9r`; its commit `1ad911e` is merged here and that branch is not touched from here. It had already used the version name 2.1.0 (codes 11 and 12), so **the first Boss Rush build is v2.2.0, code 13**, not the brief's "v2.1.0". Every later gate moves up from there; the final build is 3.0.0. Boss Rush itself has one difficulty (`oneDifficulty`).
+- **Toolchain this session:** Android SDK build-tools 36.0.0 + platform android-36 copied out of `cimg/android:2026.11.4` into `/opt/android-sdk`. Every build so far carries the same certificate (SHA-256 `2291ab1a…566bfb07`).
+
+### Gates
+
+| Milestone | State | Build |
+|---|---|---|
+| 1 analysis, Mode 2 baselines, design + audit | done | none |
+| 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `719792c8…11157` |
+| 3 levels 3–6 | levels 4 and 5 finished and reviewed; 3 and 6 being finished | |
+| 4 levels 7–9 | level 7 finished and reviewed; 8 and 9 being finished | |
+| 5 level 10 | view done, sound being written | |
+| 6 balance, second audit, proof | whole-run balance done once (below) | |
+| 7 final v3.0.0 | | |
+
+`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (2 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
+
+### Milestone 2 log (v2.2.0)
+
+- **What is in it:** the third mode card (furthest ward, fastest clear, wards broken, six achievements, ward-book), level select from the first launch with a quick draft, starter choice, two fights, intermission with trophy + two picks + 50% of missing health, save and resume at the intermission, pause, defeat, results, three exclusive actives × 5 tiers, two exclusive passives, one exclusive evolution, ten trophies.
+- **Whole-run balance** (*Node, cloud machine; automated player that cannot die, 3 starters × 5 seeds, all ten wards; `BOSSRUN=1 npx vitest run tests/report/bossrun.test.ts`*). Before: a run took 7 to 17 minutes and wards 3–9 fell in 16–50 s. After per-tier damage values for every power (`DAMAGE_MUL`; single-target damage per second now 17 / 32 / 52 / 78 / 115 and 230 evolved for every damage power, `tests/report/bossdps.test.ts`) and health per ward (`BOSS_HP_MUL`): 17 to 36 minutes, median about 26. Every run holds an evolution by ward 7, 13 of 15 by ward 5.
+- **Rule changes found by testing:** Vigil Flame now also gathers (slower) while walking, it did almost no damage before; the Abbess heals 2% per candle instead of 4%; an intermission always offers the passive a tier-3 power still needs to evolve; Ward-Sense no longer stretches danger marks (a boss's own charge kept its timing, so a stretched mark could lie) and softens blows by 5% a level instead.
+- **Camera:** in this mode only, the camera frames Wick and the boss together (zoom 0.74–1), and stays on a falling boss.
+- **Changes to Modes 1 and 2 and shared code:** `main.ts` (third mode, prerun and interlude screens, `oneDifficulty`; **bug fix for all modes: an announcement no longer shows through the pause screen**), `save.ts` (a `modes.bossrush` record; nothing else moves), `sim/sim.ts`, `sim/rng.ts` (state can be saved and restored), `sim/bossfw.ts` (optional `rhythm`), `sim/upgrades.ts` (one export), `sim/bot.ts` (a card policy for reports), `modes/index.ts`, `modes/rules.ts`, `modes/types.ts`, `render/renderer.ts` (optional camera hook, art swap), `art/atlas.ts` (a hit flash can be partly white; default unchanged), `styles.css` (Boss Rush rules only). Test change: `tests/rimepass.test.ts` checks the first two modes instead of "exactly two"; `testTimeout` raised to 120 s because the long simulations share a busy machine (no assertion changed).
+- **Checks:** @@CHECKS@@
+- **Heap** (*headless Chromium, after forced garbage collection*): DOM nodes and listeners stay flat over 14 enter/leave cycles in every mode. The JS heap still gains about 0.1 MB per run in all three modes, flattening; to be traced with heap snapshots in milestone 6.
+- **Not verified on Android:** nothing in this file is an Android result.
+
+### How to resume
+
+- Re-read the three briefs, this file and DESIGN.md. `git log --oneline` shows which level branches are merged. Per level: `game/src/modes/bossrush/levels/lNN_<id>/NOTES.md` when it is finished.
+- Useful tools (from `game/`, after `npm run build:dev`): `node tools/bossrush/shots.mjs <level> out.png` (contact sheet of a fight), `node tools/bossrush/screens.mjs <dir>` (the mode's screens), `PART=fresh|switch|saves|phones node tools/shell-check.mjs` (parts can run side by side), `MODE=bossrush node tools/smoke.mjs <dir>/` (production bundle, touch only).
+- **Next concrete action:** merge level 7, finish and review levels 3 and 6, set `READY = 6`, deliver the milestone 3 build.
 
 ---
 

@@ -4,6 +4,7 @@
 // (Renderer.swapModeArt). The shell draws only its own powers and trophies,
 // with Graphics and the core atlas, so nothing of it depends on a level.
 import { Graphics } from 'pixi.js';
+import type { SpriteDef } from '../../art/atlas';
 import { seeded } from '../../art/draw';
 import { hex, P } from '../../art/palette';
 import { drawVignette } from '../../art/sprites';
@@ -20,6 +21,12 @@ const ZOOM_FAR = 0.74;
 
 const DEFAULT_LIGHT = { tint: hex(P.amber2), scale: 2.3, alpha: 0.42 };
 const DEFAULT_DANGER = { fill: hex(P.danger), hot: hex(P.dangerHot) };
+
+/** Bosses are large: a hit whitens them by half, so face and pose stay readable. */
+function softFlash(defs: Record<string, SpriteDef>): Record<string, SpriteDef> {
+  for (const d of Object.values(defs)) if (d.flash === true) d.flash = 0.5;
+  return defs;
+}
 
 /** The Undercroft's own floor, shown when no level is on the field. */
 export function stoneTile(size = 256): HTMLCanvasElement {
@@ -69,6 +76,8 @@ class BossRushView implements ModeView {
   private flashes: Flash[] = [];
   /** When each foe last blinked white. */
   private flashAt = new Map<number, number>();
+  /** Where the boss was last seen, so its fall stays in the frame. */
+  private seen: [number, number] | null = null;
   private time = 0;
 
   constructor(private ctx: ViewCtx) {
@@ -106,13 +115,14 @@ class BossRushView implements ModeView {
     this.flashes.length = 0;
     this.ctx.layers.rim.clear();
     this.lv = want;
+    this.seen = null;
     const r = this.ctx.renderer;
     if (!want) {
       r.swapModeArt({ sprites: {}, groundTile: stoneTile(), vignette: drawVignette(), background: hex(BR.out) });
       return;
     }
     const v = want.view;
-    r.swapModeArt({ sprites: v.sprites(), groundTile: v.groundTile(), vignette: v.vignette ? v.vignette() : drawVignette(), background: v.background });
+    r.swapModeArt({ sprites: softFlash(v.sprites()), groundTile: v.groundTile(), vignette: v.vignette ? v.vignette() : drawVignette(), background: v.background });
     this.lvView = v.create(this.ctx);
     this.lvView.reset(sim);
   }
@@ -125,6 +135,7 @@ class BossRushView implements ModeView {
 
   reset(sim: Sim): void {
     this.flashes.length = 0;
+    this.seen = null;
     this.flashAt.clear();
     this.follow(sim);
     this.lvView?.reset(sim);
@@ -184,8 +195,9 @@ class BossRushView implements ModeView {
     if (f) return { x: f[0], y: f[1], zoom: 0.92, rate: 2.2 };
     const st = sim.mode.id === BOSSRUSH && sim.ms ? br(sim) : null;
     const b = sim.boss;
-    if (!st || !b) return { x: h.x, y: h.y, zoom: 1, rate: 3 };
-    const pts = this.lvView?.subjects?.(sim) ?? [[b.x, b.y - b.r * 0.6] as [number, number]];
+    if (b) this.seen = [b.x, b.y - b.r * 0.6];
+    if (!st || (!b && !this.seen)) return { x: h.x, y: h.y, zoom: 1, rate: 3 };
+    const pts = (b && this.lvView?.subjects?.(sim)) || [this.seen!];
     let x0 = h.x;
     let x1 = h.x;
     let y0 = h.y;

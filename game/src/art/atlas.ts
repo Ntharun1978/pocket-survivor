@@ -12,8 +12,8 @@ export interface SpriteDef {
   ax: number;
   ay: number;
   draw: (c: Ctx) => void;
-  /** Also bake a white silhouette (name + '_f') used for hit flashes. */
-  flash?: boolean;
+  /** Also bake a white silhouette (name + '_f') used for hit flashes. A number is how white it goes (true = 1). */
+  flash?: boolean | number;
   /** Radius of a soft ground shadow baked under the anchor (not in the flash copy). */
   shadow?: number;
 }
@@ -147,8 +147,9 @@ export function buildAtlas(defs: Record<string, SpriteDef>): Atlas {
       scratch.height = it.ph;
       sctx.clearRect(0, 0, it.pw, it.ph);
       paint(sctx, 0, 0);
-      sctx.globalCompositeOperation = 'source-in';
-      sctx.fillStyle = '#ffffff';
+      const white = typeof it.def.flash === 'number' ? it.def.flash : 1;
+      sctx.globalCompositeOperation = white < 1 ? 'source-atop' : 'source-in';
+      sctx.fillStyle = white < 1 ? `rgba(255,255,255,${white})` : '#ffffff';
       sctx.fillRect(0, 0, it.pw, it.ph);
       sctx.globalCompositeOperation = 'source-over';
       c.drawImage(scratch, it.x, it.y);
