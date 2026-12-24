@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight, walkInArena, type Fight } from '../../src/modes/bossrush/fight';
 import { LEVEL } from '../../src/modes/bossrush/levels/l10_umbra';
-import { BOSS, HZ, LAMP, LIGHTS, RING } from '../../src/modes/bossrush/levels/l10_umbra/data';
-import { inLitLamp, type UmbraArena } from '../../src/modes/bossrush/levels/l10_umbra/sim';
+import { BEAM, BOSS, HZ, LAMP, LIGHTS, RING } from '../../src/modes/bossrush/levels/l10_umbra/data';
+import { leadsInto, nearestLead, type UmbraArena } from '../../src/modes/bossrush/levels/l10_umbra/sim';
 import { botInput } from '../../src/sim/bot';
 import { registerRules } from '../../src/sim/mode';
 import { HERO_R, Sim, distToSegment } from '../../src/sim/sim';
@@ -77,7 +77,7 @@ function toPhase(sim: Sim, f: Fight, p: number): void {
 
 /** Would a hero at (x, y) be struck by this mark when it lands? */
 function struck(a: UmbraArena, z: Hazard, x: number, y: number, pad: number): boolean {
-  if (z.kind === HZ.lightsOut) return !inLitLamp(a, x, y) || Math.min(...a.lamps.filter((l) => l.lit).map((l) => Math.hypot(x - l.x, y - l.y))) > LIGHTS.safeR - HERO_R - pad;
+  if (z.kind === HZ.lightsOut) return nearestLead(a, x, y)[1] > LIGHTS.pinR - pad;
   if (z.dmg <= 0) return false;
   if (z.shape === 'circle') return Math.hypot(x - z.x, y - z.y) < z.r + HERO_R * 0.6 + pad;
   if (z.shape === 'line') return distToSegment(x, y, z.x, z.y, z.x2, z.y2) < z.r + HERO_R * 0.6 + pad;
@@ -123,7 +123,7 @@ function dodge(sim: Sim, f: Fight, out: Input, prev: Input): Input {
         const [mx, my] = pos(dx, dy, hold, tau + 0.08);
         if (struck(a, z, mx, my, 6)) sc -= 300 / (tau + 0.25);
       }
-      if (e) {
+      if (e && e.dmg > 0) {
         for (const t of [0.1, 0.25, 0.5, 0.9]) {
           const [x, y] = pos(dx, dy, hold, t);
           // the shadow follows (mirror or stalk): judge by both where it is and where the mirror puts it
@@ -134,11 +134,11 @@ function dodge(sim: Sim, f: Fight, out: Input, prev: Input): Input {
         }
       }
       const [ex, ey] = pos(dx, dy, hold, 3);
-      // stay off the rim, and near a lit lamp when the light is low
+      // stay off the rim, and near the place opposite a lit lamp when the light is low
       sc -= Math.max(0, Math.hypot(ex, ey) - (a.floorR - 80)) * 2;
       if (a.phase >= 4) {
         let bd = Infinity;
-        for (const l of a.lamps) if (l.lit) bd = Math.min(bd, Math.hypot(ex - l.x, ey - l.y));
+        for (const l of a.lamps) if (l.lit) bd = Math.min(bd, Math.hypot(ex + l.x, ey + l.y));
         if (bd < Infinity) sc -= bd * 0.05;
       }
       sc += (dx * prev.mx + dy * prev.my) * 3 + hold * 0.5;
@@ -246,6 +246,8 @@ describe('Umbra, the Wick Unmade (level 10)', () => {
     expect(A(r1.f).doorsUp).toBe(1);
     expect(A(r1.f).floorR).toBeCloseTo(RING.r, 0);
     expect(A(r1.f).loCount).toBeGreaterThanOrEqual(2);
+    // the automated player knows how to break it
+    expect(A(r1.f).pinned).toBe(A(r1.f).loCount);
     // follows its rhythm: phase 1 opens with mirror, beam
     expect(r1.f.ctx.brain!.log.slice(0, 2)).toEqual(['mirror', 'beam']);
   });
@@ -333,26 +335,258 @@ describe('Umbra, the Wick Unmade (level 10)', () => {
     });
   }
 
-  it('Lights Out always leaves a lit lamp within reach: with none lit, one is relit for Wick', () => {
-    const { sim, f } = newFight(9);
-    toPhase(sim, f, 4);
+  /** A fight in phase 4 with the floor settled, about to begin a Lights Out with Wick at (x, y) and these lamps lit. */
+  function lightsOutAt(sim: Sim, f: Fight, x: number, y: number, lit: number[]): void {
     const a = A(f);
-    for (let i = 0; i < 60 * 6; i++) sim.step(DT, { mx: 0, my: 0 });
-    for (const l of a.lamps) l.lit = false;
+    const e = f.ctx.boss!;
+    const idle: Input = { mx: 0, my: 0 };
+    sim.hazards.length = 0;
+    a.pin = 0;
+    e.hp = e.maxHp * 0.2;
+    f.ctx.brain!.interrupt(0);
     a.lastLO = -999;
     a.loQueued = false;
-    const brain = f.ctx.brain!;
-    let guard = 0;
-    while (a.lightsOut < 0 && guard++ < 60 * 10) {
-      sim.step(DT, { mx: 0, my: 0 });
-      f.ctx.boss!.hp = f.ctx.boss!.maxHp * 0.2;
+    for (let i = 0; i < 60 * 10 && a.lightsOut < 0; i++) {
+      sim.hero.x = x;
+      sim.hero.y = y;
+      sim.hero.hp = sim.hero.maxHp;
+      sim.hero.iframes = 0;
+      a.lamps.forEach((l, k) => {
+        l.lit = lit.includes(k);
+        l.prog = 0;
+      });
+      sim.step(DT, idle);
     }
-    expect(brain.current?.id).toBe('lightsout');
-    expect(a.lamps.some((l) => l.lit)).toBe(true);
-    expect(a.mercy).toBeGreaterThanOrEqual(1);
+    expect(a.lightsOut).toBeGreaterThanOrEqual(0);
+  }
+  const settled = (seed: number): { sim: Sim; f: Fight } => {
+    const { sim, f } = newFight(seed);
+    sim.hero.skills.length = 0;
+    toPhase(sim, f, 4);
+    for (let i = 0; i < 60 * 9; i++) {
+      sim.hero.hp = sim.hero.maxHp;
+      sim.step(DT, { mx: 0, my: 0 });
+    }
+    return { sim, f };
+  };
+  const loDamage = (sim: Sim): number => sim.stats.takenBy['hz' + HZ.lightsOut] ?? 0;
+
+  it('Lights Out: led into a lit lamp, Umbra is caught, held and open; anywhere else, the wave strikes', () => {
+    const { sim, f } = settled(9);
+    const a = A(f);
+    const e = f.ctx.boss!;
+    const l = a.lamps[0];
+    const u = 1 / Math.hypot(l.x, l.y);
+    // [where Wick stands, caught?]: opposite the lit lamp; in the lit lamp itself; just inside and just outside the drawn ring
+    const cases: [number, number, boolean][] = [
+      [-l.x, -l.y, true],
+      [l.x, l.y, false],
+      [-l.x + l.y * u * (LIGHTS.pinR - 0.5), -l.y - l.x * u * (LIGHTS.pinR - 0.5), true],
+      [-l.x + l.y * u * (LIGHTS.pinR + 0.5), -l.y - l.x * u * (LIGHTS.pinR + 0.5), false],
+    ];
+    for (const [x, y, caught] of cases) {
+      lightsOutAt(sim, f, x, y, [0]);
+      const before = loDamage(sim);
+      const pins = a.pinned;
+      while (a.lightsOut >= 0) {
+        // hold the lamps as they are: only the place is being tested
+        a.lamps.forEach((q, k) => (q.lit = k === 0));
+        sim.step(DT, { mx: 0, my: 0 });
+        // what is drawn is what is tested: it stands exactly opposite Wick all the way
+        expect(Math.hypot(e.x + sim.hero.x, e.y + sim.hero.y)).toBeLessThan(0.01);
+      }
+      expect(a.pinned - pins, `${x.toFixed(0)},${y.toFixed(0)}`).toBe(caught ? 1 : 0);
+      expect(loDamage(sim) > before, `${x.toFixed(0)},${y.toFixed(0)}`).toBe(!caught);
+      if (!caught) continue;
+      expect(a.pin).toBeGreaterThan(2);
+      expect(e.armor).toBe(LIGHTS.open);
+      expect(e.dmg).toBe(0);
+      const at = [e.x, e.y];
+      const log = f.ctx.brain!.log.length;
+      while (a.pin > 0) sim.step(DT, { mx: 1, my: 0 });
+      expect([e.x, e.y]).toEqual(at);
+      expect(f.ctx.brain!.log.length).toBe(log);
+      expect(l.lit).toBe(false);
+      sim.step(DT, { mx: 0, my: 0 });
+      expect(e.armor).toBe(1);
+    }
+  });
+
+  it('Lights Out can always be solved by walking straight, from anywhere and with any lamps lit or none', () => {
+    const { sim, f } = settled(10);
+    const a = A(f);
+    let slowest = 0;
+    const from = loDamage(sim);
+    for (const lit of [[], [0], [1, 2], [3]])
+      for (let k = 0; k < 8; k++)
+        for (const r of [0, 150, RING.r - HERO_R]) {
+          const an = 0.2 + (k / 8) * Math.PI * 2;
+          lightsOutAt(sim, f, Math.cos(an) * r, Math.sin(an) * r, lit);
+          expect(a.lamps.some((l) => l.lit)).toBe(true);
+          const h = sim.hero;
+          const [i] = nearestLead(a, h.x, h.y);
+          const gx = -a.lamps[i].x;
+          const gy = -a.lamps[i].y;
+          let done = -1;
+          while (a.lightsOut >= 0) {
+            const d = Math.hypot(gx - h.x, gy - h.y);
+            if (done < 0 && leadsInto(a, h.x, h.y) >= 0) done = a.lightsOut;
+            sim.step(DT, d > 4 ? { mx: (gx - h.x) / d, my: (gy - h.y) / d } : { mx: 0, my: 0 });
+          }
+          expect(done).toBeGreaterThanOrEqual(0);
+          slowest = Math.max(slowest, done);
+        }
+    expect(loDamage(sim)).toBe(from);
+    // at least a second to see it, decide and turn round
+    process.stderr.write(`umbra lights out: slowest straight walk ${slowest.toFixed(2)} s of ${LIGHTS.warn}\n`);
+    expect(slowest).toBeLessThan(LIGHTS.warn - 1);
+  });
+
+  it('the first Lights Out, while the floor is still falling, can be solved from the old rim', () => {
+    for (let k = 0; k < 8; k++) {
+      const { sim, f } = newFight(40 + k);
+      sim.hero.skills.length = 0;
+      toPhase(sim, f, 4);
+      const a = A(f);
+      const h = sim.hero;
+      h.x = Math.cos(k * 0.785) * 620;
+      h.y = Math.sin(k * 0.785) * 620;
+      sim.hazards.length = 0;
+      let at = -1;
+      for (let i = 0; i < 60 * 9 && a.loCount + (a.lightsOut >= 0 ? 0 : 1) < 2; i++) {
+        if (at < 0 && a.lightsOut >= 0) at = a.phaseT;
+        const [q] = nearestLead(a, h.x, h.y);
+        const gx = q >= 0 ? -a.lamps[q].x : h.x;
+        const gy = q >= 0 ? -a.lamps[q].y : h.y;
+        const d = Math.hypot(gx - h.x, gy - h.y);
+        sim.step(DT, a.lightsOut >= 0 && d > 4 ? { mx: (gx - h.x) / d, my: (gy - h.y) / d } : { mx: 0, my: 0 });
+      }
+      expect(a.pinned, `rim ${k}`).toBe(1);
+      expect(loDamage(sim)).toBe(0);
+    }
+  });
+
+  it('the Ten Doors: no spot is safe to stand on through a volley, the middle least of all', () => {
+    for (const phase of [3, 4]) {
+      const { sim, f } = newFight(12);
+      sim.hero.skills.length = 0;
+      toPhase(sim, f, phase);
+      for (let i = 0; i < 60 * 9; i++) {
+        sim.hero.hp = sim.hero.maxHp;
+        sim.step(DT, { mx: 0, my: 0 });
+      }
+      const a = A(f);
+      const h = sim.hero;
+      const e = f.ctx.boss!;
+      const key = 'hz' + HZ.door;
+      for (let r = 0; r < a.floorR - HERO_R; r += 58) {
+        const n = Math.max(1, Math.round(r / 24));
+        for (let k = 0; k < n; k++) {
+          const x = Math.cos((k / n) * Math.PI * 2 + r) * r;
+          const y = Math.sin((k / n) * Math.PI * 2 + r) * r;
+          sim.hazards.length = 0;
+          f.ctx.brain!.interrupt(0);
+          f.ctx.brain!.force('doors');
+          a.lastLO = a.t;
+          const before = sim.stats.takenBy[key] ?? 0;
+          for (let i = 0; i < 60 * 3 && (sim.stats.takenBy[key] ?? 0) === before; i++) {
+            h.x = x;
+            h.y = y;
+            h.hp = h.maxHp;
+            h.iframes = 0;
+            e.hp = e.maxHp * (phase === 3 ? 0.49 : 0.24);
+            sim.step(DT, { mx: 0, my: 0 });
+            sim.events.length = 0;
+          }
+          expect((sim.stats.takenBy[key] ?? 0) - before, `phase ${phase} at ${x.toFixed(0)},${y.toFixed(0)}`).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('the Ten Doors: from anywhere on the floor, a volley leaves a way out on foot', () => {
+    for (const phase of [3, 4]) {
+      const { sim, f } = newFight(13);
+      sim.hero.skills.length = 0;
+      toPhase(sim, f, phase);
+      const e = f.ctx.boss!;
+      const hp = e.hp;
+      runDodger(sim, f, 7, () => (e.hp = hp));
+      const a = A(f);
+      const key = 'hz' + HZ.door;
+      for (const r of [0, 0.35, 0.7, 0.97])
+        for (let k = 0; k < (r ? 6 : 1); k++) {
+          sim.hazards.length = 0;
+          a.lastLO = a.t;
+          sim.hero.x = Math.cos(k * 1.047 + r) * r * (a.floorR - HERO_R);
+          sim.hero.y = Math.sin(k * 1.047 + r) * r * (a.floorR - HERO_R);
+          f.ctx.brain!.interrupt(0);
+          f.ctx.brain!.force('doors');
+          runDodger(sim, f, 3, () => (e.hp = hp));
+          expect(sim.stats.takenBy[key] ?? 0, `phase ${phase} r ${r} k ${k}`).toBe(0);
+        }
+    }
+  });
+
+  it('marks wait until the phase banner has gone (2 s) in phases 3 and 4', () => {
+    for (const p of [3, 4]) {
+      const { sim, f } = newFight(15);
+      toPhase(sim, f, p);
+      const a = A(f);
+      const old = new Set(sim.hazards.map((z) => z.id));
+      while (!sim.hazards.some((z) => !old.has(z.id))) sim.step(DT, { mx: 0, my: 0 });
+      expect(a.phaseT).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it('a blink onto Wick does not hurt him: its touch is harmless for 0.6 s after', () => {
+    const { sim, f } = settled(16);
+    const a = A(f);
     const h = sim.hero;
-    const near = Math.min(...a.lamps.filter((l) => l.lit).map((l) => Math.hypot(l.x - h.x, l.y - h.y) - LIGHTS.safeR));
-    expect(near).toBeLessThan(h.speed * LIGHTS.warn * 0.7);
+    const e = f.ctx.boss!;
+    a.lamps.forEach((l) => (l.lit = false));
+    const touched = (): number => sim.stats.takenBy['umbra'] ?? 0;
+    for (const id of ['mirror', 'grasp', 'beam']) {
+      sim.hazards.length = 0;
+      e.x = 200;
+      e.y = 0;
+      f.ctx.brain!.interrupt(0);
+      f.ctx.brain!.force(id);
+      a.lastLO = a.t;
+      const n = f.ctx.brain!.log.length;
+      // Wick at the very centre: his mirrored place is his own
+      while (f.ctx.brain!.log.length === n) {
+        h.x = h.y = 0;
+        h.iframes = 0;
+        e.x = 200;
+        sim.step(DT, { mx: 0, my: 0 });
+      }
+      expect(Math.hypot(e.x - h.x, e.y - h.y), id).toBeLessThan(5);
+      const before = touched();
+      for (let i = 0; i < 34; i++) {
+        h.iframes = 0;
+        sim.step(DT, { mx: 0, my: 0 });
+        expect(touched(), `${id} step ${i}`).toBe(before);
+      }
+      // and it is real again afterwards (the twin mirror marks blink twice)
+      for (let i = 0; i < (id === 'mirror' ? 48 : 12); i++) sim.step(DT, { mx: 0, my: 0 });
+      expect(e.dmg).toBeGreaterThan(0);
+    }
+  });
+
+  it('the shadow beam cuts both ways, and all of it is marked', () => {
+    const { sim, f } = newFight(17);
+    while (!sim.hazards.some((z) => z.kind === HZ.beam)) {
+      sim.hero.hp = sim.hero.maxHp;
+      sim.step(DT, { mx: 0, my: 0 });
+    }
+    const two = sim.hazards.filter((z) => z.kind === HZ.beam);
+    expect(two.length).toBe(2);
+    const e = f.ctx.boss!;
+    const [p, q] = two.map((z) => [z.x2 - e.x, z.y2 - e.y]);
+    expect(p[0] * q[0] + p[1] * q[1]).toBeLessThan(-(600 ** 2));
+    expect(Math.abs(p[0] * q[1] - p[1] * q[0])).toBeLessThan(1e-3 * 600 ** 2);
+    for (const z of two) expect(z.warn).toBe(BEAM.warn);
   });
 
   it('standing by an unlit lamp for a second relights it, and Umbra will not enter a lit lamp', () => {

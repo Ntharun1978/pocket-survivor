@@ -4,7 +4,7 @@
 import type { BossAttack, BossBrain, BossCtx, BossSpec } from '../../../../sim/bossfw';
 import { moveToward } from '../../../../sim/enemies';
 import type { EnemyDef } from '../../../../sim/mode';
-import { HERO_R, type Sim } from '../../../../sim/sim';
+import { distToSegment, type Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard } from '../../../../sim/types';
 import type { LevelCtx } from '../../contract';
 import { walkInArena } from '../../fight';
@@ -67,6 +67,15 @@ export interface UmbraArena {
   loCount: number;
   /** A Lights Out is queued (forced) and has not begun yet. */
   loQueued: boolean;
+  /** Seconds the light still holds Umbra after a broken Lights Out (0 = free), and the lamp that does. */
+  pin: number;
+  pinLamp: number;
+  /** Seconds left in which its touch is harmless (after a blink). */
+  grace: number;
+  /** Its touch as spawned (difficulty included). */
+  touch: number;
+  /** Counts Lights Out broken by a lamp. */
+  pinned: number;
   /** The boss brain (the view reads what it is doing). */
   brain: BossBrain<UmbraS> | null;
 }
@@ -127,6 +136,11 @@ export function initArena(sim: Sim): UmbraArena {
     mercy: 0,
     loCount: 0,
     loQueued: false,
+    pin: 0,
+    pinLamp: -1,
+    grace: 0,
+    touch: -1,
+    pinned: 0,
     brain: null,
   };
   ARENAS.set(sim, a);
@@ -148,9 +162,9 @@ function mirrorPoint(sim: Sim, a: UmbraArena): [number, number] {
   return [x, y];
 }
 
-/** A lit lamp's circle is a place Umbra will not stand (phase 2 on). */
+/** A lit lamp's circle is a place Umbra will not stand (phase 2 on), unless Lights Out binds it to Wick's steps. */
 function keepOutOfLamps(a: UmbraArena, e: Enemy): void {
-  if (a.phase < 2) return;
+  if (a.phase < 2 || a.lightsOut >= 0 || a.pin > 0) return;
   for (const l of a.lamps) {
     if (!l.lit) continue;
     const dx = e.x - l.x;
@@ -194,6 +208,7 @@ function blink(c: BossCtx<UmbraS>): void {
   mev(c.sim, 'blink', c.e.x, c.e.y, tx, ty);
   c.e.x = tx;
   c.e.y = ty;
+  a.grace = BOSS.blinkGrace;
   keepOutOfLamps(a, c.e);
 }
 
@@ -201,10 +216,69 @@ function hz(sim: Sim, p: Partial<Hazard> & { shape: Hazard['shape']; x: number; 
   return sim.addHazard(p);
 }
 
-/** Is the hero safe from Lights Out (standing in a lit lamp's circle)? */
-export function inLitLamp(a: UmbraArena, x: number, y: number): boolean {
-  for (const l of a.lamps) if (l.lit && Math.hypot(x - l.x, y - l.y) < LIGHTS.safeR - HERO_R * 0.6) return true;
-  return false;
+/** The lit lamp Umbra's mirrored place falls in when Wick stands at (x, y), or -1. This is the whole test of Lights Out. */
+export function leadsInto(a: UmbraArena, x: number, y: number): number {
+  return a.lamps.findIndex((l) => l.lit && Math.hypot(-x - l.x, -y - l.y) <= LIGHTS.pinR);
+}
+
+/** The lit lamp whose opposite place is nearest to (x, y), and how far that place is (-1 when none is lit). */
+export function nearestLead(a: UmbraArena, x: number, y: number): [number, number] {
+  let best = -1;
+  let bd = Infinity;
+  a.lamps.forEach((l, i) => {
+    const d = Math.hypot(x + l.x, y + l.y);
+    if (l.lit && d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  return [best, bd];
+}
+
+/** One lane of the Ten Doors: the door it comes from, and where it ends on the wall. */
+export interface Lane {
+  from: number;
+  x2: number;
+  y2: number;
+}
+
+/**
+ * A volley: the door-to-opposite-door line nearest Wick, the shorter line
+ * nearest Wick, a second line through the heart, and the shorter one mirrored
+ * through the centre. Nowhere is safe to stand through all four, and all four
+ * are settled when it begins, so what the signs show is what comes.
+ */
+export function doorVolley(a: UmbraArena, x: number, y: number, dir: number, coin: boolean): Lane[] {
+  const n = DOORS.n;
+  const D = a.doors;
+  const away = (i: number, j: number): number => distToSegment(x, y, D[i].x, D[i].y, D[j].x, D[j].y);
+  let mid = 0;
+  for (let i = 1; i < n / 2; i++) if (away(i, i + n / 2) < away(mid, mid + n / 2) - 0.01) mid = i;
+  let ci = 0;
+  let cj = 1;
+  for (let i = 0; i < n; i++) for (let k = 1; k < n / 2; k++) if (away(i, (i + k) % n) < away(ci, cj) - 0.01) [ci, cj] = [i, (i + k) % n];
+  const used = new Set<number>();
+  const lane = (i: number, j: number): Lane => {
+    const swap = used.has(i) || (coin && !used.has(j));
+    const [p, q] = swap ? [j, i] : [i, j];
+    used.add(p);
+    return { from: p, x2: D[q].x, y2: D[q].y };
+  };
+  const cross = lane(mid, mid + n / 2);
+  const chord = lane(ci, cj);
+  // the few slivers no door-to-door line reaches: that lane runs from its door through Wick to the wall
+  if (Math.min(away(ci, cj), away(mid, mid + n / 2)) > DOORS.w) {
+    const d = D[chord.from];
+    const ux = x - d.x;
+    const uy = y - d.y;
+    const k = (-2 * (d.x * ux + d.y * uy)) / (ux * ux + uy * uy);
+    chord.x2 = d.x + ux * k;
+    chord.y2 = d.y + uy * k;
+  }
+  const m2 = (mid + (dir > 0 ? 2 : 3)) % (n / 2);
+  const cross2 = lane(m2, m2 + n / 2);
+  const back = lane((ci + n / 2) % n, (cj + n / 2) % n);
+  return [cross, chord, cross2, back];
 }
 
 // ------------------------------------------------------------------- attacks
@@ -215,6 +289,7 @@ export interface UmbraS {
   pts: [number, number][];
   t0: number;
   order: number[];
+  lanes: Lane[];
 }
 
 type UC = BossCtx<UmbraS>;
@@ -244,7 +319,7 @@ const ATTACKS: BossAttack<UmbraS>[] = [
     },
   },
   {
-    // a line from Umbra, through the centre, to Wick and on to the rim
+    // a line through itself and Wick: it cuts both ways at once, before it and behind it
     id: 'beam',
     phases: [1, 2, 4],
     begin(c) {
@@ -263,7 +338,7 @@ const ATTACKS: BossAttack<UmbraS>[] = [
         ux /= l;
         uy /= l;
         const len = ARENA_R * 2.2;
-        hz(sim, { shape: 'line', x: e.x, y: e.y, x2: e.x + ux * len, y2: e.y + uy * len, r: BEAM.w, warn: BEAM.warn, dmg: BEAM.dmg, kind: HZ.beam });
+        for (const k of [len, -len]) hz(sim, { shape: 'line', x: e.x, y: e.y, x2: e.x + ux * k, y2: e.y + uy * k, r: BEAM.w, warn: BEAM.warn, dmg: BEAM.dmg, kind: HZ.beam });
         mev(sim, 'beam', e.x, e.y, Math.atan2(uy, ux));
       }
       return t >= lead + BEAM.warn + 0.15;
@@ -399,30 +474,28 @@ const ATTACKS: BossAttack<UmbraS>[] = [
     begin(c) {
       const s = c.s;
       s.step = 0;
-      const start = c.sim.rng.int(DOORS.n);
-      // clockwise by three, or (every other time) anticlockwise: always a walk you can read
       const dir = c.e.beat++ % 2 === 0 ? 1 : -1;
-      s.order = [];
-      for (let i = 0; i < DOORS.lanes; i++) s.order.push((((start + dir * DOORS.skip * i) % DOORS.n) + DOORS.n) % DOORS.n);
-      s.n = dir;
-      mev(c.sim, 'doors', c.e.x, c.e.y, start, dir);
+      const h = c.sim.hero;
+      s.lanes = doorVolley(arenaOf(c.sim), h.x, h.y, dir, c.sim.rng.next() < 0.5);
+      s.order = s.lanes.map((l) => l.from);
+      mev(c.sim, 'doors', c.e.x, c.e.y, s.order[0], dir);
     },
     tick(c, _dt, t) {
       const { sim, s } = c;
       const a = arenaOf(sim);
       while (s.step < s.order.length && t >= s.step * DOORS.gap) {
-        const i = s.order[s.step++];
+        const o = s.lanes[s.step++];
+        const i = o.from;
         const d = a.doors[i];
-        const o = a.doors[(i + DOORS.chord * (s.n > 0 ? 1 : -1) + DOORS.n) % DOORS.n];
         d.open = 0;
-        hz(sim, { shape: 'line', x: d.x, y: d.y, x2: o.x, y2: o.y, r: DOORS.w, warn: DOORS.warn, dmg: DOORS.dmg, kind: HZ.door });
-        mev(sim, 'door', d.x, d.y, i, o.x, o.y);
+        hz(sim, { shape: 'line', x: d.x, y: d.y, x2: o.x2, y2: o.y2, r: DOORS.w, warn: DOORS.warn, dmg: DOORS.dmg, kind: HZ.door });
+        mev(sim, 'door', d.x, d.y, i, o.x2, o.y2);
       }
       return t >= (s.order.length - 1) * DOORS.gap + DOORS.warn + 0.15;
     },
   },
   {
-    // the ultimate: the lantern drinks every light but the lamps Wick lit
+    // the ultimate: the lantern drinks every light. Umbra is Wick's exact mirror while it does, so he can walk it into a lit lamp
     id: 'lightsout',
     phases: [4],
     ready(c) {
@@ -437,15 +510,13 @@ const ATTACKS: BossAttack<UmbraS>[] = [
       a.lightsOut = 0;
       a.loCount++;
       blink(c);
-      // mercy: a lit lamp must be reachable inside the warning (with room to spare)
+      // mercy: the place opposite some lit lamp must be reachable inside the warning, with room to spare
       const h = sim.hero;
-      const reach = h.speed * LIGHTS.warn * 0.6;
-      const ok = a.lamps.some((l) => l.lit && Math.hypot(l.x - h.x, l.y - h.y) - LIGHTS.safeR < reach);
-      if (!ok) {
+      if (nearestLead(a, h.x, h.y)[1] - LIGHTS.pinR >= h.speed * LIGHTS.warn * 0.6) {
         let best = a.lamps[0];
         let bi = 0;
         a.lamps.forEach((l, i) => {
-          if (Math.hypot(l.x - h.x, l.y - h.y) < Math.hypot(best.x - h.x, best.y - h.y)) {
+          if (Math.hypot(l.x + h.x, l.y + h.y) < Math.hypot(best.x + h.x, best.y + h.y)) {
             best = l;
             bi = i;
           }
@@ -460,6 +531,9 @@ const ATTACKS: BossAttack<UmbraS>[] = [
       mev(sim, 'lightsOut', e.x, e.y, LIGHTS.warn);
     },
     tick(c, _dt, t) {
+      const a = arenaOf(c.sim);
+      // no lag here: where it stands is what the lamp tests
+      if (a.lightsOut >= 0) [c.e.x, c.e.y] = mirrorPoint(c.sim, a);
       return t >= LIGHTS.warn + 0.5;
     },
   },
@@ -478,7 +552,7 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
     ['lightsout', 'mirror', 'grasp', 'beam', 'doors'],
   ],
   vary: 0.2,
-  state: () => ({ step: 0, n: 0, pts: [], t0: 0, order: [] }),
+  state: () => ({ step: 0, n: 0, pts: [], t0: 0, order: [], lanes: [] }),
   onIntro(c, _dt, t) {
     // it rises out of Wick's own shadow, then steps to its mirrored place
     const h = c.sim.hero;
@@ -493,7 +567,7 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
   },
   idle(c, dt) {
     const p = c.brain.phase;
-    const a = arenaOf(c.sim);
+    if (arenaOf(c.sim).pin > 0) return;
     if (p === 1) mirrorStep(c, dt, BOSS.mirrorK[0]);
     else if (p === 2) {
       const h = c.sim.hero;
@@ -501,7 +575,6 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
     } else if (p === 3) {
       if (Math.hypot(c.e.x, c.e.y) > 4) moveToward(c.e, 0, 0, BOSS.anchor, dt);
     } else mirrorStep(c, dt, BOSS.mirrorK[3]);
-    void a;
   },
   onPhase(c, phase) {
     const { sim, e } = c;
@@ -510,7 +583,7 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
     a.phaseT = 0;
     a.guard = BOSS.phaseGuard;
     e.armor = 0;
-    c.brain.interrupt(BOSS.phaseGuard + 0.2);
+    c.brain.interrupt(phase >= 3 ? BOSS.bannerRest : BOSS.phaseGuard + 0.2);
     a.darkTarget = DARK[phase - 1];
     if (phase === 2) {
       // every lamp goes out; the light shrinks to Wick's lantern
@@ -533,6 +606,23 @@ export const UMBRA_SPEC: BossSpec<UmbraS> = {
       a.guard -= dt;
       if (a.guard <= 0 && c.brain.mode !== 'intro') e.armor = 1;
     }
+    if (a.pin > 0) {
+      a.pin -= dt;
+      if (a.pin <= 0) {
+        // holding it burns the lamp out, and it is free
+        e.armor = 1;
+        a.grace = BOSS.blinkGrace;
+        const l = a.lamps[a.pinLamp];
+        l.lit = false;
+        l.prog = 0;
+        l.since = 0;
+        mev(c.sim, 'lampOut', l.x, l.y, a.pinLamp);
+      }
+    }
+    // its touch is harmless just after a blink, while Lights Out moves it with Wick, and while the light holds it
+    if (a.touch < 0) a.touch = e.dmg;
+    a.grace -= dt;
+    e.dmg = a.grace > 0 || a.lightsOut >= 0 || a.pin > 0 ? 0 : a.touch;
     if (c.brain.mode !== 'intro') {
       clampFloor(a, e);
       keepOutOfLamps(a, e);
@@ -594,16 +684,25 @@ export function umbraLate(c: LC, dt: number): void {
       }
     } else l.prog = Math.max(0, l.prog - dt * 0.8);
   }
-  // Lights Out lands: everything not inside a lit lamp's circle is struck
+  // Lights Out lands: if a lit lamp has caught Umbra the wave breaks, otherwise it strikes
   if (a.lightsOut >= 0) a.lightsOut += dt;
   for (const z of sim.hazards) {
     if (z.kind !== HZ.lightsOut || z.t + dt < z.warn) continue;
-    const safe = inLitLamp(a, h.x, h.y);
-    if (!safe) sim.hurtHero(LIGHTS.dmg, h.x, h.y, 'hz' + HZ.lightsOut);
-    mev(sim, 'lightsHit', 0, 0, safe ? 1 : 0);
-    // the lamps nobody sheltered in are drunk dry
+    const by = leadsInto(a, h.x, h.y);
+    const e = c.boss;
+    if (by < 0) sim.hurtHero(LIGHTS.dmg, h.x, h.y, 'hz' + HZ.lightsOut);
+    else if (e) {
+      [e.x, e.y] = mirrorPoint(sim, a);
+      e.armor = LIGHTS.open;
+      a.pin = LIGHTS.pin;
+      a.pinLamp = by;
+      a.pinned++;
+      a.brain?.interrupt(LIGHTS.pin + 0.4);
+    }
+    mev(sim, 'lightsHit', e?.x ?? 0, e?.y ?? 0, by >= 0 ? 1 : 0);
+    // every other lamp is drunk dry
     a.lamps.forEach((l, i) => {
-      if (l.lit && Math.hypot(h.x - l.x, h.y - l.y) >= LIGHTS.safeR) {
+      if (l.lit && i !== by) {
         l.lit = false;
         l.prog = 0;
         l.since = 0;
@@ -625,6 +724,7 @@ export function umbraDefeat(c: LC): void {
   a.dx = e.x;
   a.dy = e.y;
   a.lightsOut = -1;
+  a.pin = 0;
   a.darkTarget = 0;
   a.lamps.forEach((l) => {
     l.lit = true;
@@ -633,18 +733,15 @@ export function umbraDefeat(c: LC): void {
   mev(c.sim, 'defeat', e.x, e.y, c.sim.hero.x, c.sim.hero.y);
 }
 
-/** Helps the automated players: lamps before Lights Out, never the shadow's touch. */
+/** Helps the automated players: lead the shadow into a lamp for Lights Out, never touch it. */
 export function umbraBotScore(c: LC, px: number, py: number): number {
   const { a, sim } = c;
   let s = 0;
   const lo = sim.hazards.find((z) => z.kind === HZ.lightsOut);
   if (lo) {
-    if (inLitLamp(a, px, py)) s += 260;
-    else {
-      let bd = Infinity;
-      for (const l of a.lamps) if (l.lit) bd = Math.min(bd, Math.hypot(px - l.x, py - l.y));
-      if (bd < Infinity) s -= bd * 0.6;
-    }
+    const [, bd] = nearestLead(a, px, py);
+    if (bd <= LIGHTS.pinR - 8) s += 260;
+    else if (bd < Infinity) s -= bd * 0.6;
   } else if (a.phase >= 2) {
     // a lamp worth relighting while nothing presses
     const lit = a.lamps.filter((l) => l.lit).length;
@@ -655,7 +752,7 @@ export function umbraBotScore(c: LC, px: number, py: number): number {
     }
   }
   const b = c.boss;
-  if (b) {
+  if (b && b.dmg > 0) {
     const d = Math.hypot(px - b.x, py - b.y);
     if (d < 70) s -= (70 - d) * 1.2;
   }

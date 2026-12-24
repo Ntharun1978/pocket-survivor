@@ -249,7 +249,7 @@ const R: Record<string, Recipe> = {
       gap = Math.max(0.11, gap * 0.85);
     }
   },
-  // it lands. In a lamp's circle, the bell holds; outside, there is only the blow
+  // it lands. If a lamp has caught Umbra the bell holds and the wave breaks; if not, there is only the blow
   lights_safe: (v, { rnd }) => {
     const t = v.t;
     blow(v, t, 0.5, rnd, 52);

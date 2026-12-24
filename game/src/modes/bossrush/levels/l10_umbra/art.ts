@@ -135,7 +135,7 @@ const crownPath = (c: Ctx): void => {
   c.closePath();
 };
 
-/** The head: Wick's bent hat over a face of nothing. The eyes are their own sprites. */
+/** The head: Wick's bent hat over a face of nothing. The broken pane in it is its own sprite. */
 function head(c: Ctx): void {
   c.save();
   c.scale(3, 3);
@@ -198,46 +198,75 @@ function head(c: Ctx): void {
   c.restore();
 }
 
-/** Its eyes, bright enough to be the first thing seen (anchor: between them). Wide, each holds a black flame. */
-function eyes(kind: 'open' | 'wide' | 'narrow' | 'shut') {
+/**
+ * Where a face should be: one pane of a broken lantern, and a violet flame guttering behind it.
+ * open = burning low; wide = flaring out through the break; narrow = blown flat; shut = an ember.
+ */
+function face(kind: 'open' | 'wide' | 'narrow' | 'shut') {
+  const F = {
+    open: { h: 8.2, w: 3.1, lean: 0.9, glow: 9, lit: 0.8 },
+    wide: { h: 12.6, w: 4, lean: -1.4, glow: 13, lit: 1 },
+    narrow: { h: 6, w: 3.2, lean: 3.6, glow: 9, lit: 0.7 },
+    shut: { h: 1.6, w: 1, lean: 0.2, glow: 4, lit: 0.25 },
+  }[kind];
+  // a lantern's window, narrower above, its upper corner knocked out
+  const pane = (c: Ctx): void => {
+    c.beginPath();
+    c.moveTo(-4, -5.6);
+    c.lineTo(0.7, -5.9);
+    c.lineTo(1.5, -3.1);
+    c.lineTo(3, -3.9);
+    c.lineTo(3.3, -1.3);
+    c.lineTo(5.2, -1.9);
+    c.lineTo(5.9, 5);
+    c.lineTo(-5.8, 5.2);
+    c.closePath();
+  };
+  const tongue = (c: Ctx, m: number): void => {
+    const h = F.h * m;
+    const w = F.w * m;
+    c.beginPath();
+    c.moveTo(0, 4.4);
+    c.bezierCurveTo(-w * 1.3, 4.2, -w * 1.2, 4.4 - h * 0.45, F.lean * m, 4.4 - h);
+    c.bezierCurveTo(w * 0.5 + F.lean * 0.4, 4.4 - h * 0.5, w * 1.5, 4.2, 0, 4.4);
+    c.closePath();
+  };
   return (c: Ctx): void => {
     c.save();
     c.scale(3, 3);
-    for (const [x, k] of [
-      [-2.7, 1],
-      [3.1, 0.86],
-    ]) {
-      if (kind !== 'shut') glow(c, x, 0, kind === 'wide' ? 8.5 : 6.5, U.rim2, 0.9);
-      c.save();
-      c.translate(x, 0);
-      c.scale(k, 1);
-      // an almond, its lid slanting down toward the nose
-      c.rotate(x < 0 ? 0.42 : -0.42);
-      const w = { open: 2.7, wide: 2.9, narrow: 2.7, shut: 2.4 }[kind];
-      const up = { open: 1.5, wide: 3.6, narrow: 0.35, shut: 0.1 }[kind];
-      const dn = { open: 3, wide: 3.8, narrow: 1.9, shut: 0.7 }[kind];
-      c.beginPath();
-      c.moveTo(-w, 0);
-      c.quadraticCurveTo(0, -up, w, 0);
-      c.quadraticCurveTo(0, dn, -w, 0);
-      c.closePath();
-      c.fillStyle = '#ffffff';
-      c.shadowColor = U.rim2;
-      c.shadowBlur = 14;
-      c.fill();
-      c.fill();
-      if (kind === 'wide') {
-        c.shadowBlur = 0;
-        c.rotate(x < 0 ? -0.42 : 0.42);
-        c.beginPath();
-        c.moveTo(0, 1.5);
-        c.quadraticCurveTo(1, 0.4, 0, -1.4);
-        c.quadraticCurveTo(-1, 0.4, 0, 1.5);
-        c.fillStyle = U.void;
-        c.fill();
-      }
-      c.restore();
-    }
+    glow(c, 0, 1, F.glow, U.rim2, 0.7 * F.lit);
+    // glass lit from within, dark at its edges, so the flame is the brightest thing
+    pane(c);
+    c.fillStyle = radial(c, 0.4, 1.6, 0.5, 7.4, [
+      [0, kind === 'shut' ? U.violet : '#8a63ff'],
+      [0.5, kind === 'shut' ? U.deep : '#5a35c4'],
+      [1, '#1c0f3c'],
+    ]);
+    c.fill();
+    c.lineWidth = 0.8;
+    c.strokeStyle = U.rim2;
+    c.lineJoin = 'round';
+    c.stroke();
+    // two cracks from the blow, kept off the flame
+    c.beginPath();
+    c.moveTo(1.5, -3.1);
+    c.lineTo(-1.6, -2.2);
+    c.lineTo(-5.3, 0.6);
+    c.moveTo(3.3, -1.3);
+    c.lineTo(3.4, 1.6);
+    c.lineTo(5.7, 3.2);
+    c.lineWidth = 0.7;
+    c.strokeStyle = U.void;
+    c.stroke();
+    c.shadowColor = '#b79bff';
+    c.shadowBlur = 14;
+    tongue(c, 1);
+    c.fillStyle = '#c9b2ff';
+    c.fill();
+    c.shadowBlur = 0;
+    tongue(c, 0.7);
+    c.fillStyle = '#ffffff';
+    c.fill();
     c.restore();
   };
 }
@@ -766,7 +795,7 @@ function emblem(c: Ctx, i: number, col: string): void {
         c.stroke();
       }
       break;
-    default: // Umbra: Wick's own hat, and two eyes under it
+    default: // Umbra: Wick's own hat, and a flame under it
       c.beginPath();
       c.moveTo(-13, 3);
       c.lineTo(13, 3);
@@ -775,10 +804,11 @@ function emblem(c: Ctx, i: number, col: string): void {
       c.quadraticCurveTo(-4, -7, -6, 0);
       c.closePath();
       c.fill();
-      for (const x of [-3.4, 3.4]) {
-        ellipse(c, x, 8, 2.3, 1.7);
-        c.fill();
-      }
+      c.beginPath();
+      c.moveTo(0.6, 4.4);
+      c.quadraticCurveTo(5.4, 10.4, 0, 13.6);
+      c.quadraticCurveTo(-5.4, 10.4, 0.6, 4.4);
+      c.fill();
   }
   c.restore();
 }
@@ -1002,13 +1032,14 @@ function door(i: number, open: boolean) {
           c.fill();
         }
         break;
-      default: // eyes in the dark of its own door
-        if (!open)
-          for (const x of [-6, 6]) {
-            glow(c, x, -48, 9, U.rim2, 0.9);
-            ellipse(c, x, -48, 3.6, 2.4);
-            c.fill();
-          }
+      default: // its own broken pane, burning in the dark of the door
+        if (!open) {
+          c.save();
+          c.translate(0, -48);
+          c.scale(0.9, 0.9);
+          face('open')(c);
+          c.restore();
+        }
     }
     // its sign over the keystone
     c.save();
@@ -1252,7 +1283,7 @@ function shaft(c: Ctx): void {
   }
 }
 
-/** The level-select bust: the hat, the eyes and the dead lantern against an eclipse. */
+/** The level-select bust: the hat, the broken pane and the dead lantern against an eclipse. */
 function portrait(c: Ctx): void {
   c.save();
   c.scale(0.66, 0.66);
@@ -1270,8 +1301,9 @@ function portrait(c: Ctx): void {
   c.translate(2, 24 + 26);
   c.scale(0.86, 0.86);
   head(c);
-  c.translate(8, -25);
-  eyes('open')(c);
+  c.translate(5, -14);
+  c.scale(1.3, 1.3);
+  face('open')(c);
   c.restore();
   c.save();
   c.translate(52, 6);
@@ -1289,10 +1321,10 @@ export function umbraSprites(): Record<string, SpriteDef> {
     umbra_lantern_drink: { w: 40, h: 60, ax: 0.5, ay: 0.06, draw: lantern(true) },
     umbra_arm_a: { w: 84, h: 124, ax: 0.5, ay: 12 / 124, draw: arm(false) },
     umbra_arm_b: { w: 100, h: 124, ax: 0.5, ay: 12 / 124, draw: arm(true) },
-    umbra_eyes: { w: 56, h: 44, ax: 0.5, ay: 0.5, draw: eyes('open') },
-    umbra_eyes_wide: { w: 66, h: 54, ax: 0.5, ay: 0.5, draw: eyes('wide') },
-    umbra_eyes_narrow: { w: 56, h: 44, ax: 0.5, ay: 0.5, draw: eyes('narrow') },
-    umbra_eyes_shut: { w: 40, h: 16, ax: 0.5, ay: 0.5, draw: eyes('shut') },
+    umbra_face: { w: 72, h: 72, ax: 0.5, ay: 0.5, draw: face('open') },
+    umbra_face_wide: { w: 96, h: 96, ax: 0.5, ay: 0.5, draw: face('wide') },
+    umbra_face_narrow: { w: 72, h: 72, ax: 0.5, ay: 0.5, draw: face('narrow') },
+    umbra_face_shut: { w: 48, h: 48, ax: 0.5, ay: 0.5, draw: face('shut') },
     umbra_sil: { w: 190, h: 250, ax: 0.5, ay: 226 / 250, draw: (c) => figure(c, U.void) },
     umbra_aura: { w: 270, h: 320, ax: 0.5, ay: 266 / 320, draw: aura },
     umbra_flame0: { w: 56, h: 70, ax: 0.5, ay: 60 / 70, draw: flame(0) },
