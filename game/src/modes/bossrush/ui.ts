@@ -92,7 +92,8 @@ export function portrait(lv: BossLevel | undefined, n: number, met: boolean, px 
   const def = lv ? portraitSprite(lv) : null;
   if (!lv || !def) paintLocked(c, px, n);
   else {
-    if (met) glow(c, px / 2, px * 0.55, px * 0.5, BR.ward1, 0.25);
+    // an unmet boss stands against a lit doorway, so its outline can be read on a small tile
+    glow(c, px / 2, px * 0.5, px * (met ? 0.5 : 0.62), met ? BR.ward1 : '#7fb9c9', met ? 0.25 : 0.8);
     const fit = Math.min((px * 0.84) / def.w, (px * 0.84) / def.h);
     // draw the sprite into its own layer, so a silhouette can be cut from it
     const layer = document.createElement('canvas');
@@ -111,14 +112,14 @@ export function portrait(lv: BossLevel | undefined, n: number, met: boolean, px 
       lc.fillStyle = '#07060d';
       lc.fillRect(0, 0, px, px);
       lc.globalCompositeOperation = 'source-over';
-      c.shadowColor = withAlpha(BR.ward1, 0.6);
-      c.shadowBlur = px * 0.05;
+      c.shadowColor = withAlpha(BR.ward1, 0.9);
+      c.shadowBlur = px * 0.04;
     }
     c.drawImage(layer, 0, 0);
     c.shadowBlur = 0;
     if (!met) {
-      c.fillStyle = withAlpha(BR.ward2, 0.85);
-      c.font = `${Math.round(px * 0.22)}px 'Grenze Gotisch', Georgia, serif`;
+      c.fillStyle = BR.ward2;
+      c.font = `${Math.round(px * 0.26)}px 'Grenze Gotisch', Georgia, serif`;
       c.textAlign = 'center';
       c.fillText('?', px / 2, px * 0.6);
     }
@@ -169,7 +170,7 @@ function levelSelect(api: PreRunApi): (Node | string)[] {
   });
   const label = () => {
     const lv = byN.get(chosen);
-    go.textContent = !lv ? 'Not yet open' : chosen === first ? 'Descend from the first ward' : `Descend to ward ${ROMAN[chosen - 1]}`;
+    go.textContent = !lv ? 'Not yet open' : chosen === first ? 'Descend from ward I' : `Descend to ward ${ROMAN[chosen - 1]}`;
     go.classList.toggle('locked', !lv);
   };
   for (let n = 1; n <= LEVEL_COUNT; n++) {
@@ -467,7 +468,7 @@ export const BOSSRUSH_UI: ModeUi = {
     'Every blow that breaks its ward sheds crystals. Gather them to grow.',
     'Marks on the ground show where danger will land. Step out before it does.',
   ],
-  resultsTitle: (s) => (s.victory ? 'The wards hold' : 'The descent ends'),
+  resultsTitle: (s) => (!s.victory ? 'The descent ends' : (s.extra.full ?? 0) > 0 ? 'The last ward breaks' : 'Umbra falls'),
   resultsSub: (s) => {
     const n = s.extra.ward ?? 1;
     if (s.victory) return (s.extra.full ?? 0) > 0 ? 'Every door is shut for good. Dawn reaches the Undercroft.' : `From ward ${ROMAN[(s.extra.startLevel ?? 1) - 1]} to the last: practice done.`;
