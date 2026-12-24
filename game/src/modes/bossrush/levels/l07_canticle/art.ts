@@ -20,147 +20,544 @@ export const WOOD_D = '#1d110a';
 
 // ------------------------------------------------------------------ pipes
 
-/** One organ pipe, anchored at its foot. Height 100 (scaled by the view). */
-function pipe(c: Ctx): void {
-  const w = 15;
-  const h = 100;
-  // foot (cone)
+const OUT = '#241206';
+
+/** Lengths of the six ranks of wing pipes: the lowest voice has the longest pipe. */
+export const PIPE_LEN = [186, 172, 152, 130, 108, 88] as const;
+
+/** One gilded pipe from its foot (0, 0) up to -h, with a mouth and a rim. */
+function pipeShape(c: Ctx, w: number, h: number, band?: string): void {
   c.fillStyle = linear(c, -w / 2, 0, w / 2, 0, [[0, GOLD_D], [0.35, GOLD_L], [0.55, GOLD], [1, '#5a3a10']]);
-  poly(c, [-2.5, 0, 2.5, 0, w / 2, -16, -w / 2, -16]);
+  poly(c, [-w * 0.16, 0, w * 0.16, 0, w / 2, -w, -w / 2, -w]);
   c.fill();
-  // body
-  c.fillStyle = linear(c, -w / 2, 0, w / 2, 0, [[0, '#6a4412'], [0.22, GOLD], [0.4, GOLD_L], [0.6, GOLD], [1, '#5a3a10']]);
-  c.fillRect(-w / 2, -h, w, h - 16);
+  c.fillStyle = linear(c, -w / 2, 0, w / 2, 0, [[0, '#6a4412'], [0.22, GOLD], [0.4, GOLD_L], [0.62, GOLD], [1, '#5a3a10']]);
+  c.fillRect(-w / 2, -h, w, h - w);
+  // the enamel band of its voice
+  if (band) {
+    c.fillStyle = linear(c, -w / 2, 0, w / 2, 0, [[0, withAlpha(band, 0.75)], [0.4, band], [1, withAlpha(band, 0.6)]]);
+    c.fillRect(-w / 2, -h + w * 0.55, w, w * 1.15);
+  }
   // mouth
   c.fillStyle = WOOD_D;
-  poly(c, [-w / 2 + 2.5, -24, w / 2 - 2.5, -24, w / 2 - 4, -33, -w / 2 + 4, -33]);
+  poly(c, [-w * 0.34, -w * 1.5, w * 0.34, -w * 1.5, w * 0.24, -w * 2.2, -w * 0.24, -w * 2.2]);
   c.fill();
   c.strokeStyle = GOLD_L;
-  c.lineWidth = 1;
+  c.lineWidth = Math.max(0.7, w * 0.07);
   c.beginPath();
-  c.moveTo(-w / 2 + 3, -33.5);
-  c.quadraticCurveTo(0, -40, w / 2 - 3, -33.5);
+  c.moveTo(-w * 0.32, -w * 2.2);
+  c.quadraticCurveTo(0, -w * 2.75, w * 0.32, -w * 2.2);
   c.stroke();
-  // rim and bands
+  // outline and rim
+  c.strokeStyle = OUT;
+  c.lineWidth = Math.max(1, w * 0.12);
+  c.beginPath();
+  c.moveTo(-w * 0.16, 0);
+  c.lineTo(-w / 2, -w);
+  c.lineTo(-w / 2, -h);
+  c.lineTo(w / 2, -h);
+  c.lineTo(w / 2, -w);
+  c.lineTo(w * 0.16, 0);
+  c.closePath();
+  c.stroke();
   c.fillStyle = GOLD_L;
-  c.fillRect(-w / 2 - 1, -h - 2, w + 2, 3);
-  c.fillStyle = withAlpha('#5a3a10', 0.7);
-  c.fillRect(-w / 2, -h + 6, w, 1.5);
-  c.fillRect(-w / 2, -18, w, 1.5);
-  // dark outline for the phone-size silhouette
-  c.strokeStyle = '#2a1606';
-  c.lineWidth = 1.6;
-  c.strokeRect(-w / 2, -h, w, h - 16);
+  c.fillRect(-w / 2 - 1, -h - 1.5, w + 2, 3);
+}
+
+/** A wing pipe of voice k, with its glyph in the band. */
+function pipe(k: number) {
+  return (c: Ctx): void => {
+    const h = PIPE_LEN[k];
+    pipeShape(c, 17, h, VOICES[k].color);
+    c.save();
+    c.translate(0, -h + 19);
+    drawGlyph(c, k, 6);
+    c.fillStyle = OUT;
+    c.fill();
+    c.restore();
+  };
 }
 
 /** The light inside a pipe when it sounds (white, tinted by the view, drawn additive). */
 function pipeGlow(c: Ctx): void {
-  const g = linear(c, 0, -100, 0, 0, [[0, 'rgba(255,255,255,0)'], [0.15, 'rgba(255,255,255,0.9)'], [0.7, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]);
+  const g = linear(c, 0, -100, 0, 0, [[0, 'rgba(255,255,255,0)'], [0.12, 'rgba(255,255,255,0.85)'], [0.7, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]);
   c.fillStyle = g;
-  c.fillRect(-9, -104, 18, 100);
-  glow(c, 0, -30, 16, '#ffffff', 0.9);
-  glow(c, 0, -100, 14, '#ffffff', 0.8);
+  c.fillRect(-8, -104, 16, 104);
+  glow(c, 0, -96, 16, '#ffffff', 0.9);
+}
+
+/** A shaft of light in the shape of a pipe: what bursts from the floor (white, tinted, additive). */
+function beam(c: Ctx): void {
+  c.fillStyle = linear(c, -13, 0, 13, 0, [[0, 'rgba(255,255,255,0)'], [0.2, 'rgba(255,255,255,0.55)'], [0.5, 'rgba(255,255,255,1)'], [0.8, 'rgba(255,255,255,0.55)'], [1, 'rgba(255,255,255,0)']]);
+  c.fillRect(-13, -150, 26, 150);
+  c.globalCompositeOperation = 'destination-in';
+  c.fillStyle = linear(c, 0, -150, 0, 0, [[0, 'rgba(0,0,0,0)'], [0.35, 'rgba(0,0,0,0.75)'], [1, 'rgba(0,0,0,1)']]);
+  c.fillRect(-14, -151, 28, 152);
+  c.globalCompositeOperation = 'source-over';
 }
 
 // ------------------------------------------------------------------ body
 
-/** The robe, folded hands, console and stained roundel. Anchor at the feet. */
-function body(c: Ctx): void {
-  // console behind the robe
-  c.fillStyle = linear(c, 0, -78, 0, 0, [[0, '#5a3620'], [1, WOOD_D]]);
-  roundRect(c, -96, -70, 192, 70, 10);
+/** The niche the saint stands in: a gothic organ case, hollow and dark, so its gold reads against it. */
+function niche(c: Ctx): void {
+  const arch = (w: number, top: number, base: number) => {
+    c.beginPath();
+    c.moveTo(-w, base);
+    c.lineTo(-w, top + w * 1.15);
+    c.quadraticCurveTo(-w * 0.9, top + w * 0.3, 0, top);
+    c.quadraticCurveTo(w * 0.9, top + w * 0.3, w, top + w * 1.15);
+    c.lineTo(w, base);
+    c.closePath();
+  };
+  // side towers with their own dead pipes
+  for (const s of [-1, 1]) {
+    c.save();
+    c.translate(s * 118, 0);
+    c.fillStyle = linear(c, -30, 0, 30, 0, [[0, '#4a2c1a'], [0.5, '#5e3a22'], [1, '#2a180e']]);
+    poly(c, [-30, 0, 30, 0, 28, -136, 0, -186, -28, -136]);
+    c.fill();
+    c.strokeStyle = GOLD;
+    c.lineWidth = 2.6;
+    c.stroke();
+    c.fillStyle = '#130a06';
+    poly(c, [-20, -14, 20, -14, 20, -128, 0, -158, -20, -128]);
+    c.fill();
+    for (let i = -1; i <= 1; i++) {
+      c.save();
+      c.translate(i * 12.5, -16);
+      c.globalAlpha = 0.72;
+      pipeShape(c, 10, i ? 96 : 122);
+      c.restore();
+    }
+    c.fillStyle = GOLD_L;
+    circle(c, 0, -190, 4.5);
+    c.fill();
+    c.restore();
+  }
+  // the arch
+  arch(92, -330, 0);
+  c.fillStyle = linear(c, 0, -330, 0, 0, [[0, '#5e3a22'], [1, '#2a180e']]);
   c.fill();
   c.strokeStyle = GOLD;
   c.lineWidth = 3;
-  roundRect(c, -96, -70, 192, 70, 10);
   c.stroke();
-  // carved arcades on the console
+  arch(76, -304, 0);
+  c.fillStyle = linear(c, 0, -304, 0, 0, [[0, '#05030a'], [0.6, '#0c0710'], [1, '#1a0f0c']]);
+  c.fill();
   c.strokeStyle = withAlpha(GOLD, 0.6);
-  c.lineWidth = 1.5;
-  for (let i = -3; i <= 3; i++) {
-    if (Math.abs(i) < 1) continue;
-    const x = i * 24;
-    c.beginPath();
-    c.moveTo(x - 8, -8);
-    c.lineTo(x - 8, -40);
-    c.arc(x, -40, 8, Math.PI, 0);
-    c.lineTo(x + 8, -8);
+  c.lineWidth = 1.6;
+  c.stroke();
+  // finial
+  c.fillStyle = GOLD_L;
+  star(c, 0, -336, 6, 11, 5);
+  c.fill();
+  // steps
+  for (let i = 0; i < 3; i++) {
+    c.fillStyle = ['#2e1c12', '#3d2617', '#4e321e'][i];
+    roundRect(c, -158 - i * 7, -10 + i * 7, 316 + i * 14, 9, 3);
+    c.fill();
+    c.strokeStyle = withAlpha(GOLD, 0.5);
+    c.lineWidth = 1;
     c.stroke();
   }
-  // robe: ivory, falling in folds to a wide hem
-  const robe = () => {
+}
+
+/** One side of the saint's robe, drawn aside like a curtain. */
+function curtain(c: Ctx, s: number): void {
+  const shape = () => {
     c.beginPath();
-    c.moveTo(-34, -128);
-    c.bezierCurveTo(-58, -100, -70, -50, -84, -2);
-    c.quadraticCurveTo(0, 8, 84, -2);
-    c.bezierCurveTo(70, -50, 58, -100, 34, -128);
-    c.quadraticCurveTo(0, -140, -34, -128);
+    c.moveTo(s * 8, -204);
+    c.bezierCurveTo(s * 28, -204, s * 44, -196, s * 45, -182);
+    c.bezierCurveTo(s * 42, -150, s * 34, -128, s * 36, -108);
+    c.bezierCurveTo(s * 44, -66, s * 62, -30, s * 80, -2);
+    c.quadraticCurveTo(s * 56, 9, s * 30, 5);
+    c.bezierCurveTo(s * 38, -30, s * 30, -74, s * 21, -108);
+    c.bezierCurveTo(s * 24, -140, s * 27, -170, s * 8, -204);
     c.closePath();
   };
-  robe();
-  c.fillStyle = linear(c, -80, 0, 80, 0, [[0, IVORY_S], [0.3, IVORY], [0.55, '#fffaf0'], [1, '#b9a57c']]);
+  shape();
+  c.fillStyle = linear(c, s * 14, 0, s * 78, 0, [[0, '#fffaf0'], [0.45, IVORY], [1, '#ab966c']]);
   c.fill();
-  // folds
-  c.strokeStyle = withAlpha('#9c8660', 0.55);
+  c.save();
+  c.clip();
+  c.strokeStyle = withAlpha('#94794c', 0.6);
   c.lineWidth = 2;
-  for (const [x0, x1] of [[-18, -40], [-6, -14], [8, 16], [20, 44]] as [number, number][]) {
+  for (const [x0, x1] of [[26, 40], [30, 52], [34, 66]] as [number, number][]) {
     c.beginPath();
-    c.moveTo(x0, -90);
-    c.quadraticCurveTo((x0 + x1) / 2 + 4, -45, x1, -2);
+    c.moveTo(s * x0, -110);
+    c.quadraticCurveTo(s * (x0 + 3), -50, s * x1, 4);
     c.stroke();
   }
-  // gold orphrey down the front with stained-glass jewels
-  c.fillStyle = linear(c, -9, 0, 9, 0, [[0, GOLD_D], [0.5, GOLD_L], [1, GOLD_D]]);
-  poly(c, [-8, -112, 8, -112, 13, -2, -13, -2]);
-  c.fill();
-  VOICES.forEach((v, i) => {
-    const y = -90 + i * 15;
-    c.fillStyle = v.color;
-    ellipse(c, 0, y, 4.2, 4.6);
-    c.fill();
-    c.fillStyle = 'rgba(255,255,255,0.7)';
-    circle(c, -1.3, y - 1.6, 1.2);
-    c.fill();
-  });
-  // hem trim
+  // neumes embroidered above the hem
+  c.fillStyle = GOLD_D;
+  for (let i = 0; i < 5; i++) {
+    const x = 36 + i * 8.5;
+    c.save();
+    c.translate(s * x, -15 - ((i * 5) % 9));
+    c.rotate(Math.PI / 4);
+    c.fillRect(-2.2, -2.2, 4.4, 4.4);
+    c.restore();
+  }
+  c.strokeStyle = GOLD;
+  c.lineWidth = 5;
+  c.beginPath();
+  c.moveTo(s * 80, -4);
+  c.quadraticCurveTo(s * 56, 7, s * 30, 3);
+  c.stroke();
+  c.restore();
+  // the gold border along the opening
   c.strokeStyle = GOLD;
   c.lineWidth = 3;
   c.beginPath();
-  c.moveTo(-84, -2);
-  c.quadraticCurveTo(0, 8, 84, -2);
+  c.moveTo(s * 8, -204);
+  c.bezierCurveTo(s * 27, -170, s * 24, -140, s * 21, -108);
+  c.bezierCurveTo(s * 30, -74, s * 38, -30, s * 30, 5);
   c.stroke();
-  robe();
-  c.strokeStyle = '#3a2a14';
-  c.lineWidth = 2;
+  shape();
+  c.strokeStyle = OUT;
+  c.lineWidth = 2.4;
   c.stroke();
-  // sleeves and folded hands at the chest
-  for (const sgn of [-1, 1]) {
-    c.fillStyle = linear(c, sgn * 40, -120, sgn * 10, -80, [[0, IVORY_S], [1, IVORY]]);
+}
+
+/**
+ * The saint's body: an ivory robe drawn aside, and inside it, instead of ribs
+ * and legs, two ranks of organ pipes with a keyboard for a belt. Anchor at
+ * the feet.
+ */
+function body(c: Ctx): void {
+  // the hollow
+  c.beginPath();
+  c.moveTo(-12, -200);
+  c.quadraticCurveTo(-44, -140, -24, -108);
+  c.quadraticCurveTo(-52, -40, -38, 2);
+  c.quadraticCurveTo(0, 8, 38, 2);
+  c.quadraticCurveTo(52, -40, 24, -108);
+  c.quadraticCurveTo(44, -140, 12, -200);
+  c.closePath();
+  c.fillStyle = linear(c, 0, -200, 0, 0, [[0, '#2a140a'], [1, '#120806']]);
+  c.fill();
+  glow(c, 0, -140, 34, '#ffb347', 0.5);
+  glow(c, 0, -46, 42, '#ffb347', 0.35);
+  // ribs: six slender pipes under an arch, one for each voice
+  VOICES.forEach((v, i) => {
+    const x = -17.5 + i * 7;
+    c.save();
+    c.translate(x, -110);
+    pipeShape(c, 6.2, 74 - Math.abs(i - 2.5) * 13, v.color);
+    c.restore();
+  });
+  // the skirt of long pipes
+  for (let i = -3; i <= 3; i++) {
+    c.save();
+    c.translate(i * 9.6, 2 - Math.abs(i));
+    pipeShape(c, 9.2, 98 - Math.abs(i) * 7);
+    c.restore();
+  }
+  curtain(c, -1);
+  curtain(c, 1);
+  // shoulder plates
+  for (const s of [-1, 1]) {
+    c.fillStyle = linear(c, s * 16, -204, s * 48, -176, [[0, GOLD_L], [1, GOLD_D]]);
     c.beginPath();
-    c.moveTo(sgn * 32, -124);
-    c.quadraticCurveTo(sgn * 50, -98, sgn * 20, -82);
-    c.lineTo(sgn * 6, -92);
-    c.quadraticCurveTo(sgn * 22, -104, sgn * 22, -122);
+    c.moveTo(s * 12, -203);
+    c.quadraticCurveTo(s * 44, -206, s * 51, -178);
+    c.quadraticCurveTo(s * 36, -186, s * 20, -184);
     c.closePath();
     c.fill();
-    c.strokeStyle = '#3a2a14';
-    c.lineWidth = 1.5;
-    c.stroke();
-    c.strokeStyle = GOLD;
-    c.lineWidth = 2;
-    c.beginPath();
-    c.moveTo(sgn * 20, -82);
-    c.lineTo(sgn * 6, -92);
+    c.strokeStyle = OUT;
+    c.lineWidth = 1.8;
     c.stroke();
   }
-  c.fillStyle = '#e9d6b4';
-  poly(c, [-6, -88, 0, -112, 6, -88, 0, -84]);
+  // collar
+  c.fillStyle = linear(c, -16, 0, 16, 0, [[0, GOLD_D], [0.45, GOLD_L], [1, GOLD_D]]);
+  poly(c, [-17, -205, 17, -205, 11, -190, 0, -185, -11, -190]);
   c.fill();
-  c.strokeStyle = '#7a6040';
-  c.lineWidth = 1;
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.6;
   c.stroke();
-  // stained roundel on the console (the rose of six voices)
-  rose(c, 0, -26, 0);
+  // the manual: two rows of keys worn as a belt
+  c.fillStyle = 'rgba(10,4,2,0.55)';
+  roundRect(c, -52, -99, 104, 10, 4);
+  c.fill();
+  c.fillStyle = linear(c, 0, -122, 0, -96, [[0, '#6e4527'], [1, '#331c0f']]);
+  roundRect(c, -54, -122, 108, 26, 5);
+  c.fill();
+  c.strokeStyle = GOLD;
+  c.lineWidth = 2.2;
+  c.stroke();
+  for (let r = 0; r < 2; r++) {
+    const y = -118 + r * 10.5;
+    for (let i = 0; i < 16; i++) {
+      c.fillStyle = i % 2 ? '#fff8e8' : '#efe0c0';
+      c.fillRect(-48 + i * 6, y, 5.4, 8.6);
+      if (i % 7 !== 2 && i % 7 !== 6) {
+        c.fillStyle = '#20100a';
+        c.fillRect(-48 + i * 6 + 3.8, y, 3.2, 5);
+      }
+    }
+  }
+}
+
+/** A long sleeve and a longer ivory hand, hanging from the shoulder (anchor). */
+function arm(c: Ctx): void {
+  // hand first, the cuff covers the wrist
+  c.fillStyle = linear(c, -6, 0, 6, 0, [[0, '#d9bf96'], [0.5, '#fff3dc'], [1, '#d9bf96']]);
+  c.strokeStyle = '#6a4a2c';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.moveTo(-4, 44);
+  c.lineTo(-6.5, 58);
+  c.lineTo(-7, 74);
+  c.lineTo(-4.6, 75);
+  c.lineTo(-3.6, 63);
+  c.lineTo(-2.4, 81);
+  c.lineTo(0.2, 81);
+  c.lineTo(0.8, 63);
+  c.lineTo(3, 78);
+  c.lineTo(5.4, 77);
+  c.lineTo(4.8, 60);
+  c.lineTo(9.4, 66);
+  c.lineTo(10.4, 63);
+  c.lineTo(5, 44);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  const sleeve = () => {
+    c.beginPath();
+    c.moveTo(-8, -4);
+    c.quadraticCurveTo(-11, 24, -15, 50);
+    c.quadraticCurveTo(0, 57, 15, 50);
+    c.quadraticCurveTo(11, 24, 8, -4);
+    c.closePath();
+  };
+  sleeve();
+  c.fillStyle = linear(c, -14, 0, 14, 0, [[0, '#b9a57c'], [0.45, '#fffaf0'], [1, '#c3ae82']]);
+  c.fill();
+  c.strokeStyle = GOLD;
+  c.lineWidth = 4;
+  c.beginPath();
+  c.moveTo(-14, 47);
+  c.quadraticCurveTo(0, 54, 14, 47);
+  c.stroke();
+  sleeve();
+  c.strokeStyle = OUT;
+  c.lineWidth = 2;
+  c.stroke();
+}
+
+/** A pipe worn as a leg, hanging from the hip (anchor). It walks on these. */
+function leg(c: Ctx): void {
+  c.save();
+  c.translate(0, 58);
+  pipeShape(c, 13, 62);
+  c.restore();
+  c.fillStyle = GOLD_L;
+  ellipse(c, 0, 58, 6, 2.6);
+  c.fill();
+  c.strokeStyle = OUT;
+  c.lineWidth = 1.2;
+  c.stroke();
+}
+
+/** The rose window as a halo: dark panes waiting for light (the view lights them). */
+function halo(c: Ctx): void {
+  circle(c, 0, 0, 67);
+  c.fillStyle = '#0d0710';
+  c.fill();
+  circle(c, 0, 0, 67);
+  c.strokeStyle = OUT;
+  c.lineWidth = 9;
+  c.stroke();
+  c.strokeStyle = linear(c, -60, -60, 60, 60, [[0, GOLD_L], [0.5, GOLD], [1, GOLD_D]]);
+  c.lineWidth = 6;
+  c.stroke();
+  // tracery beads
+  for (let i = 0; i < 24; i++) {
+    const a = (i / 24) * TAU;
+    c.fillStyle = i % 4 ? GOLD_D : '#fff6d6';
+    circle(c, Math.cos(a) * 67, Math.sin(a) * 67, i % 4 ? 1.4 : 2.2);
+    c.fill();
+  }
+}
+
+/** Rays behind the halo. They turn forward for a song, backward for a reprise. */
+function rays(c: Ctx): void {
+  for (let i = 0; i < 24; i++) {
+    c.save();
+    c.rotate((i / 24) * TAU);
+    const L = i % 2 ? 84 : 98;
+    c.fillStyle = linear(c, 0, -64, 0, -L, [[0, GOLD], [1, GOLD_L]]);
+    // bent like the teeth of a wheel, so the turning reads
+    c.beginPath();
+    c.moveTo(-4.5, -66);
+    c.quadraticCurveTo(0, -L * 0.88, 9, -L);
+    c.quadraticCurveTo(6, -L * 0.84, 4.5, -66);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = OUT;
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+  }
+}
+
+/** A leather bellows, anchored at its hinge (scaled vertically to breathe). */
+function bellows(c: Ctx): void {
+  c.fillStyle = linear(c, 0, -46, 0, 0, [[0, '#8a5230'], [1, '#3a2010']]);
+  poly(c, [-20, 0, 20, 0, 27, -46, -27, -46]);
+  c.fill();
+  c.strokeStyle = withAlpha('#1a0c04', 0.85);
+  c.lineWidth = 1.6;
+  for (let i = 1; i < 6; i++) {
+    const y = -i * 7.6;
+    c.beginPath();
+    c.moveTo(-20 - i * 1.1, y);
+    c.lineTo(20 + i * 1.1, y);
+    c.stroke();
+  }
+  poly(c, [-20, 0, 20, 0, 27, -46, -27, -46]);
+  c.strokeStyle = OUT;
+  c.lineWidth = 2;
+  c.stroke();
+  c.fillStyle = GOLD;
+  c.fillRect(-29, -50, 58, 5);
+  c.fillRect(-22, -2, 44, 4);
+}
+
+/** The veiled head under a mitre of small pipes. `sing` opens the mouth into an O. Anchor at the chin. */
+function head(sing: boolean) {
+  return (c: Ctx): void => {
+    // mitre of five pipes
+    [-2, 2, -1, 1, 0].forEach((i) => {
+      c.save();
+      c.translate(i * 8.2, -50 + Math.abs(i) * 4);
+      c.rotate(i * 0.13);
+      pipeShape(c, 8, 40 - Math.abs(i) * 8);
+      c.restore();
+    });
+    // veil
+    const veil = () => {
+      c.beginPath();
+      c.moveTo(-27, 12);
+      c.bezierCurveTo(-33, -18, -27, -56, 0, -60);
+      c.bezierCurveTo(27, -56, 33, -18, 27, 12);
+      c.quadraticCurveTo(14, 4, 0, 6);
+      c.quadraticCurveTo(-14, 4, -27, 12);
+      c.closePath();
+    };
+    veil();
+    c.fillStyle = linear(c, -28, 0, 28, 0, [[0, '#cdbb92'], [0.5, '#fbf4e2'], [1, '#ab966c']]);
+    c.fill();
+    c.strokeStyle = OUT;
+    c.lineWidth = 2.2;
+    c.stroke();
+    // shadow of the veil on the face
+    c.fillStyle = '#4a2c18';
+    ellipse(c, 0, -24, 17.5, 25);
+    c.fill();
+    // porcelain mask, long and still
+    c.fillStyle = radial(c, -4, -30, 3, 28, [[0, '#fffdf6'], [0.7, '#f6e6c8'], [1, '#d6b98c']]);
+    ellipse(c, 0, -23, 15, 23.5);
+    c.fill();
+    c.strokeStyle = '#7a5836';
+    c.lineWidth = 1.2;
+    c.stroke();
+    // gold circlet
+    c.strokeStyle = GOLD;
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(-21, -42);
+    c.quadraticCurveTo(0, -54, 21, -42);
+    c.stroke();
+    c.fillStyle = '#ff4a5c';
+    circle(c, 0, -48, 3);
+    c.fill();
+    // brows, nose
+    c.strokeStyle = '#a37a4c';
+    c.lineWidth = 1.3;
+    c.beginPath();
+    c.moveTo(-1, -32);
+    c.lineTo(-2, -21);
+    c.lineTo(1.5, -20);
+    c.stroke();
+    // eyes
+    c.strokeStyle = '#2a160a';
+    c.lineWidth = 2.1;
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      if (sing) c.arc(s * 6.6, -27, 3.6, Math.PI * 1.1, Math.PI * 1.9);
+      else c.arc(s * 6.6, -30, 3.8, Math.PI * 0.12, Math.PI * 0.88);
+      c.stroke();
+    }
+    // the mouth is a pipe's mouth
+    if (sing) {
+      c.fillStyle = '#2a0c06';
+      ellipse(c, 0, -10.5, 4.6, 7);
+      c.fill();
+      c.fillStyle = '#ffc65a';
+      ellipse(c, 0, -8.4, 2.6, 3.6);
+      c.fill();
+    } else {
+      c.lineWidth = 1.7;
+      c.beginPath();
+      c.moveTo(-4, -10.5);
+      c.quadraticCurveTo(0, -9, 4, -10.5);
+      c.stroke();
+    }
+    // gold tear tracks (it has sung for a very long time)
+    c.strokeStyle = '#d99a2a';
+    c.lineWidth = 1.7;
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.moveTo(s * 6.8, -24);
+      c.quadraticCurveTo(s * 9, -16, s * 7.4, -7);
+      c.stroke();
+    }
+  };
+}
+
+/** The portrait: the saint singing under its window, pipes spread like wings. */
+function portrait(c: Ctx): void {
+  c.save();
+  c.translate(0, 62);
+  glow(c, 0, -64, 78, '#ffcf70', 0.5);
+  for (let k = 0; k < 6; k++) {
+    for (const s of [-1, 1]) {
+      c.save();
+      c.translate(s * (18 + k * 5), -22 + k * 5);
+      c.rotate(s * (0.42 + k * 0.23));
+      c.scale(0.47, 0.52);
+      pipe(k)(c);
+      c.restore();
+    }
+  }
+  c.save();
+  c.translate(0, -62);
+  c.scale(0.72, 0.72);
+  halo(c);
+  VOICES.forEach((v, i) => {
+    const a = secAngle(i);
+    c.fillStyle = withAlpha(v.color, 0.9);
+    c.beginPath();
+    c.arc(0, 0, 62, a - Math.PI / 6 + 0.04, a + Math.PI / 6 - 0.04);
+    c.lineTo(0, 0);
+    c.closePath();
+    c.fill();
+    c.save();
+    c.translate(Math.cos(a) * 49, Math.sin(a) * 49);
+    drawGlyph(c, i, 8);
+    c.fillStyle = OUT;
+    c.fill();
+    c.restore();
+  });
+  c.restore();
+  c.save();
+  c.translate(0, 124);
+  c.scale(0.86, 0.86);
+  body(c);
+  c.restore();
+  c.translate(0, -42);
+  head(true)(c);
+  c.restore();
 }
 
 /** A rose window of the six voices. */
@@ -193,120 +590,59 @@ function rose(c: Ctx, x: number, y: number, r0: number): void {
   c.fill();
 }
 
-/** A leather bellows, anchored at its hinge (scaled vertically to breathe). */
-function bellows(c: Ctx): void {
-  c.fillStyle = linear(c, 0, -26, 0, 0, [[0, '#7a4a2a'], [1, '#3a2010']]);
-  poly(c, [-22, 0, 22, 0, 26, -26, -26, -26]);
+// ------------------------------------------------------------------ the hymn board
+
+/** The board under the boss bar: a stave that says how the song will play. */
+function board(c: Ctx): void {
+  c.fillStyle = 'rgba(16,8,6,0.86)';
+  roundRect(c, -112, -19, 224, 38, 9);
   c.fill();
-  c.strokeStyle = withAlpha('#1a0c04', 0.8);
-  c.lineWidth = 1.3;
-  for (let i = 1; i < 5; i++) {
-    const y = -i * 5.2;
+  c.strokeStyle = GOLD;
+  c.lineWidth = 1.8;
+  c.stroke();
+  c.strokeStyle = withAlpha(GOLD_L, 0.28);
+  c.lineWidth = 1;
+  for (let i = -2; i <= 2; i++) {
     c.beginPath();
-    c.moveTo(-22 - i * 0.8, y);
-    c.lineTo(22 + i * 0.8, y);
+    c.moveTo(-102, i * 6);
+    c.lineTo(102, i * 6);
     c.stroke();
   }
-  c.fillStyle = GOLD;
-  c.fillRect(-27, -29, 54, 4);
-  c.fillRect(-23, -1, 46, 3);
-  c.strokeStyle = '#2a1606';
-  c.lineWidth = 1.4;
-  poly(c, [-22, 0, 22, 0, 26, -26, -26, -26]);
-  c.stroke();
 }
 
-/** The veiled head. `sing` opens the mouth into an O, eyes lifted. Anchor at the chin. */
-function head(sing: boolean) {
+/** A word on the board's tab. */
+function label(text: string, ink: string) {
   return (c: Ctx): void => {
-    // veil
-    c.fillStyle = linear(c, -24, 0, 24, 0, [[0, '#d8c8a4'], [0.5, '#fbf4e2'], [1, '#bba878']]);
-    c.beginPath();
-    c.moveTo(-23, 6);
-    c.bezierCurveTo(-30, -22, -22, -50, 0, -52);
-    c.bezierCurveTo(22, -50, 30, -22, 23, 6);
-    c.closePath();
+    c.font = "700 17px 'Grenze Gotisch', Georgia, serif";
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    const w = c.measureText(text).width / 2 + 11;
+    c.fillStyle = 'rgba(16,8,6,0.95)';
+    roundRect(c, -w, -11, w * 2, 21, 8);
     c.fill();
-    c.strokeStyle = '#3a2a14';
-    c.lineWidth = 1.8;
+    c.strokeStyle = ink;
+    c.lineWidth = 1.5;
     c.stroke();
-    // face (porcelain mask)
-    c.fillStyle = radial(c, -3, -24, 2, 20, [[0, '#fff8ec'], [1, '#e6d2b0']]);
-    ellipse(c, 0, -22, 13.5, 18);
-    c.fill();
-    c.strokeStyle = '#8a6a44';
-    c.lineWidth = 1;
-    c.stroke();
-    // gold circlet
-    c.strokeStyle = GOLD;
-    c.lineWidth = 2.4;
-    c.beginPath();
-    c.arc(0, -22, 15, Math.PI * 1.1, Math.PI * 1.9);
-    c.stroke();
-    // eyes
-    c.strokeStyle = '#3a2410';
-    c.fillStyle = '#3a2410';
-    c.lineWidth = 1.6;
-    if (sing) {
-      for (const s of [-1, 1]) {
-        c.beginPath();
-        c.arc(s * 5.5, -25, 3, Math.PI * 1.15, Math.PI * 1.85);
-        c.stroke();
-      }
-      // mouth: an O
-      c.fillStyle = '#4a1810';
-      ellipse(c, 0, -11, 3.6, 4.8);
-      c.fill();
-      c.fillStyle = withAlpha('#ffd27a', 0.6);
-      ellipse(c, 0, -10, 2, 2.4);
-      c.fill();
-    } else {
-      for (const s of [-1, 1]) {
-        c.beginPath();
-        c.arc(s * 5.5, -25, 3, Math.PI * 0.15, Math.PI * 0.85);
-        c.stroke();
-      }
-      c.beginPath();
-      c.moveTo(-3, -11);
-      c.quadraticCurveTo(0, -9.5, 3, -11);
-      c.stroke();
-    }
-    // gold tear tracks (it has sung for a very long time)
-    c.strokeStyle = withAlpha(GOLD, 0.8);
-    c.lineWidth = 1.1;
-    for (const s of [-1, 1]) {
-      c.beginPath();
-      c.moveTo(s * 5.5, -21);
-      c.lineTo(s * 6, -14);
-      c.stroke();
-    }
+    c.fillStyle = ink;
+    c.fillText(text, 0, 0.5);
   };
 }
 
-/** Halo of rays (drawn gold; the view rotates and dims it). Anchor at its centre. */
-function halo(c: Ctx): void {
-  glow(c, 0, 0, 46, '#ffe7a0', 0.55);
-  c.fillStyle = withAlpha(GOLD_L, 0.85);
-  star(c, 0, 0, 16, 44, 32, 0);
-  c.fill();
-  c.strokeStyle = GOLD;
-  c.lineWidth = 2;
-  c.stroke();
-  circle(c, 0, 0, 33);
-  c.lineWidth = 4;
-  c.strokeStyle = GOLD;
-  c.stroke();
-  circle(c, 0, 0, 33);
-  c.lineWidth = 1.2;
-  c.strokeStyle = '#7a4a10';
-  c.stroke();
-  // jewels of the six voices on the ring
-  VOICES.forEach((v, i) => {
-    const a = (i / 6) * TAU - Math.PI / 2;
-    c.fillStyle = v.color;
-    circle(c, Math.cos(a) * 33, Math.sin(a) * 33, 3.2);
-    c.fill();
-  });
+/** The fermata, the sign for "hold this note" (white, tinted). Anchor at its centre. */
+function fermata(c: Ctx): void {
+  const mark = () => {
+    c.beginPath();
+    c.arc(0, 8, 17, Math.PI, 0);
+    c.stroke();
+    circle(c, 0, 5, 1.6);
+    c.stroke();
+  };
+  c.strokeStyle = 'rgba(24,8,4,0.9)';
+  c.lineWidth = 9;
+  mark();
+  c.strokeStyle = '#ffffff';
+  c.lineWidth = 4.6;
+  mark();
 }
 
 // ------------------------------------------------------------------ notes, glyphs, trophy
@@ -423,19 +759,33 @@ function stall(c: Ctx): void {
 
 export function canticleSprites(): Record<string, SpriteDef> {
   const s: Record<string, SpriteDef> = {
-    canticle_pipe: { w: 20, h: 106, ax: 0.5, ay: 0.97, draw: pipe, flash: true },
-    canticle_pipeglow: { w: 34, h: 124, ax: 0.5, ay: 0.92, draw: pipeGlow },
-    canticle_body: { w: 200, h: 150, ax: 0.5, ay: 0.95, draw: body, flash: true, shadow: 92 },
-    canticle_bellows: { w: 60, h: 34, ax: 0.5, ay: 0.95, draw: bellows, flash: true },
-    canticle_head: { w: 64, h: 64, ax: 0.5, ay: 0.86, draw: head(false), flash: true },
-    canticle_head_sing: { w: 64, h: 64, ax: 0.5, ay: 0.86, draw: head(true), flash: true },
-    canticle_halo: { w: 100, h: 100, ax: 0.5, ay: 0.5, draw: halo },
+    canticle_portrait: { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: portrait },
+    canticle_niche: { w: 344, h: 366, ax: 0.5, ay: 0.955, draw: niche },
+    canticle_body: { w: 172, h: 224, ax: 0.5, ay: 0.945, draw: body, flash: true },
+    canticle_arm: { w: 44, h: 92, ax: 0.5, ay: 0.07, draw: arm },
+    canticle_leg: { w: 22, h: 72, ax: 0.5, ay: 0.09, draw: leg },
+    canticle_bellows: { w: 66, h: 60, ax: 0.5, ay: 0.92, draw: bellows },
+    canticle_head: { w: 80, h: 114, ax: 0.5, ay: 0.87, draw: head(false) },
+    canticle_head_sing: { w: 80, h: 114, ax: 0.5, ay: 0.87, draw: head(true) },
+    canticle_halo: { w: 146, h: 146, ax: 0.5, ay: 0.5, draw: halo },
+    canticle_rays: { w: 204, h: 204, ax: 0.5, ay: 0.5, draw: rays },
+    canticle_shadow: { w: 220, h: 100, ax: 0.5, ay: 0.5, draw: () => undefined, shadow: 104 },
+    canticle_pipeglow: { w: 34, h: 124, ax: 0.5, ay: 0.95, draw: pipeGlow },
+    canticle_beam: { w: 28, h: 152, ax: 0.5, ay: 1, draw: beam },
     canticle_orb: { w: 44, h: 44, ax: 0.5, ay: 0.5, draw: orb },
     canticle_quaver: { w: 24, h: 30, ax: 0.35, ay: 0.75, draw: quaver },
     canticle_trophy: { w: 64, h: 64, ax: 0.5, ay: 0.5, draw: trophy },
-    canticle_stall: { w: 56, h: 70, ax: 0.5, ay: 0.92, draw: stall },
+    canticle_stall: { w: 56, h: 74, ax: 0.5, ay: 0.95, draw: stall },
+    canticle_board: { w: 228, h: 42, ax: 0.5, ay: 0.5, draw: board },
+    canticle_lab_fwd: { w: 120, h: 26, ax: 0.5, ay: 0.5, draw: label('In order', '#ffe08a') },
+    canticle_lab_rev: { w: 120, h: 26, ax: 0.5, ay: 0.5, draw: label('Reversed', '#cbb8ff') },
+    canticle_lab_all: { w: 120, h: 26, ax: 0.5, ay: 0.5, draw: label('Together', '#ff9a6a') },
+    canticle_fermata: { w: 48, h: 36, ax: 0.5, ay: 0.5, draw: fermata },
   };
-  for (let k = 0; k < 6; k++) s['canticle_glyph' + k] = { w: 36, h: 36, ax: 0.5, ay: 0.5, draw: glyph(k) };
+  for (let k = 0; k < 6; k++) {
+    s['canticle_glyph' + k] = { w: 36, h: 36, ax: 0.5, ay: 0.5, draw: glyph(k) };
+    s['canticle_pipe' + k] = { w: 24, h: PIPE_LEN[k] + 6, ax: 0.5, ay: (PIPE_LEN[k] + 4) / (PIPE_LEN[k] + 6), draw: pipe(k) };
+  }
   return s;
 }
 
@@ -502,16 +852,20 @@ export function paintRotunda(px = 1): HTMLCanvasElement {
     c.arc(0, 0, R + 10, a - Math.PI / 6, a + Math.PI / 6);
     c.closePath();
     c.clip();
-    c.fillStyle = radial(c, 0, 0, 40, R, [[0, withAlpha(v.deep, 0.55)], [1, withAlpha(v.deep, 0.95)]]);
+    c.fillStyle = radial(c, 0, 0, 40, R, [[0, withAlpha(v.deep, 0.4)], [1, withAlpha(v.deep, 0.72)]]);
     c.fill();
-    // tesserae
-    for (let i = 0; i < 520; i++) {
-      const rr = 40 + Math.sqrt(rnd()) * (R - 30);
-      const aa = a + (rnd() - 0.5) * (Math.PI / 3);
-      const x = Math.cos(aa) * rr;
-      const y = Math.sin(aa) * rr;
-      c.fillStyle = withAlpha(rnd() < 0.5 ? v.color : v.deep, 0.12 + rnd() * 0.16);
-      c.fillRect(x - 4, y - 4, 7 + rnd() * 3, 7 + rnd() * 3);
+    // the mosaic, laid in courses round the centre
+    for (let r = 48; r < R + 8; r += 15) {
+      const n = Math.max(2, Math.round(((Math.PI / 3) * r) / 17));
+      const da = Math.PI / 3 / n;
+      for (let i = 0; i < n; i++) {
+        const a0 = a - Math.PI / 6 + i * da + 1 / r;
+        const a1 = a0 + da - 2 / r;
+        const q = rnd();
+        c.fillStyle = q < 0.12 ? withAlpha(v.color, 0.1 + rnd() * 0.1) : q < 0.62 ? withAlpha('#000000', rnd() * 0.3) : withAlpha(v.color, rnd() * 0.07);
+        poly(c, [Math.cos(a0) * r, Math.sin(a0) * r, Math.cos(a0) * (r + 13), Math.sin(a0) * (r + 13), Math.cos(a1) * (r + 13), Math.sin(a1) * (r + 13), Math.cos(a1) * r, Math.sin(a1) * r]);
+        c.fill();
+      }
     }
     // a big quiet glyph near the rim
     c.save();
@@ -562,10 +916,10 @@ export function paintRotunda(px = 1): HTMLCanvasElement {
   c.scale(2.6, 2.6);
   rose(c, 0, 0, 0);
   c.restore();
-  // choir stalls painted on the walnut ring (the view adds candles on top)
+  // the southern stalls, seen from above (the view stands the others up round the rim)
   for (let i = 0; i < 40; i++) {
     const a = (i / 40) * TAU;
-    if (Math.abs(a - Math.PI * 1.5) < 0.42) continue; // the organ loft
+    if (Math.sin(a) < 0.6) continue;
     c.save();
     c.translate(Math.cos(a) * (R + 56), Math.sin(a) * (R + 56));
     c.rotate(a + Math.PI / 2);
@@ -580,13 +934,6 @@ export function paintRotunda(px = 1): HTMLCanvasElement {
     c.fill();
     c.restore();
   }
-  // organ loft at the north
-  c.fillStyle = linear(c, 0, -R - 100, 0, -R + 30, [[0, '#0e0806'], [1, '#3a2416']]);
-  poly(c, [-170, -R - 100, 170, -R - 100, 120, -R + 26, -120, -R + 26]);
-  c.fill();
-  c.strokeStyle = GOLD;
-  c.lineWidth = 3;
-  c.stroke();
   return cv;
 }
 

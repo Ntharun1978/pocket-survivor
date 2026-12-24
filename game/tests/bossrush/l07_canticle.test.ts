@@ -6,7 +6,7 @@ import {
 } from '../../src/modes/bossrush/fight';
 import { LEVEL } from '../../src/modes/bossrush/levels/l07_canticle';
 import { type CantArena, holdsOf, pendingEvents } from '../../src/modes/bossrush/levels/l07_canticle/boss';
-import { C, HZ, R, cellDist, cellsLike } from '../../src/modes/bossrush/levels/l07_canticle/data';
+import { C, HZ, R, VOICES, cellDist, cellsLike } from '../../src/modes/bossrush/levels/l07_canticle/data';
 import { type Plan, planEscape, planPos } from '../../src/modes/bossrush/levels/l07_canticle/plan';
 import { botInput, greedyPolicy } from '../../src/sim/bot';
 import { registerRules, type ModeRuntime } from '../../src/sim/mode';
@@ -291,7 +291,7 @@ describe('Canticle, the Organ-Saint (Boss Rush level 7)', () => {
       expect(WARN[k], `kind ${k}`).toBeDefined();
       expect(WARN[k], `kind ${k}`).toBeGreaterThanOrEqual(0.7);
     }
-    require('fs').writeFileSync('/tmp/claude-0/s/858833145057/scratchpad/warn.txt', JSON.stringify(Object.fromEntries(Object.entries(WARN).map(([k, v]) => [k, +v.toFixed(3)]))));
+    console.log('measured warnings (s):', JSON.stringify(Object.fromEntries(Object.entries(WARN).map(([k, v]) => [k, +v.toFixed(3)]))));
   });
 
   for (const p of LEVEL.patterns) {
@@ -357,9 +357,37 @@ describe('Canticle, the Organ-Saint (Boss Rush level 7)', () => {
     }
     times.sort((x, y) => x - y);
     const median = times[Math.floor(times.length / 2)];
-    require('fs').writeFileSync('/tmp/claude-0/s/858833145057/scratchpad/times.txt', times.join(', ') + ' median ' + median);
     expect(median).toBeGreaterThanOrEqual(LEVEL.targetTime[0]);
     expect(median).toBeLessThanOrEqual(LEVEL.targetTime[1]);
+  });
+
+  it('sings and erupts every cell on its own note, and says which way the song will play', () => {
+    const { sim, f } = newFight(7);
+    const input: Input = { mx: 0, my: 0 };
+    const heard: [string, number][] = [];
+    const play = (name: string, o?: { pitch?: number }) => heard.push([name, Math.round(60 + 12 * Math.log2(o?.pitch ?? 1))]);
+    const count: Record<string, number> = {};
+    for (let i = 0; i < 60 * 120; i++) {
+      if (i === 60 * 40) holdPhase(f, 2);
+      if (i === 60 * 80) holdPhase(f, 3);
+      sim.hero.hp = sim.hero.maxHp;
+      if (sim.tick % 4 === 0) botInput(sim, input);
+      step(sim, input);
+      for (const ev of sim.events) {
+        heard.length = 0;
+        const own = LEVEL.audio.event!(ev, sim, play);
+        if (ev.t !== 'm' || !ev.k.startsWith('cant_')) continue;
+        expect(own, ev.k).toBe(true);
+        for (const [n] of heard) expect(LEVEL.audio.sfx[n], n).toBeDefined();
+        count[ev.k] = (count[ev.k] ?? 0) + 1;
+        if (ev.k === 'cant_light' && ev.b !== HZ.chord) expect(heard).toEqual([['br_canticle_sing', VOICES[ev.a].midi]]);
+        if (ev.k === 'cant_erupt') expect(heard).toEqual([['br_canticle_erupt', VOICES[ev.a].midi]]);
+        if (ev.k === 'cant_chord' && ev.a !== ev.b) expect(heard.slice(1).map((h) => h[1])).toEqual([ev.a, ev.b, ev.c].map((v) => VOICES[v].midi));
+        if (ev.k === 'cant_song' && ev.a) expect(heard[0][0]).toBe(ev.b === 1 ? 'br_canticle_recall' : ev.b === 2 ? 'br_canticle_callall' : 'br_canticle_call');
+      }
+      sim.events.length = 0;
+    }
+    for (const k of ['cant_light', 'cant_erupt', 'cant_chord', 'cant_song', 'cant_march', 'cant_orbGo']) expect(count[k], k).toBeGreaterThan(0);
   });
 
   it('is deterministic: the same seed gives the same fight', () => {
