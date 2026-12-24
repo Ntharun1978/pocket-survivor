@@ -806,7 +806,8 @@ class RimepassView implements ModeView {
     this.extras.destroy();
     this.wain.destroy();
     this.ringGlow.destroy();
-    this.ringG.destroy({ children: true });
+    // with an options object Pixi keeps a Graphics' own context (and its vertex buffers) unless told otherwise
+    this.ringG.destroy({ children: true, context: true });
     this.printG.destroy();
     this.over.destroy();
     this.pointer.destroy();
