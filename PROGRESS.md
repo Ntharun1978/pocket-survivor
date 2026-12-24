@@ -12,7 +12,7 @@
 | Milestone | State | Build |
 |---|---|---|
 | 1 analysis, Mode 2 baselines, design + audit | done | none |
-| 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `719792c8…11157` |
+| 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `8776ad59f46eb08911c602a7b1a35337da0341f1100c1392d5b8c4711e69463c` |
 | 3 levels 3–6 | levels 4 and 5 finished and reviewed; 3 and 6 being finished | |
 | 4 levels 7–9 | level 7 finished and reviewed; 8 and 9 being finished | |
 | 5 level 10 | view done, sound being written | |
@@ -28,7 +28,7 @@
 - **Rule changes found by testing:** Vigil Flame now also gathers (slower) while walking, it did almost no damage before; the Abbess heals 2% per candle instead of 4%; an intermission always offers the passive a tier-3 power still needs to evolve; Ward-Sense no longer stretches danger marks (a boss's own charge kept its timing, so a stretched mark could lie) and softens blows by 5% a level instead.
 - **Camera:** in this mode only, the camera frames Wick and the boss together (zoom 0.74–1), and stays on a falling boss.
 - **Changes to Modes 1 and 2 and shared code:** `main.ts` (third mode, prerun and interlude screens, `oneDifficulty`; **bug fix for all modes: an announcement no longer shows through the pause screen**), `save.ts` (a `modes.bossrush` record; nothing else moves), `sim/sim.ts`, `sim/rng.ts` (state can be saved and restored), `sim/bossfw.ts` (optional `rhythm`), `sim/upgrades.ts` (one export), `sim/bot.ts` (a card policy for reports), `modes/index.ts`, `modes/rules.ts`, `modes/types.ts`, `render/renderer.ts` (optional camera hook, art swap), `art/atlas.ts` (a hit flash can be partly white; default unchanged), `styles.css` (Boss Rush rules only). Test change: `tests/rimepass.test.ts` checks the first two modes instead of "exactly two"; `testTimeout` raised to 120 s because the long simulations share a busy machine (no assertion changed).
-- **Checks:** @@CHECKS@@
+- **Checks:** unit and simulation tests (*Node, cloud machine*): 428 passed, 11 skipped (the skipped ones are report tools), including all ten Mode 1 and nine Mode 2 baseline replays, exact. Browser checks (*headless Chromium, dev bundle*): 98 of 98 (fresh install, mode switching, v1.0.0 and damaged saves, four phone sizes). Touch-only smoke test of the production bundle (*headless Chromium*): all three modes pass, no test hooks in the bundle.
 - **Heap** (*headless Chromium, after forced garbage collection*): DOM nodes and listeners stay flat over 14 enter/leave cycles in every mode. The JS heap still gains about 0.1 MB per run in all three modes, flattening; to be traced with heap snapshots in milestone 6.
 - **Not verified on Android:** nothing in this file is an Android result.
 
