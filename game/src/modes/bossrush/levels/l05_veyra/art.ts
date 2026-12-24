@@ -345,31 +345,43 @@ function veyraDef(p: Pose): SpriteDef {
   return { w: 92, h: 124, ax: 0.5, ay: 0.86, flash: true, draw: (c) => drawVeyra(c, p) };
 }
 
-/** The shadow only she casts: long, dark, thrown down-right by the chandeliers. */
+/** The shadow only she casts: her own shape (bell gown, fan of panes) thrown down-right across the floor by the chandeliers. */
 function shadow(c: Ctx): void {
-  c.save();
-  c.translate(26, 4);
-  c.rotate(0.18);
-  c.scale(1, 0.34);
-  const g = c.createRadialGradient(0, 0, 0, 0, 0, 54);
-  g.addColorStop(0, 'rgba(2,1,6,0.97)');
-  g.addColorStop(0.65, 'rgba(2,1,6,0.88)');
-  g.addColorStop(0.88, 'rgba(2,1,6,0.45)');
-  g.addColorStop(1, 'rgba(2,1,6,0)');
-  c.fillStyle = g;
-  c.beginPath();
-  c.arc(0, 0, 54, 0, TAU);
-  c.fill();
-  c.restore();
+  const shape = (grow: number, alpha: number): void => {
+    c.save();
+    // her height runs along the floor to the right and a little toward us
+    c.transform(0.9, 0, -0.8, -0.36, 0, 1);
+    c.fillStyle = `rgba(3,1,10,${alpha})`;
+    c.beginPath();
+    c.moveTo(-32 - grow, 4 + grow);
+    c.lineTo(32 + grow, 4 + grow);
+    c.lineTo(13 + grow, -44);
+    c.lineTo(9 + grow, -62);
+    // the fan
+    for (let i = 0; i <= 8; i++) {
+      const a = -Math.PI / 2 + (0.5 - i / 8) * 2.5;
+      const l = 35 + grow;
+      c.lineTo(Math.cos(a) * l, -66 + Math.sin(a) * l);
+      if (i < 8) c.lineTo(Math.cos(a - 0.156) * l * 0.74, -66 + Math.sin(a - 0.156) * l * 0.74);
+    }
+    c.lineTo(-9 - grow, -62);
+    c.lineTo(-13 - grow, -44);
+    c.closePath();
+    c.fill();
+    c.restore();
+  };
+  shape(5, 0.25);
+  shape(2.5, 0.35);
+  shape(0, 0.62);
 }
 
 /** The warm glint of Wick's lantern caught in her mirror (additive). */
 function glint(c: Ctx): void {
-  glow(c, 0, 0, 34, VC.amber, 0.9);
-  star(c, 0, 0, 4, 24, 2.6, 0);
+  glow(c, 0, 0, 28, VC.amber, 0.8);
+  star(c, 0, 0, 4, 20, 2.4, 0);
   c.fillStyle = VC.amber;
   c.fill();
-  star(c, 0, 0, 4, 16, 1.8, 0);
+  star(c, 0, 0, 4, 13, 1.7, 0);
   c.fillStyle = VC.amberHot;
   c.fill();
   star(c, 0, 0, 4, 10, 1.6, Math.PI / 4);
@@ -575,10 +587,26 @@ function chandelierLight(c: Ctx): void {
   c.restore();
 }
 
+/** The level select's picture: her face inside its fan of panes, the lantern's glint in her mirror. */
+function portrait(c: Ctx): void {
+  c.save();
+  c.beginPath();
+  c.rect(-75, -75, 150, 150);
+  c.clip();
+  c.translate(-4, 146);
+  c.scale(1.98, 1.98);
+  drawVeyra(c, { ...POSES.a, mx: 25, my: -50, mrot: 0.3 });
+  c.translate(28, -56);
+  c.scale(0.5, 0.5);
+  glint(c);
+  c.restore();
+}
+
 export function veyraSprites(): Record<string, SpriteDef> {
   const out: Record<string, SpriteDef> = {};
   for (const k of Object.keys(POSES)) out['veyra_' + k] = veyraDef(POSES[k]);
-  out.veyra_shadow = { w: 150, h: 56, ax: 0.35, ay: 0.5, draw: shadow };
+  out.veyra_shadow = { w: 170, h: 90, ax: 0.22, ay: 0.3, draw: shadow };
+  out.veyra_portrait = { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: portrait };
   out.veyra_glint = { w: 72, h: 72, ax: 0.5, ay: 0.5, draw: glint };
   out.veyra_pool = { w: 100, h: 44, ax: 0.5, ay: 0.5, draw: lightPool };
   out.veyra_pane = { w: 76, h: 112, ax: 0.5, ay: 0.95, draw: (c) => pane(c, false) };
