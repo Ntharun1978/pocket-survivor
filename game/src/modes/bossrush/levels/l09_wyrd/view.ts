@@ -673,9 +673,30 @@ class WyrdView implements LevelView<WyrdState> {
     if (!a.defeated) {
       this.edgePointers(a, cull, time);
       this.countPips(sim, a, time);
+      this.drawPlaces(a, time);
     }
     if (this.fall) this.updateFall(dt, time);
     if (!low && Math.random() < dt * 5) fx.part(at.get('dot'), cull.camX + (Math.random() - 0.5) * cull.hw * 2, cull.camY + (Math.random() - 0.7) * 500, 8 - Math.random() * 16, 6 + Math.random() * 10, 4, LINT, 0.35, 0.2, 0.2, 0, false, false);
+  }
+
+  /** Where each of the three is walking before the count: her colour in loose dots to a small knot. Harmless, so thin and broken. */
+  private drawPlaces(a: WyrdState, time: number): void {
+    const sp = a.spread;
+    if (!sp) return;
+    const g = this.ground;
+    const al = clamp01(sp.t * 6);
+    for (let i = 0; i < 3; i++) {
+      const [x, y] = sp.at[i];
+      const d = this.dolls[i];
+      const col = DYE[i];
+      const l = Math.hypot(x - d.x, y - d.y);
+      for (let q = 14 + ((time * 60) % 18); q < l - 20; q += 18) g.circle(d.x + ((x - d.x) * q) / l, d.y + ((y - d.y) * q) / l, 2.6).fill({ color: col.thread, alpha: 0.8 * al });
+      const r = 11 + Math.sin(time * 9 + i) * 1.5;
+      for (let k = 0; k < 3; k++) {
+        const t = -Math.PI / 2 + (k / 3) * Math.PI * 2;
+        g.circle(x + Math.cos(t) * r * 0.8, y + Math.sin(t) * r * 0.55, r).stroke({ width: 2.4, color: col.thread, alpha: 0.9 * al });
+      }
+    }
   }
 
   /** The shared count of phase three, over Wick's head where the eyes are: one bead per sister. */

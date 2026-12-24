@@ -265,6 +265,16 @@ export const WYRD_SFX: Record<string, [Recipe, SfxSpec]> = {
     },
     S(60, 3, 0.42, 0.8, 0, 3),
   ],
+  // they take their places: three shuttles thrown, one after another
+  br_wyrd_spread: [
+    (v, { p, rnd }) => {
+      for (let i = 0; i < 3; i++) {
+        shuttle(v, v.t + i * 0.13, 0.17, 0.42, i % 2 === 0, rnd);
+        oak(v, v.t + 0.12 + i * 0.13, [165, 330, 247][i] * p, 0.22, rnd);
+      }
+    },
+    S(300, 1, 0.65, 0.75, 0, 2),
+  ],
   br_wyrd_phase: [
     (v, { p, rnd }) => {
       const t = v.t;
@@ -465,6 +475,9 @@ export const WYRD_AUDIO: LevelAudio = {
         return true;
       case 'wyrd_count':
         play(COUNT[ev.a - 1] ?? COUNT[0], {});
+        return true;
+      case 'wyrd_spread':
+        play('br_wyrd_spread', {});
         return true;
       case 'wyrd_unravel':
         play('br_wyrd_unravel', at);
