@@ -534,7 +534,9 @@ function restore(sim: Sim, st: BrState, cp: Checkpoint): boolean {
   sim.wisps = clone(cp.wisps ?? []);
   sim.stats = clone(cp.stats);
   sim.stats.extra = sim.stats.extra ?? {};
-  st.order = order as BossLevel[];
+  // a run saved by an earlier build with fewer wards open goes on through the ones opened since
+  const now = runLevels();
+  st.order = now.length > order.length && order.every((l, i) => l === now[i]) ? now : (order as BossLevel[]);
   st.startLevel = cp.startLevel;
   st.full = cp.full;
   st.idx = cp.next - 1;
