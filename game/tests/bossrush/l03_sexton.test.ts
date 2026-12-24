@@ -201,16 +201,6 @@ function run(sim: Sim, f: Fight, seconds: number, ctl: 'dodge' | 'bot' | 'still'
 
 // ------------------------------------------------------------------- tests
 
-describe.skipIf(!process.env.SX_DIAG)('diag', () => {
-  it('bot diag', () => {
-    for (const st of ['storm', 'wick', 'moths']) for (const lv of [5, 6]) for (const seed of [21, 22, 23, 24]) {
-      const { sim, f } = setup(seed, { starter: st, level: lv });
-      run(sim, f, 240, 'bot');
-      console.log(st, lv, seed, f.won ? 'WON' : 'lost', f.t.toFixed(0), 'hp', sim.hero.hp.toFixed(0), 'boss', (f.ctx.boss?.hp ?? 0).toFixed(0), JSON.stringify(sim.stats.takenBy), sim.hero.skills.map((k) => k.id + k.tier).join(' '), JSON.stringify(sim.hero.passives));
-    }
-  });
-});
-
 describe('Sexton Marrowbell (level 3)', () => {
   it('is a complete level: contract fields, rhythm for every phase, hazard kinds in 300..399', () => {
     expect(LEVEL.level).toBe(3);

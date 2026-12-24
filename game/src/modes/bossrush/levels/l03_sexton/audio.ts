@@ -58,7 +58,7 @@ const dud: Recipe = (v, k) => {
 
 const tollWind: Recipe = (v, k) => {
   // he lifts the bell: a breath of cold air rising
-  noiseHit(v, 'pink', 'bandpass', 400, 1600, 2, v.t, 0.35, 0.3, 0.18, v.out, k.rnd);
+  noiseHit(v, 'pink', 'bandpass', 400, 1600, 2, v.t, 0.35, 0.3, 0.7, v.out, k.rnd);
 };
 
 const toll: Recipe = (v, k) => {
@@ -70,11 +70,11 @@ const toll: Recipe = (v, k) => {
   tone(v, 'sine', 55, 52, t, 0.01, 1.2, 0.25);
 };
 
-const dig: Recipe = (v, k) => scrape(v, v.t, 0.22, 0.3, k.rnd);
+const dig: Recipe = (v, k) => scrape(v, v.t, 0.22, 0.6, k.rnd);
 
 const shovel: Recipe = (v, k) => {
   const t = v.t;
-  scrape(v, t, 0.16, 0.28, k.rnd);
+  scrape(v, t, 0.16, 0.6, k.rnd);
   noiseHit(v, 'pink', 'bandpass', 600, 1800, 1, t + 0.12, 0.05, 0.2, 0.2, v.out, k.rnd);
 };
 
@@ -118,10 +118,15 @@ const hush: Recipe = (v, k) => {
 
 const enter: Recipe = (v, k) => {
   const t = v.t;
-  // soil breaking, then his lantern and a bell under the earth
-  for (let i = 0; i < 4; i++) soil(v, t + i * 0.22 + k.rnd() * 0.05, 0.4 + i * 0.08, k.rnd, 220 + i * 40);
-  bell(v, 98, t + 0.9, 3, 0.55, BELL);
-  bronze(v, 587, t + 1.6, 1.6, 0.35, k.rnd);
+  // timed to the climb: the soil jumps, a bell under the earth, two heaves over
+  // the lip, his boots landing, and the hand-bell rung once at his full height
+  for (const [at, p] of [[0.1, 0.3], [0.34, 0.35], [0.55, 0.6]]) soil(v, t + at, p, k.rnd, 240);
+  bell(v, 98, t + 0.5, 3, 0.5, BELL);
+  scrape(v, t + 0.62, 0.24, 0.2, k.rnd);
+  scrape(v, t + 1.2, 0.3, 0.26, k.rnd);
+  soil(v, t + 1.98, 0.8, k.rnd, 200);
+  bronze(v, 587, t + 2.56, 1.7, 0.42, k.rnd);
+  bronze(v, 591, t + 2.8, 1.4, 0.24, k.rnd);
 };
 
 const wake: Recipe = (v, k) => {
@@ -133,11 +138,13 @@ const wake: Recipe = (v, k) => {
 
 const defeat: Recipe = (v, k) => {
   const t = v.t;
-  // every bell in the yard, once, falling away; the earth closes
+  // every bell in the yard, once, falling away; three pulls, and the earth closes over him
   const notes = [880, 784, 659, 587, 523, 440, 392, 293.7];
   notes.forEach((f, i) => bronze(v, f, t + 0.25 + i * 0.14, 1.6, 0.32, k.rnd));
   bell(v, 73.4, t + 0.1, 4, 0.6, BELL);
-  noiseHit(v, 'brown', 'lowpass', 260, 90, 0.8, t + 0.4, 0.5, 1.6, 0.5, v.out, k.rnd);
+  for (const at of [0.5, 0.95, 1.42]) scrape(v, t + at, 0.2, 0.16, k.rnd);
+  noiseHit(v, 'brown', 'lowpass', 260, 90, 0.8, t + 0.4, 0.5, 1.4, 0.4, v.out, k.rnd);
+  soil(v, t + 1.8, 0.85, k.rnd, 180);
 };
 
 const SFX: Record<string, [Recipe, SfxSpec]> = {
@@ -157,7 +164,7 @@ const SFX: Record<string, [Recipe, SfxSpec]> = {
   br_sexton_postlit: [postLit, S(200, 2, 1.1, 0.9, 10, 2)],
   br_sexton_postout: [postOut, S(200, 2, 0.5, 0.6)],
   br_sexton_hush: [hush, S(60, 3, 0.3, 0.6)],
-  br_sexton_enter: [enter, S(500, 1, 3.4, 1, 0, 3)],
+  br_sexton_enter: [enter, S(500, 1, 4.8, 1, 0, 3)],
   br_sexton_wake: [wake, S(500, 1, 3.4, 1, 0, 3)],
   br_sexton_defeat: [defeat, S(500, 1, 4.2, 1, 0, 3)],
 };
