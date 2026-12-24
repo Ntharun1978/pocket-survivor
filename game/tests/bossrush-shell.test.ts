@@ -98,11 +98,12 @@ function dummyLevel(level: number, trophy: string, hp = 500): BossLevel<DummyAre
 
 const DUMMIES = [dummyLevel(1, 'padhopper'), dummyLevel(2, 'snuffersmercy'), dummyLevel(3, 'gravebell')];
 
+let real: BossLevel<any>[] = [];
 beforeAll(() => {
-  LEVELS.push(...DUMMIES);
+  real = LEVELS.splice(0, LEVELS.length, ...DUMMIES);
 });
 afterAll(() => {
-  for (const d of DUMMIES) LEVELS.splice(LEVELS.indexOf(d), 1);
+  LEVELS.splice(0, LEVELS.length, ...real);
 });
 
 // -------------------------------------------------------------- helpers
@@ -568,11 +569,17 @@ describe('Boss Rush saving', () => {
     }
   });
 
-  it('a v2.0.0 save loads unchanged', () => {
+  it('a v2.0.0 save loads with every value kept', () => {
     const raw = fixture('save-v2.0.0.json');
     store.set(KEY, raw);
-    const s = loadSave();
-    expect(JSON.parse(JSON.stringify(s))).toEqual(JSON.parse(raw));
+    const s = JSON.parse(JSON.stringify(loadSave()));
+    // v2.1.0 added the difficulty level and its records (tests/difficulty-save.test.ts); nothing else may appear
+    for (const m of Object.values(s.modes) as Record<string, unknown>[]) {
+      expect(m.difficulty).toBe(0);
+      delete m.difficulty;
+      delete m.levels;
+    }
+    expect(s).toEqual(JSON.parse(raw));
   });
 
   it('a corrupted save, or a corrupted Boss Rush record, never breaks loading', () => {
@@ -633,7 +640,8 @@ describe('Boss Rush saving', () => {
     brGo(sim);
     play(sim, { immortal: true });
     expect(sim.phase).toBe('victory');
-    foldRun(m, sim);
+    // three dummy levels are not the ten wards: such a clear is kept out of the full-clear records
+    expect(foldRun(m, sim)).toBe(false);
     const rec = brRecord(m);
     expect(rec.checkpoint).toBeNull();
     expect(rec.bosses.dummy1.victories).toBe(1);
@@ -641,7 +649,8 @@ describe('Boss Rush saving', () => {
     expect(rec.bosses.dummy3.victories).toBe(1);
     expect(rec.defeated).toBe(3);
     expect(rec.furthest).toBe(3);
-    expect(rec.fastestClear).toBeCloseTo(sim.time, 5);
+    expect(rec.fastestClear).toBe(0);
+    expect(rec.full).toEqual({ runs: 1, clears: 0 });
     expect(rec.met.sort()).toEqual(['dummy1', 'dummy2', 'dummy3']);
   }, 60_000);
 });

@@ -1,5 +1,6 @@
 // The climb: what arrives, where and when. Progress is the wain's height, not
 // the clock, so the road is a script of encounters the player walks into.
+import { scaled } from '../../sim/difficulty';
 import { EncounterScript, type Encounter } from '../../sim/encounters';
 import type { Pacer } from '../../sim/mode';
 import type { Sim } from '../../sim/sim';
@@ -221,11 +222,12 @@ export class Journey implements Pacer {
     const open = Math.min(1, PRESSURE.open + (1 - PRESSURE.open) * (sim.time / PRESSURE.openFor));
     const event = st.fight === 'coil' ? 0 : st.fight !== '' ? PRESSURE.fight : this.eliteAlive() ? PRESSURE.elite : st.white > 0 ? EVENTS.whiteout.pressure : 1;
     const rate = PRESSURE.base[st.leg] * (1 + PRESSURE.perMin * (st.legT / 60)) * open * (sim.tutorial && sim.time < 25 ? 0.6 : 1) * event;
-    const cap = PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(16, st.legT / 8);
+    // the difficulty level raises how many may be alive and how fast they come (x1 on Normal)
+    const cap = (PRESSURE.cap0 + PRESSURE.capPerLeg * st.leg + Math.min(16, st.legT / 8)) * sim.capMul();
     if (!this.spawning) return void ((sim.gridX = h.x), (sim.gridY = h.y));
     // nothing gathers while the Coil is fought, and nothing saved up before it arrives late
     if (rate <= 0) this.acc = 0;
-    this.acc += rate * dt;
+    this.acc += rate * sim.spawnMul() * dt;
     let alive = 0;
     for (const e of sim.enemies) if (!e.dead) alive++;
     let guard = 0;
@@ -256,7 +258,7 @@ export class Journey implements Pacer {
     const sim = this.sim;
     // a fight keeps the heavy and the subtle kinds away; a whiteout is mostly Rimelings
     const light = st.fight !== '';
-    const open = ARRIVALS.filter((a) => st.wain.u >= a.from && (!light || (a.cost < 1.5 && a.kind !== 'thief')) && (a.max === undefined || this.alive(a.kind) < a.max));
+    const open = ARRIVALS.filter((a) => st.wain.u >= a.from && (!light || (a.cost < 1.5 && a.kind !== 'thief')) && (a.max === undefined || this.alive(a.kind) < scaled(a.max, sim.diff.cap)));
     let total = 0;
     for (const a of open) total += a.weight;
     let r = sim.rng.next() * total;

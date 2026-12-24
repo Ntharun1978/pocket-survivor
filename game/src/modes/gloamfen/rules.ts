@@ -177,8 +177,9 @@ function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d: numbe
         if (e.t2 <= 0) e.state = 0;
       } else moveToward(e, h.x, h.y, e.speed, dt);
       if (!frozen) {
-        e.t -= dt;
-        e.ax -= dt;
+        // a harder level shortens its rests, never the slam's warning
+        e.t -= dt * sim.diff.tempo;
+        e.ax -= dt * sim.diff.tempo;
       }
       if (e.t <= 0 && d < 360 && !frozen) {
         e.t = 3.8;

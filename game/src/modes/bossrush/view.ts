@@ -15,6 +15,9 @@ import type { BossLevel, LevelView } from './contract';
 import { BOSSRUSH, TROPHY } from './data';
 import { br } from './state';
 
+/** How far the fight camera may draw back (share of the ordinary scale). */
+const ZOOM_FAR = 0.74;
+
 const DEFAULT_LIGHT = { tint: hex(P.amber2), scale: 2.3, alpha: 0.42 };
 const DEFAULT_DANGER = { fill: hex(P.danger), hot: hex(P.dangerHot) };
 
@@ -113,6 +116,7 @@ class BossRushView implements ModeView {
   }
 
   private arena(sim: Sim): unknown {
+    if (sim.mode.id !== BOSSRUSH || !sim.ms) return undefined; // the level select: no run yet
     const st = br(sim);
     return st.lastCtx && st.lastCtx.sim === sim && st.level === this.lv ? st.lastCtx.a : undefined;
   }
@@ -154,6 +158,49 @@ class BossRushView implements ModeView {
 
   focus(sim: Sim): [number, number] | null {
     return this.lvView?.focus ? this.lvView.focus(sim) : null;
+  }
+
+  /**
+   * The fight's camera: Wick and the boss in one frame. It leans toward the
+   * boss, draws back when they are far apart, keeps clear of the empty dark
+   * beyond the rim, and never lets Wick near the edge of the screen.
+   */
+  camera(sim: Sim, view: { hw: number; top: number; bot: number }): { x: number; y: number; zoom: number; rate: number } {
+    const h = sim.hero;
+    const f = this.focus(sim);
+    if (f) return { x: f[0], y: f[1], zoom: 0.92, rate: 2.2 };
+    const st = sim.mode.id === BOSSRUSH && sim.ms ? br(sim) : null;
+    const b = sim.boss;
+    if (!st || !b) return { x: h.x, y: h.y, zoom: 1, rate: 3 };
+    const pts = this.lvView?.subjects?.(sim) ?? [[b.x, b.y - b.r * 0.6] as [number, number]];
+    let x0 = h.x;
+    let x1 = h.x;
+    let y0 = h.y;
+    let y1 = h.y;
+    for (const [x, y] of pts) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+    // room for the HUD above and the thumb below
+    const zoom = Math.max(ZOOM_FAR, Math.min(1, (view.hw * 2) / (x1 - x0 + 210), (view.top + view.bot) / (y1 - y0 + 430)));
+    const hw = view.hw / zoom;
+    const top = view.top / zoom;
+    const bot = view.bot / zoom;
+    // the middle of the frame, given that the camera point sits above the screen's middle
+    let x = (x0 + x1) / 2;
+    let y = (y0 + y1) / 2 - (bot - top) / 2 - 40 / zoom;
+    const off = Math.hypot(x, y);
+    const lim = st.arenaR * 0.62;
+    if (off > lim) {
+      x *= lim / off;
+      y *= lim / off;
+    }
+    const mx = hw - 74;
+    x = Math.max(h.x - mx, Math.min(h.x + mx, x));
+    y = Math.max(h.y - (bot - 150), Math.min(h.y + (top - 210), y));
+    return { x, y, zoom, rate: 4.5 };
   }
 
   event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {

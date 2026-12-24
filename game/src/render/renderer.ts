@@ -76,6 +76,8 @@ export class Renderer {
   scale = 1;
   camX = 0;
   camY = 0;
+  /** Extra zoom a mode's camera asks for (always 1 for modes that do not). */
+  private zoom = 1;
   private shakeT = 0;
   private shakeAmp = 0;
   private time = 0;
@@ -287,8 +289,8 @@ export class Renderer {
 
   toScreen(wx: number, wy: number): { x: number; y: number } {
     return {
-      x: this.width / 2 + (wx - this.camX) * this.scale,
-      y: this.height * this.heroAnchorY + (wy - this.camY) * this.scale,
+      x: this.width / 2 + (wx - this.camX) * this.scale * this.zoom,
+      y: this.height * this.heroAnchorY + (wy - this.camY) * this.scale * this.zoom,
     };
   }
 
@@ -299,6 +301,7 @@ export class Renderer {
   reset(sim: Sim): void {
     this.camX = sim.hero.x;
     this.camY = sim.hero.y;
+    this.zoom = 1;
     this.fx.clear();
     this.mv?.reset(sim);
     this.hero.reset();
@@ -464,10 +467,21 @@ export class Renderer {
     const low = this.settings.reducedEffects;
 
     // camera
-    const look = this.mv?.focus?.(sim) ?? null;
-    const k = Math.min(1, dt * (look ? 1.6 : 9));
-    this.camX += ((look ? look[0] : h.x) - this.camX) * k;
-    this.camY += ((look ? look[1] : h.y) - this.camY) * k;
+    const cam = this.mv?.camera
+      ? this.mv.camera(sim, { hw: this.width / 2 / this.scale, top: (this.height * this.heroAnchorY) / this.scale, bot: (this.height * (1 - this.heroAnchorY)) / this.scale })
+      : null;
+    if (cam) {
+      const k = Math.min(1, dt * cam.rate);
+      this.camX += (cam.x - this.camX) * k;
+      this.camY += (cam.y - this.camY) * k;
+      this.zoom += (cam.zoom - this.zoom) * Math.min(1, dt * 2.2);
+    } else {
+      const look = this.mv?.focus?.(sim) ?? null;
+      const k = Math.min(1, dt * (look ? 1.6 : 9));
+      this.camX += ((look ? look[0] : h.x) - this.camX) * k;
+      this.camY += ((look ? look[1] : h.y) - this.camY) * k;
+      this.zoom = 1;
+    }
     let sx = 0;
     let sy = 0;
     if (this.shakeT > 0) {
@@ -477,7 +491,7 @@ export class Renderer {
       sy = (Math.random() * 2 - 1) * a;
       if (this.shakeT <= 0) this.shakeAmp = 0;
     }
-    const s = this.scale;
+    const s = this.scale * this.zoom;
     const ox = this.width / 2 - this.camX * s + sx;
     const oy = this.height * this.heroAnchorY - this.camY * s + sy;
     this.world.scale.set(s);

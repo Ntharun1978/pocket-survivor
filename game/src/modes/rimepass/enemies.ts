@@ -367,7 +367,7 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
         if (!frozen) e.t2 -= dt;
         if (e.t2 <= 0) {
           e.state = 0;
-          e.t = QUENCH.rest;
+          e.t = QUENCH.rest / sim.diff.tempo;
         }
       } else {
         hold(e, dt);
@@ -408,7 +408,8 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
       } else if (e.state === 2) {
         e.nosep = true;
         contact = 0;
-        const sp = frozen ? 0 : STAG.len / STAG.dash;
+        // the charge ends where its mark ends on every difficulty level
+        const sp = frozen ? 0 : STAG.len / STAG.dash / e.pace;
         moveToward(e, e.x + e.ax * 100, e.y + e.ay * 100, sp, dt);
         const cx = roadX(-e.y);
         e.x = Math.max(cx - ROAD.corridor, Math.min(cx + ROAD.corridor, e.x));
@@ -427,7 +428,7 @@ export function behave(sim: Sim, e: Enemy, dt: number, dx: number, dy: number, d
           if (e.beat < STAG.charges) stagMark(sim, e);
           else {
             e.state = 3;
-            e.t2 = STAG.rest;
+            e.t2 = STAG.rest / sim.diff.tempo;
           }
         }
       } else {

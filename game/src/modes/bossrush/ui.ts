@@ -286,9 +286,11 @@ function updateHud(sim: Sim): void {
   if (!hud || !sim.ms) return;
   const st = br(sim);
   const lv = st.level ?? st.order[st.idx];
-  const key = lv ? `${lv.id}:${st.stage}` : '';
+  const entrance = !!st.fight && st.fight.t < st.fight.level.spec.intro + 1;
+  const key = lv ? `${lv.id}:${st.stage}:${entrance}` : '';
   if (key === hud.shown) return;
   hud.shown = key;
+  hud.root.classList.toggle('entrance', entrance);
   if (!lv) {
     hud.ward.textContent = '';
     hud.name.textContent = '';
@@ -461,7 +463,7 @@ export const BOSSRUSH_UI: ModeUi = {
     'Touch anywhere and drag to walk',
     'Your powers strike on their own. Stay close enough to reach the boss.',
     'Every blow that breaks its ward sheds crystals. Gather them to grow.',
-    'Red marks show where danger will land. Step out before it does.',
+    'Marks on the ground show where danger will land. Step out before it does.',
   ],
   resultsTitle: (s) => (s.victory ? 'The wards hold' : 'The descent ends'),
   resultsSub: (s) => {

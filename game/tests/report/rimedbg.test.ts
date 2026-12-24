@@ -14,7 +14,7 @@ describe.skipIf(!process.env.RIME_DBG)('rimepass detail', () => {
     let n = 0;
     for (const starter of starters) {
       for (const seed of seeds) {
-        const sim = new Sim({ mode: 'rimepass', seed });
+        const sim = new Sim({ mode: 'rimepass', seed, difficulty: Number(process.env.DIFF ?? 0) });
         sim.chooseStarter(starter);
         const st = rs(sim);
         const log = (sim.director as any).log as string[];

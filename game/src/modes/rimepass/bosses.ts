@@ -437,13 +437,13 @@ function orbit(c: VC, dt: number, mul = 1): void {
   if (e.stunT > 0 || e.freezeT > 0) return;
   const dr = s.radT - s.rad;
   s.rad += Math.max(-60 * dt, Math.min(60 * dt, dr));
-  s.ang += ((s.dir * COIL.speed * mul) / Math.max(120, s.rad)) * dt;
+  s.ang += ((s.dir * COIL.speed * mul * e.pace) / Math.max(120, s.rad)) * dt;
   const tx = k.cx + Math.cos(s.ang) * s.rad;
   const ty = k.cy + Math.sin(s.ang) * s.rad;
   const dx = tx - e.x;
   const dy = ty - e.y;
   const d = Math.hypot(dx, dy);
-  const step = COIL.speed * 1.8 * dt;
+  const step = COIL.speed * 1.8 * e.pace * dt;
   if (d <= step) {
     e.x = tx;
     e.y = ty;

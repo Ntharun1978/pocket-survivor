@@ -489,10 +489,13 @@ class AbbessView implements LevelView<AbbessArena> {
     }
   }
 
-  focus(sim: Sim): [number, number] | null {
-    // the entrance: frame Wick and the rising Abbess together
+  /** She is tall: keep the candle crown in the frame, not only her hem. */
+  subjects(sim: Sim): [number, number][] {
     const b = sim.boss;
-    if (b && b.kind === BOSS_KIND && b.state === POSE.intro && b.t < AB.intro - 0.4) return [(b.x + sim.hero.x) / 2, (b.y - 80 + sim.hero.y) / 2];
+    return b ? [[b.x, b.y - 150], [b.x, b.y]] : [];
+  }
+
+  focus(_sim: Sim): [number, number] | null {
     if (this.melt && this.melt.t < 2.5) return [this.melt.x, this.melt.y - 60];
     return null;
   }

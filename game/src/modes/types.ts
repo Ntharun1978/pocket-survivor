@@ -81,6 +81,14 @@ export interface ModeView {
   eliteBar?: number;
   /** A point the camera should look at instead of the hero (a closing scene). */
   focus?(sim: Sim): [number, number] | null;
+  /**
+   * Optional: full control of the camera (a boss fight frames Wick and the boss).
+   * `zoom` is relative to the ordinary view (below 1 shows more), `rate` how
+   * quickly it follows (per second). `view` is the ordinary view's extents in
+   * world units (half width, above and below the camera point). Without this
+   * hook the camera follows Wick, or `focus`, at the ordinary zoom.
+   */
+  camera?(sim: Sim, view: { hw: number; top: number; bot: number }): { x: number; y: number; zoom: number; rate: number } | null;
   /** Sprite for one of the mode's own pickups (crystal kind 3 or higher). */
   pickupTex?(g: Gem): string;
   /** How to draw a ground effect of the mode's own kind: sprite, the radius it is drawn for, blend, flames per second. */
@@ -182,6 +190,8 @@ export interface ModeUi {
   clockLate(sim: Sim): boolean;
   /** Extra HUD for this mode (built once per run, updated every frame). */
   hud?: { build(root: HTMLElement): void; update(sim: Sim): void };
+  /** Optional: the mode is balanced at one difficulty; its card offers no level buttons and its screens name none. */
+  oneDifficulty?: boolean;
   /** Optional: the record tiles on the mode card (default: best time, most kills, the final boss). */
   cardStats?(m: ModeSave): { label: string; value: string; won?: boolean }[];
   /**

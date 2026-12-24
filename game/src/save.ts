@@ -1,3 +1,4 @@
+import { DIFFICULTIES, difficultyId } from './sim/difficulty';
 import type { RunSummary } from './sim/sim';
 import type { SkillId } from './sim/types';
 
@@ -10,6 +11,16 @@ export interface Settings {
   reducedEffects: boolean;
   showFps: boolean;
   haptics: boolean;
+}
+
+/** What a mode remembers about one difficulty level. */
+export interface LevelSave {
+  runs: number;
+  victories: number;
+  bestTime: number;
+  bestLevel: number;
+  bestKills: number;
+  fastestWin: number; // seconds, 0 = none yet
 }
 
 /** One mode's records. Every mode has its own; nothing here is shared between modes. */
@@ -41,6 +52,13 @@ export interface ModeSave {
    * EXTRA_MAX characters; absent for modes that have none.
    */
   extra?: Record<string, unknown>;
+  /** The difficulty level chosen on this mode's card (since v2.1.0). */
+  difficulty: number;
+  /**
+   * Records per difficulty level, indexed by level id (since v2.1.0). The fields above stay
+   * the mode's totals and bests over every level; everything played before v2.1.0 was Normal.
+   */
+  levels: LevelSave[];
 }
 
 /** Largest mode-owned record kept (characters of JSON). */
@@ -64,6 +82,10 @@ export function defaultSettings(): Settings {
   return { music: 0.6, sfx: 0.8, shake: true, reducedFlashes: false, reducedEffects: false, showFps: false, haptics: true };
 }
 
+export function defaultLevelSave(): LevelSave {
+  return { runs: 0, victories: 0, bestTime: 0, bestLevel: 0, bestKills: 0, fastestWin: 0 };
+}
+
 export function defaultModeSave(): ModeSave {
   return {
     runs: 0,
@@ -81,6 +103,8 @@ export function defaultModeSave(): ModeSave {
     achievements: [],
     unlocks: [],
     coachDone: false,
+    difficulty: 0,
+    levels: DIFFICULTIES.map(defaultLevelSave),
   };
 }
 
@@ -98,6 +122,7 @@ export function modeSave(s: SaveData, id: string): ModeSave {
   return m;
 }
 
+const LEVEL_NUMS = ['runs', 'victories', 'bestTime', 'bestLevel', 'bestKills', 'fastestWin'] as const;
 const NUMS = ['runs', 'victories', 'bestTime', 'bestLevel', 'bestKills', 'fastestWin', 'eliteKills', 'midBosses', 'finalBosses'] as const;
 
 function clamp01(v: unknown): number {
@@ -158,6 +183,20 @@ function cleanMode(v: unknown): ModeSave {
   const last = p.last as ModeSave['last'] | undefined;
   if (last && typeof last === 'object' && typeof last.time === 'number' && typeof last.level === 'number') {
     d.last = { time: last.time, level: last.level, kills: Number(last.kills) || 0, victory: last.victory === true, starter: typeof last.starter === 'string' ? last.starter : null };
+  }
+  d.difficulty = difficultyId(p.difficulty);
+  if (Array.isArray(p.levels)) {
+    for (let i = 0; i < d.levels.length; i++) {
+      const lv = p.levels[i] as Record<string, unknown> | undefined;
+      if (!lv || typeof lv !== 'object') continue;
+      for (const k of LEVEL_NUMS) {
+        const n = lv[k];
+        if (typeof n === 'number' && Number.isFinite(n) && n >= 0) d.levels[i][k] = n;
+      }
+    }
+  } else {
+    // a record from before difficulty levels: every run in it was played on Normal
+    for (const k of LEVEL_NUMS) d.levels[0][k] = d[k];
   }
   return d;
 }
@@ -234,11 +273,14 @@ export function storeSave(s: SaveData): boolean {
 }
 
 export interface RunRecord {
+  /** The three bests are judged against the record of the level that was played. */
   newBestTime: boolean;
   newBestLevel: boolean;
   newBestKills: boolean;
   fastestWin: boolean;
   firstVictory: boolean;
+  /** First victory on this difficulty level (and not the first of all). */
+  firstVictoryAtLevel: boolean;
   newEvolutions: SkillId[];
   newSecrets: string[];
   newAchievements: string[];
@@ -257,17 +299,23 @@ export interface RunRules {
 /** Folds a finished run into its mode's record and reports what was new. */
 export function recordRun(s: SaveData, r: RunSummary, rules: RunRules): RunRecord {
   const m = modeSave(s, r.mode);
+  const lv = m.levels[difficultyId(r.difficulty)];
   const rec: RunRecord = {
-    newBestTime: r.time > m.bestTime + 0.5 && m.runs > 0,
-    newBestLevel: r.level > m.bestLevel && m.runs > 0,
-    newBestKills: r.kills > m.bestKills && m.runs > 0,
+    newBestTime: r.time > lv.bestTime + 0.5 && lv.runs > 0,
+    newBestLevel: r.level > lv.bestLevel && lv.runs > 0,
+    newBestKills: r.kills > lv.bestKills && lv.runs > 0,
     fastestWin: false,
     firstVictory: false,
+    firstVictoryAtLevel: false,
     newEvolutions: [],
     newSecrets: [],
     newAchievements: [],
     newUnlocks: [],
   };
+  lv.runs++;
+  lv.bestTime = Math.max(lv.bestTime, r.time);
+  lv.bestLevel = Math.max(lv.bestLevel, r.level);
+  lv.bestKills = Math.max(lv.bestKills, r.kills);
   m.runs++;
   m.bestTime = Math.max(m.bestTime, r.time);
   m.bestLevel = Math.max(m.bestLevel, r.level);
@@ -277,11 +325,14 @@ export function recordRun(s: SaveData, r: RunSummary, rules: RunRules): RunRecor
   if (r.bossDefeated) m.finalBosses++;
   if (r.victory) {
     rec.firstVictory = m.victories === 0;
+    rec.firstVictoryAtLevel = lv.victories === 0 && m.victories > 0;
     m.victories++;
-    if (m.fastestWin === 0 || r.time < m.fastestWin) {
-      rec.fastestWin = m.fastestWin !== 0;
-      m.fastestWin = r.time;
+    lv.victories++;
+    if (lv.fastestWin === 0 || r.time < lv.fastestWin) {
+      rec.fastestWin = lv.fastestWin !== 0;
+      lv.fastestWin = r.time;
     }
+    if (m.fastestWin === 0 || r.time < m.fastestWin) m.fastestWin = r.time;
     if (r.starter) m.starterWins[r.starter] = (m.starterWins[r.starter] ?? 0) + 1;
     if (rules.unlockOnVictory && !m.unlocks.includes(rules.unlockOnVictory)) {
       m.unlocks.push(rules.unlockOnVictory);

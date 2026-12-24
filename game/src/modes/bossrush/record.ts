@@ -5,6 +5,7 @@ import type { ModeSave } from '../../save';
 import type { Sim } from '../../sim/sim';
 import type { Hero, RunStats, Wisp } from '../../sim/types';
 import type { PowerState } from './state';
+import { LEVEL_COUNT } from './data';
 import { br, type FightLog } from './state';
 
 export interface BossRecord {
@@ -172,9 +173,11 @@ export function foldRun(m: ModeSave, sim: Sim): boolean {
   const won = sim.phase === 'victory';
   const pair = st.full ? rec.full : rec.select;
   pair.runs++;
-  if (won) {
+  // a build that ends before the tenth ward cannot give a full clear (or its time)
+  const whole = st.order.length === LEVEL_COUNT;
+  if (won && whole) {
     pair.clears++;
     if (st.full && (rec.fastestClear === 0 || sim.time < rec.fastestClear)) rec.fastestClear = sim.time;
   }
-  return st.full;
+  return st.full && (!won || whole);
 }

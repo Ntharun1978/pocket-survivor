@@ -124,7 +124,10 @@ export interface LevelView<A = any> {
   hazardObject?(z: Hazard, p: number, time: number): { tex: string; x: number; y: number; scale: number; rot: number; alpha: number } | null;
   pickupTex?(g: Gem): string;
   event?(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean;
+  /** A place to look at instead of the fight (a defeat scene). Usually null. */
   focus?(sim: Sim): [number, number] | null;
+  /** What the camera keeps in the frame together with Wick (default: the boss). */
+  subjects?(sim: Sim): [number, number][];
   destroy(): void;
 }
 

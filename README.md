@@ -1,9 +1,10 @@
 # Wickwarden
 
-An original one-thumb survival game for Android, with two modes chosen from a mode selection screen (v2.0.0).
+An original one-thumb survival game for Android, with two modes chosen from a mode selection screen (v2.1.0).
 
 - **The Gloamfen.** You are Wick, the last lamplighter: hold the clearing through one long night while the Gloam pours out of the black water, until Noctua, the Hollow Moon, comes down to put your lantern out. A night lasts about 11 to 13 minutes. This is the v1.0.0 game, unchanged.
 - **The Rimepass.** Walk the Emberwain, an iron hearth on legs, up a frozen pass to relight the Skyhearth. The wain only walks while you stand in its ring of warmth; the cold outside it slows, numbs and bites; the ring is as large as the fire is fed. Two gatekeepers hold the road and the Winter Coil is wound around the summit. A climb lasts about 12 to 18 minutes.
+- **Three difficulty levels per mode: Normal, Hard, Brutal.** Picked on the mode card; Hard and Brutal bring more enemies at once, tougher and harder-hitting foes, and elites and bosses that move faster and rest less between attacks (warning times stay the same). Records are kept per level.
 
 - **Download:** [`dist/wickwarden.apk`](dist/wickwarden.apk) (test-signed, personal use only)
 - **Design sheet:** [`DESIGN.md`](DESIGN.md) · **Progress and test log:** [`PROGRESS.md`](PROGRESS.md)
@@ -79,8 +80,9 @@ cd game && npm ci && npm run dev
 | Command (in `game/`) | What it does | Platform |
 |---|---|---|
 | `npm test` | Simulation tests: skills, tiers, enemies, bosses, level-up freeze, saving and the v1 save migration, the mode registry, exact replays of the recorded v1.0.0 nights, and everything in the Rimepass (ring, Heat and Rime, every enemy, elite and boss attack, events, skills, gifts, whole bot climbs) | Node |
-| `RIME_DBG=1 BRIEF=1 SEEDS=1,2,3 npx vitest run tests/report/rimedbg` | Automated player climbs the Rimepass and prints what happened where | Node |
+| `RIME_DBG=1 BRIEF=1 SEEDS=1,2,3 npx vitest run tests/report/rimedbg` | Automated player climbs the Rimepass and prints what happened where; add `DIFF=0\|1\|2` to play at a difficulty level | Node |
 | `BALANCE=1 SEEDS=1,2,3 npx vitest run tests/report --reporter=verbose --silent=false` | Automated player runs whole nights and prints a balance table | Node |
+| `DIFF=1 BALANCE=1 npx vitest run tests/report/balance --disable-console-intercept` | Bot runs of the Gloamfen at a difficulty level (`DIFF=0\|1\|2`), with a balance table | Node |
 | `npm run build:dev` | Bundle with test hooks (`dist-dev/`, never packaged) | — |
 | `node tools/smoke.mjs` | Plays the production bundle with real touch events | headless Chromium |
 | `node tools/shell-check.mjs [dir]` | Mode selection, entering and leaving every mode, pause / Back / background, leaks, a v1.0.0 save arriving | headless Chromium |

@@ -75,12 +75,14 @@ function door(c: Ctx, w: number, h: number, lit: string): void {
   c.closePath();
   c.fillStyle = BR.stone2;
   c.fill();
-  stroke(c, 2.4);
+  stroke(c, Math.min(2.4, w * 0.3));
+  // the frame, thinner on a small door
+  const iw = w - Math.min(5, w * 0.36);
   c.beginPath();
-  c.moveTo(-w + 5, h);
-  c.lineTo(-w + 5, -h + w);
-  c.arc(0, -h + w, w - 5, Math.PI, 0);
-  c.lineTo(w - 5, h);
+  c.moveTo(-iw, h);
+  c.lineTo(-iw, -h + w);
+  c.arc(0, -h + w, iw, Math.PI, 0);
+  c.lineTo(iw, h);
   c.closePath();
   c.fillStyle = BR.stone0;
   c.fill();

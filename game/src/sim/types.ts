@@ -87,6 +87,8 @@ export interface Enemy {
   ay: number;
   face: number;
   seed: number;
+  /** Movement multiplier from the difficulty level (elites and bosses; 1 for everything else). */
+  pace: number;
   age: number;
   elite: boolean;
   boss: boolean;
