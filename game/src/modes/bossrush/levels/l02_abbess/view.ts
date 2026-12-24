@@ -4,6 +4,7 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
 import type { Cull, EnemyArt, ViewCtx } from '../../../types';
+import { arcPath } from '../../arc';
 import type { LevelView, LevelViewDef } from '../../contract';
 import { abbessGround, abbessSprites, abbessVignette } from './art';
 import { AB, ALTAR, BOSS_KIND, CANDLE_KIND, HZ, PEWS, pewCut, SCONCES, type Rect } from './data';
@@ -19,6 +20,17 @@ const WAX_BODY = 0xeab974;
 const WAX_HOT = 0xffe2a4;
 const SMOKE = 0x6d5d55;
 const INK = 0x140a08;
+// Every mark keeps the violet edge that means harm; what fills it says which one it is.
+/** Falling wax: deep tallow amber. */
+const DROP = 0xf0a52c;
+/** Vesper ray: a core of flame orange. */
+const RAY = 0xff6d1c;
+const RAY_HOT = 0xffb27a;
+/** Hot trail: scorched brown under a creeping tongue of pale wax. */
+const SCORCH = 0x5a2c12;
+/** Snuff: candle smoke, grey with violet in it. */
+const FUME = 0x6b6079;
+const FUME_HI = 0xc3b8cf;
 /** Lamp gold: everything that shelters Wick is drawn in it (never a danger). */
 const SHELTER = 0xffd98a;
 
@@ -235,6 +247,28 @@ class AbbessView implements LevelView<AbbessArena> {
       }
     }
 
+    // the seam a run of drops will follow, with a bead where each drop is still to be marked
+    if (a.run) {
+      const { pts, n, t } = a.run;
+      const total = pts.length / 2;
+      const fade = Math.min(1, t * 5) * Math.min(1, Math.max(0, ((total - 1) * AB.dripBeat + AB.dripWarn - t) * 3));
+      for (const [w, col, al] of [
+        [11, INK, 0.4],
+        [6, WAX_EDGE, 0.8],
+        [2.5, WAX_HOT, 0.9],
+      ]) {
+        for (let k = 0; k < total; k++) {
+          if (k === 0) g.moveTo(pts[0], pts[1]);
+          else g.lineTo(pts[k * 2], pts[k * 2 + 1]);
+        }
+        g.stroke({ width: w, color: col, alpha: al * fade, cap: 'round', join: 'round' });
+      }
+      for (let k = n; k < total; k++) {
+        g.circle(pts[k * 2], pts[k * 2 + 1], 11).fill({ color: INK, alpha: 0.5 * fade });
+        g.circle(pts[k * 2], pts[k * 2 + 1], 8).fill({ color: DROP, alpha: fade });
+      }
+    }
+
     // empty stands where no candle burns
     const lit = new Set<number>();
     for (const e of sim.enemies) if (!e.dead && e.kind === CANDLE_KIND) lit.add(e.u);
@@ -329,9 +363,9 @@ class AbbessView implements LevelView<AbbessArena> {
       this.puddle.scale.set(1 + Math.min(1.6, m.t * 0.6), 1 + Math.min(1.2, m.t * 0.45));
       this.puddle.alpha = m.t < 3.4 ? 1 : Math.max(0, 1 - (m.t - 3.4) / 1.5);
       this.crownGlow.visible = m.t < 1.8;
-      this.crownGlow.position.set(m.x, m.y - 160 + m.t * 50);
+      this.crownGlow.position.set(m.x - m.face * 10, m.y - 140 + m.t * 50);
       this.crownGlow.scale.set(2.4 * Math.max(0, 1 - m.t / 1.8));
-      if (m.t < 2.4 && Math.random() < dt * (low ? 8 : 20)) fx.part(at.get('dot'), m.x + (Math.random() - 0.5) * 40, m.y - 150 + m.t * 50, (Math.random() - 0.5) * 20, -50 - Math.random() * 40, 1.6, SMOKE, 1.6, 4, 0.6, 0, false, false);
+      if (m.t < 2.4 && Math.random() < dt * (low ? 8 : 20)) fx.part(at.get('dot'), m.x + (Math.random() - 0.6) * 70, m.y - 130 + m.t * 50, (Math.random() - 0.5) * 20, -50 - Math.random() * 40, 1.6, SMOKE, 1.6, 4, 0.6, 0, false, false);
       if (m.t > 5) {
         this.melt = null;
         this.hideBoss();
@@ -363,7 +397,7 @@ class AbbessView implements LevelView<AbbessArena> {
     const len = Math.hypot(dx, dy);
     if (len < 60) return;
     const G = this.waxG;
-    for (let d = 34; d < len - 16; d += 20) G.circle(e.x + (dx / len) * d, e.y + (dy / len) * d, 3.6).fill({ color: DANGER_HOT, alpha: 0.35 + 0.5 * w });
+    for (let d = 34; d < len - 16; d += 20) G.circle(e.x + (dx / len) * d, e.y + (dy / len) * d, 3.6).fill({ color: RAY_HOT, alpha: 0.45 + 0.5 * w });
   }
 
   /** A lit candle out of the frame: a small flame at the frame's edge, leaning toward it, inside its clock. */
@@ -415,14 +449,14 @@ class AbbessView implements LevelView<AbbessArena> {
       const f = 1 - u;
       const w = AB.rayHalf * 2;
       g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * (0.7 + 0.3 * f), color: DANGER, alpha: 0.55 * f });
-      g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * 0.55 * f, color: DANGER_HOT, alpha: 0.8 * f });
+      g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * 0.55 * f, color: RAY, alpha: 0.95 * f });
       g.moveTo(b.x, b.y).lineTo(b.x2, b.y2).stroke({ width: w * 0.22 * f, color: 0xffffff, alpha: f });
       g.moveTo(b.x, b.y - 64).lineTo(b.x, b.y).stroke({ width: 14 * f, color: DANGER_HOT, alpha: 0.7 * f, cap: 'round' });
       g.circle(b.x2, b.y2, 14 + u * 30).stroke({ width: 5 * f, color: DANGER_HOT, alpha: f });
     }
   }
 
-  drawSpecial(e: Enemy, _sim: Sim, _a: AbbessArena, _dt: number, time: number): boolean {
+  drawSpecial(e: Enemy, sim: Sim, _a: AbbessArena, _dt: number, time: number): boolean {
     if (e.kind !== BOSS_KIND) return false;
     this.drawn = true;
     const s = this.boss;
@@ -455,10 +489,12 @@ class AbbessView implements LevelView<AbbessArena> {
       case POSE.kindle:
         frame = Math.floor(time * 8) % 2 ? 'abbess_kindle' : 'abbess_kindle2';
         hand = Math.min(1, t * 3);
+        face = sim.hero.x >= e.x ? 1 : -1;
         break;
       case POSE.drip:
         frame = Math.floor(time * 6) % 2 ? 'abbess_drip' : 'abbess_drip2';
-        lift += Math.min(1, t * 4) * 8;
+        lift += Math.min(1, t * 4) * 4;
+        face = sim.hero.x >= e.x ? 1 : -1;
         break;
       case POSE.trail:
         frame = 'abbess_trail';
@@ -472,7 +508,7 @@ class AbbessView implements LevelView<AbbessArena> {
       case POSE.snuff:
         frame = Math.floor(time * 10) % 2 ? 'abbess_snuff' : 'abbess_snuff2';
         crown = 1 + Math.min(1, t / AB.snuffWarn) * 0.8;
-        lift += Math.min(1, t) * 10;
+        lift += Math.min(1, t) * 4;
         break;
       default:
         if (Math.abs(e.x - s.x) > 0.05) face = e.x > s.x ? 1 : -1;
@@ -484,22 +520,22 @@ class AbbessView implements LevelView<AbbessArena> {
     s.alpha = alpha;
     // the wax puddle she glides on
     this.puddle.visible = true;
-    this.puddle.position.set(e.x, e.y + 2);
-    this.puddle.scale.set(0.95 * pud, 0.95 * pud);
+    this.puddle.position.set(e.x - face * 34, e.y + 3);
+    this.puddle.scale.set(1.25 * pud, 0.8 * pud);
     this.puddle.alpha = 0.95;
     // crown light
     this.crownGlow.visible = alpha > 0.2;
-    this.crownGlow.position.set(e.x, e.y - lift - 168 * sy);
+    this.crownGlow.position.set(e.x - face * 12, e.y - lift - 146 * sy);
     this.crownGlow.scale.set((1.9 + Math.sin(time * 11) * 0.08) * crown);
     this.crownGlow.alpha = 0.55 * alpha;
     this.handGlow.visible = hand > 0;
     if (hand > 0) {
-      this.handGlow.position.set(e.x, e.y - lift - 172);
-      this.handGlow.scale.set(3.2 * hand * (0.9 + Math.sin(time * 17) * 0.1));
+      this.handGlow.position.set(e.x + face * 90, e.y - lift - 146);
+      this.handGlow.scale.set(2.6 * hand * (0.9 + Math.sin(time * 17) * 0.1));
       this.handGlow.alpha = 0.6;
     }
     // a struck abbess spits hot wax
-    if (e.flash > 0 && this.lastHp !== e.hp) fx.part(at.get('spark'), e.x + (Math.random() - 0.5) * 40, e.y - 80 - Math.random() * 60, (Math.random() - 0.5) * 120, -80, 0.4, WAX, 1.2, 0.3, 2, 300, true);
+    if (e.flash > 0 && this.lastHp !== e.hp) fx.part(at.get('spark'), e.x + (Math.random() - 0.5) * 70, e.y - 60 - Math.random() * 60, (Math.random() - 0.5) * 120, -80, 0.4, WAX, 1.2, 0.3, 2, 300, true);
     this.lastHp = e.hp;
     return true;
   }
@@ -507,12 +543,6 @@ class AbbessView implements LevelView<AbbessArena> {
   endSpecial(): void {
     if (!this.drawn && !this.melt) this.hideBoss();
     this.drawn = false;
-  }
-
-  hazardObject(z: Hazard, p: number) {
-    if (z.kind !== HZ.drip) return null;
-    // a drop of wax falling on the mark
-    return { tex: 'abbess_drop', x: z.x, y: z.y - (1 - p) * 320, scale: 0.9 + p * 0.8, rot: 0, alpha: Math.min(1, p * 2.5) };
   }
 
   drawHazard(g: Graphics, z: Hazard, p: number, time: number): boolean {
@@ -523,42 +553,91 @@ class AbbessView implements LevelView<AbbessArena> {
       return true;
     }
     if (z.kind === HZ.drip) {
-      // a dark seam and a thicker tint under the shared circle, so it holds over pews and flagstones alike
-      g.circle(z.x, z.y, z.r).fill({ color: DANGER, alpha: 0.12 });
-      g.circle(z.x, z.y, z.r).stroke({ width: 7, color: INK, alpha: 0.5 });
-      return false;
+      this.drawDrop(g, z, p, pulse);
+      return true;
     }
     if (z.kind === HZ.trail) {
-      const d = Math.hypot(z.x2 - z.x, z.y2 - z.y) || 1;
-      const nx = (-(z.y2 - z.y) / d) * z.r;
-      const ny = ((z.x2 - z.x) / d) * z.r;
-      g.poly([z.x + nx, z.y + ny, z.x2 + nx, z.y2 + ny, z.x2 - nx, z.y2 - ny, z.x - nx, z.y - ny]);
-      g.fill({ color: DANGER, alpha: 0.1 }).stroke({ width: 6, color: INK, alpha: 0.5 });
-      // wax already seething along it: this lane is hers, and no pew will stop it
-      for (let j = 0; j * 26 < d * p; j++) {
-        const q = (j * 26 + 13) / d;
-        if (q > 1) break;
-        const o = Math.sin(j * 12.9) * 0.72;
-        const b = (time * 1.6 + j * 0.37) % 1;
-        g.circle(z.x + (z.x2 - z.x) * q + nx * o, z.y + (z.y2 - z.y) * q + ny * o, 3 + b * 6).fill({ color: WAX_BODY, alpha: 0.75 * (1 - b) });
-      }
-      return false;
+      this.drawTrail(g, z, p, time, pulse);
+      return true;
     }
     if (z.kind !== HZ.snuff) return false;
-    // the snuff circle closes in like a breath drawn: rings collapse toward her
-    g.circle(z.x, z.y, z.r).fill({ color: DANGER, alpha: 0.12 + p * 0.1 });
-    for (let k = 0; k < 3; k++) {
-      const q = 1 - (((time * 0.9 + k / 3) % 1));
-      g.circle(z.x, z.y, Math.max(2, z.r * q)).stroke({ width: 2, color: DANGER_HOT, alpha: 0.35 * q });
+    // the snuff closes in like a breath drawn: a bank of smoke, its wisps wheeling in toward her
+    g.circle(z.x, z.y, z.r).fill({ color: FUME, alpha: 0.26 + p * 0.12 });
+    g.circle(z.x, z.y, Math.max(1, z.r * p)).fill({ color: INK, alpha: 0.08 + p * 0.08 });
+    for (let k = 0; k < 4; k++) {
+      const q = 1 - ((time * 0.8 + k / 4) % 1);
+      const r = Math.max(3, z.r * q);
+      for (let j = 0; j < 3; j++) {
+        const a0 = k * 1.3 + (j / 3) * Math.PI * 2 + (1 - q) * 2.6;
+        arcPath(g, z.x, z.y, r, a0, a0 + 1.25);
+      }
+      g.stroke({ width: 3 + 6 * q, color: FUME_HI, alpha: 0.42 * Math.min(1, (1 - q) * 4) * Math.min(1, q * 2.5), cap: 'round' });
     }
-    g.circle(z.x, z.y, Math.max(1, z.r * p)).stroke({ width: 1.5, color: DANGER_HOT, alpha: 0.5 });
-    g.circle(z.x, z.y, z.r).stroke({ width: 7, color: INK, alpha: 0.5 });
-    g.circle(z.x, z.y, z.r).stroke({ width: late ? 4 : 3, color: late ? DANGER_HOT : DANGER, alpha: 0.75 + 0.25 * pulse });
+    this.edge(g, z.x, z.y, z.r, late, pulse);
     return true;
   }
 
+  /** The violet rim every round mark of hers keeps. */
+  private edge(g: Graphics, x: number, y: number, r: number, late: boolean, pulse: number): void {
+    g.circle(x, y, r).stroke({ width: 7, color: INK, alpha: 0.55 });
+    g.circle(x, y, r).stroke({ width: late ? 4.5 : 3.5, color: late ? DANGER_HOT : DANGER, alpha: 0.8 + 0.2 * pulse });
+  }
+
+  /** One drop of the run: amber wax spreading to its rim, and the drop itself coming down on it. */
+  private drawDrop(g: Graphics, z: Hazard, p: number, pulse: number): void {
+    const late = p > 0.7;
+    g.circle(z.x, z.y, z.r).fill({ color: INK, alpha: 0.3 });
+    const r = z.r * (0.3 + 0.64 * p);
+    for (let i = 0; i < 20; i++) {
+      const a = (i / 20) * Math.PI * 2;
+      const w = r * (1 + Math.sin(i * 2.7 + z.x) * 0.06 * (1 - p));
+      if (i === 0) g.moveTo(z.x + w, z.y);
+      else g.lineTo(z.x + Math.cos(a) * w, z.y + Math.sin(a) * w);
+    }
+    g.closePath().fill({ color: DROP, alpha: 0.42 + 0.3 * p });
+    this.edge(g, z.x, z.y, z.r, late, pulse);
+    const s = 9 + p * 7;
+    const y = z.y - (1 - p) * 300;
+    g.poly(flamePath(z.x, y - s * 0.4, s + 3, 0, -1)).fill({ color: INK, alpha: 0.8 * Math.min(1, p * 3) });
+    g.poly(flamePath(z.x, y - s * 0.4, s, 0, -1)).fill({ color: WAX_HOT, alpha: Math.min(1, p * 3) });
+    g.circle(z.x - s * 0.22, y - s * 0.2, s * 0.24).fill({ color: 0xffffff, alpha: 0.9 * Math.min(1, p * 3) });
+  }
+
+  /** Where she is about to drag herself: scorched floor, and a tongue of pale wax creeping down it. No pew stops it. */
+  private drawTrail(g: Graphics, z: Hazard, p: number, time: number, pulse: number): void {
+    const late = p > 0.7;
+    const d = Math.hypot(z.x2 - z.x, z.y2 - z.y) || 1;
+    const ux = (z.x2 - z.x) / d;
+    const uy = (z.y2 - z.y) / d;
+    const nx = -uy * z.r;
+    const ny = ux * z.r;
+    const lane = [z.x + nx, z.y + ny, z.x2 + nx, z.y2 + ny, z.x2 - nx, z.y2 - ny, z.x - nx, z.y - ny];
+    g.poly(lane).fill({ color: SCORCH, alpha: 0.62 });
+    // the tongue: three runs side by side, the middle one ahead
+    for (const [o, lead, w] of [
+      [-0.55, 0.86, 0.62],
+      [0.55, 0.8, 0.62],
+      [0, 1, 0.8],
+    ]) {
+      const l = d * p * lead;
+      const x = z.x + nx * o;
+      const y = z.y + ny * o;
+      g.moveTo(x, y).lineTo(x + ux * l, y + uy * l).stroke({ width: z.r * w, color: WAX_BODY, alpha: 0.5, cap: 'round' });
+      g.circle(x + ux * l, y + uy * l, z.r * w * 0.36).fill({ color: WAX_HOT, alpha: 0.9 });
+    }
+    // seething all along it
+    for (let j = 0; j * 26 + 13 < d; j++) {
+      const q = j * 26 + 13;
+      const o = Math.sin(j * 12.9) * 0.72;
+      const b = (time * 1.6 + j * 0.37) % 1;
+      g.circle(z.x + ux * q + nx * o, z.y + uy * q + ny * o, 2.5 + b * 6).stroke({ width: 2, color: WAX, alpha: 0.8 * (1 - b) });
+    }
+    g.poly(lane).stroke({ width: 7, color: INK, alpha: 0.55, join: 'round' });
+    g.poly(lane).stroke({ width: late ? 4 : 3, color: late ? DANGER_HOT : DANGER, alpha: 0.8 + 0.2 * pulse, join: 'round' });
+  }
+
   /**
-   * A Vesper ray on its way: a violet lane that fills from the candle. Where a
+   * A Vesper ray on its way: a violet-edged lane whose core of flame runs out from the candle. Where a
    * pew stops it, the lane breaks on the wood, the pew lights up in lamp gold
    * and the floor behind it stays warm: that is where to stand.
    */
@@ -581,8 +660,11 @@ class AbbessView implements LevelView<AbbessArena> {
         g.poly([z.x2 + nx, z.y2 + ny, z.x2 + ux * d + nx, z.y2 + uy * d + ny, z.x2 + ux * d - nx, z.y2 + uy * d - ny, z.x2 - nx, z.y2 - ny]).fill({ color: SHELTER, alpha: 0.07 });
       }
     }
-    g.poly(quad(1)).fill({ color: DANGER, alpha: 0.18 });
-    g.poly(quad(p)).fill({ color: DANGER, alpha: 0.24 + (late ? 0.12 * pulse : 0) });
+    g.poly(quad(1)).fill({ color: DANGER, alpha: 0.2 });
+    const core = (f: number, w: number, color: number, alpha: number) => g.moveTo(z.x, z.y).lineTo(z.x + dx * f, z.y + dy * f).stroke({ width: w, color, alpha });
+    core(1, z.r * 0.5, RAY, 0.35);
+    core(p, z.r * (0.7 + 0.5 * p), RAY, 0.62 + (late ? 0.2 * pulse : 0));
+    core(p, z.r * 0.22, 0xffe0b0, 0.9);
     for (let d = 30 + ((time * 220) % 46); d < len - 10; d += 46) {
       const cx = z.x + ux * d;
       const cy = z.y + uy * d;
@@ -590,7 +672,7 @@ class AbbessView implements LevelView<AbbessArena> {
         .lineTo(cx + ux * 5, cy + uy * 5)
         .lineTo(cx - ux * 9 - nx * 0.55, cy - uy * 9 - ny * 0.55);
     }
-    g.stroke({ width: 3, color: DANGER_HOT, alpha: 0.6 });
+    g.stroke({ width: 3, color: RAY_HOT, alpha: 0.75 });
     g.poly(quad(1)).stroke({ width: 7, color: INK, alpha: 0.55, join: 'round' });
     g.poly(quad(1)).stroke({ width: late ? 4 : 3, color: late ? DANGER_HOT : DANGER, alpha: 0.8 + 0.2 * pulse, join: 'round' });
     if (!pew) return;
@@ -607,7 +689,7 @@ class AbbessView implements LevelView<AbbessArena> {
     g.stroke({ width: 3, color: SHELTER, alpha: 0.9, cap: 'round' });
   }
 
-  event(ev: SimEvent, _sim: Sim, low: boolean, calm: boolean): boolean {
+  event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {
     const fx = this.ctx.fx;
     const at = this.ctx.atlas;
     const R = this.ctx.renderer;
@@ -633,14 +715,14 @@ class AbbessView implements LevelView<AbbessArena> {
       switch (ev.kind) {
         case HZ.ray:
           this.beams.push({ x: ev.x, y: ev.y, x2: ev.x2, y2: ev.y2, t: 0 });
-          fx.burst(ev.x2, ev.y2, low ? 5 : 14, DANGER_HOT, 220, 0.35, 1.2);
+          fx.burst(ev.x2, ev.y2, low ? 5 : 14, RAY_HOT, 220, 0.35, 1.2);
           // stopped by a pew: gold splinters fly from the wood
           if (pewAt(ev.x2, ev.y2)) fx.burst(ev.x2, ev.y2 - 10, low ? 4 : 10, SHELTER, 170, 0.5, 1.1, 320);
           R.shake(3, 0.15);
           return true;
         case HZ.drip:
           fx.tween(at.get('abbess_splat'), ev.x, ev.y, 0.9, 0xffffff, 1.1, 1.5, 1, 0, 1, false);
-          fx.burst(ev.x, ev.y, low ? 4 : 9, WAX, 160, 0.35, 1.1, 300);
+          fx.burst(ev.x, ev.y, low ? 4 : 9, DROP, 160, 0.35, 1.1, 300);
           return true;
         case HZ.trail: {
           const n = low ? 6 : 14;
@@ -652,7 +734,7 @@ class AbbessView implements LevelView<AbbessArena> {
           return true;
         }
         case HZ.snuff:
-          fx.tween(at.get('ring'), ev.x, ev.y, 0.4, 0x3a2a40, ev.r / 57, 0.2, 0.9, 0, 1);
+          fx.tween(at.get('ring'), ev.x, ev.y, 0.4, FUME, ev.r / 57, 0.2, 0.9, 0, 1);
           fx.ring(ev.x, ev.y, ev.r, DANGER, 0.35);
           R.shake(6, 0.25);
           return true;
@@ -663,8 +745,8 @@ class AbbessView implements LevelView<AbbessArena> {
     if (ev.t !== 'm') return false;
     switch (ev.k) {
       case 'abKindle':
-        // a flame leaps from her raised hands to the sconce
-        this.mover('glow', ev.x, ev.y - 170, ev.a, ev.b - 66, ev.c, FLAME, 120, 0.7, 0.45);
+        // a flame leaps from her raised hand to the sconce
+        this.mover('glow', ev.x + (this.boss.scale.x < 0 ? -90 : 90), ev.y - 146, ev.a, ev.b - 66, ev.c, FLAME, 120, 0.7, 0.45);
         return true;
       case 'abLast':
         // the last seconds of the hymn: a cold flash at the wick
@@ -680,7 +762,7 @@ class AbbessView implements LevelView<AbbessArena> {
         fx.tween(at.get('ring'), ev.x, ev.y - 66, 0.5, DANGER, 0.2, 1.1, 1, 0, 1);
         return true;
       case 'abDrip':
-        fx.burst(ev.x, ev.y - 90, low ? 4 : 10, WAX, 200, 0.4, 1, 400);
+        fx.burst(ev.x + (sim.hero.x >= ev.x ? 80 : -80), ev.y - 60, low ? 4 : 10, DROP, 200, 0.4, 1, 400);
         return true;
       case 'abTrail':
         fx.tween(at.get('glow'), ev.x, ev.y, 0.9, WAX_HOT, 1.5, 3, 0.6, 0, 0.45, 'ground');
@@ -689,11 +771,11 @@ class AbbessView implements LevelView<AbbessArena> {
         R.shake(2, 0.2);
         return true;
       case 'abSnuff':
-        fx.tween(at.get('glow'), ev.x, ev.y - 120, AB.snuffWarn, 0x2a1830, 5, 1, 0, 0.6, 1, false);
+        fx.tween(at.get('glow'), ev.x, ev.y - 95, AB.snuffWarn, 0x2a1830, 5, 1, 0, 0.6, 1, false);
         return true;
       case 'abDrink':
         // the candle's light streams into her open mouth
-        for (let j = 0; j < (low ? 2 : 4); j++) this.mover('glow', ev.x, ev.y - 66, ev.a, ev.b - 130, AB.snuffWarn * (0.7 + j * 0.1), j % 2 ? GOLD : FLAME, 40 + j * 25, 0.55, 0.2);
+        for (let j = 0; j < (low ? 2 : 4); j++) this.mover('glow', ev.x, ev.y - 66, ev.a + (this.boss.scale.x < 0 ? -50 : 50), ev.b - 92, AB.snuffWarn * (0.7 + j * 0.1), j % 2 ? GOLD : FLAME, 40 + j * 25, 0.55, 0.2);
         return true;
       case 'abSnuffed':
         for (let j = 0; j < (low ? 3 : 8); j++) fx.part(at.get('dot'), ev.x, ev.y - 66, (Math.random() - 0.5) * 40, -30 - Math.random() * 50, 1.4, SMOKE, 1.4, 3.2, 1, 0, false, false);

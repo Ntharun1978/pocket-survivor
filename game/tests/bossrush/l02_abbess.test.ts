@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight, type Fight } from '../../src/modes/bossrush/fight';
 import { LEVEL } from '../../src/modes/bossrush/levels/l02_abbess';
 import { AB, BOSS_KIND, CANDLE_KIND, HZ, inPew, pushOutOfPews, SCONCES, WAX_SRC } from '../../src/modes/bossrush/levels/l02_abbess/data';
-import { arenaOf, candles, waxAt } from '../../src/modes/bossrush/levels/l02_abbess/sim';
+import { arenaOf, candles, dripSeam, waxAt } from '../../src/modes/bossrush/levels/l02_abbess/sim';
 import { botInput, greedyPolicy } from '../../src/sim/bot';
 import { registerRules } from '../../src/sim/mode';
 import { distToSegment, HERO_R, Sim } from '../../src/sim/sim';
@@ -306,6 +306,66 @@ describe('the Tallow Abbess: patterns, phases and warnings', () => {
       expect(mn).toBeGreaterThanOrEqual(0.9);
     }
     console.log('[abbess warnings] ' + lines.join(', '));
+  });
+});
+
+describe('the Tallow Abbess: the run of wax drops', () => {
+  it('falls in order, one every 0.15 to 0.2 s, from her to Wick and on past, each with its full warning', () => {
+    let longest = 0;
+    for (const seed of [21, 22, 23, 24]) {
+      const { sim, f } = setup(seed, 'storm', 40);
+      sim.hero.skills.length = 0;
+      const boss = f.ctx.boss!;
+      const seen = new Map<number, { x: number; y: number; t0: number; t1: number }>();
+      let aim: [number, number] = [0, 0];
+      let from: [number, number] = [0, 0];
+      let forced = false;
+      run(sim, 14, (s, out) => ((out.mx = 0), (out.my = 0), s, out), () => forced && seen.size > 0 && !sim.hazards.some((z) => z.kind === HZ.drip) && !arenaOf(sim)!.run, () => {
+        sim.hero.hp = sim.hero.maxHp;
+        if (!forced && f.ctx.brain!.mode === 'idle') {
+          f.ctx.brain!.force('drip');
+          forced = true;
+          aim = [sim.hero.x, sim.hero.y];
+          from = [boss.x, boss.y];
+        }
+        for (const z of sim.hazards) if (z.kind === HZ.drip) {
+          const v = seen.get(z.id);
+          if (v) v.t1 = sim.time;
+          else seen.set(z.id, { x: z.x, y: z.y, t0: sim.time, t1: sim.time });
+        }
+      });
+      const drops = [...seen.values()];
+      longest = Math.max(longest, drops.length);
+      expect(drops.length, `seed ${seed}`).toBeGreaterThanOrEqual(4);
+      for (const d of drops) expect(d.t1 - d.t0).toBeGreaterThanOrEqual(0.95);
+      for (let i = 1; i < drops.length; i++) {
+        const gap = drops[i].t1 - drops[i - 1].t1;
+        expect(gap).toBeGreaterThan(0.14);
+        expect(gap).toBeLessThan(0.21);
+        // neighbours touch: the run is one seam, with no scatter to thread
+        expect(Math.hypot(drops[i].x - drops[i - 1].x, drops[i].y - drops[i - 1].y)).toBeLessThan(AB.dripR * 2 + 26);
+      }
+      // it sets out from her side, meets Wick, and goes on past
+      const away = drops.map((d) => Math.hypot(d.x - from[0], d.y - from[1]));
+      expect(away[0]).toBeLessThan(away[away.length - 1]);
+      expect(Math.min(...drops.map((d) => Math.hypot(d.x - aim[0], d.y - aim[1])))).toBeLessThan(20);
+    }
+    console.log(`[abbess drip] longest run ${longest} drops`);
+  });
+
+  it('keeps every seam inside the chapel, on the target and in one piece, from anywhere', () => {
+    const r = (k: number) => ((Math.sin(k * 12.9898) * 43758.5453) % 1) * 540;
+    for (let k = 1; k < 400; k++) {
+      const [x, y, tx, ty] = [r(k), r(k + 1000), r(k + 2000), r(k + 3000)];
+      if (Math.hypot(x, y) > 540 || Math.hypot(tx, ty) > 550) continue;
+      const pts = dripSeam(x, y, tx, ty, k % 2 ? 1 : -1);
+      let hit = Infinity;
+      for (let i = 0; i < pts.length; i += 2) {
+        expect(Math.hypot(pts[i], pts[i + 1])).toBeLessThan(AB.arenaR);
+        hit = Math.min(hit, Math.hypot(pts[i] - tx, pts[i + 1] - ty));
+      }
+      expect(hit).toBeLessThan(1);
+    }
   });
 });
 

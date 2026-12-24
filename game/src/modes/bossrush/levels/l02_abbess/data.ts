@@ -10,7 +10,7 @@ export const CANDLE_KIND = 'abbess_candle';
 export const HZ = {
   /** A candle's Vesper ray (line candle -> past the hero, stopped by pews). */
   ray: hzBase(2) + 1,
-  /** Wax drip (five small circles). */
+  /** Wax drip (a run of drops falling one after another). */
   drip: hzBase(2) + 2,
   /** Hot trail: the marked path she glides along (a splash of molten wax). */
   trail: hzBase(2) + 3,
@@ -47,11 +47,18 @@ export const AB = {
   rayGrow: 3,
   rayMax: 28,
 
-  dripN: 5,
+  /** Drops up to and on Wick (at most), and past Wick. */
+  dripTo: 4,
+  dripPast: 2,
+  /** Step between neighbouring drops: they touch, so the run is a seam to step over, not a scatter. */
+  dripStep: 90,
+  /** Seconds between one drop and the next. */
+  dripBeat: 0.16,
+  /** How far the seam bows to one side. */
+  dripBow: 46,
   dripR: 46,
   dripWarn: 1.0,
   dripDmg: 14,
-  dripRing: 120,
 
   trailWarn: 1.0,
   trailHalf: 30,

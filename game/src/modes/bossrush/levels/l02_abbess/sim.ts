@@ -24,8 +24,17 @@ export interface Wax {
   life: number;
 }
 
+/** A run of falling drops: the whole seam is known from its first tick (x, y pairs). */
+export interface DripRun {
+  pts: number[];
+  t: number;
+  /** Drops marked so far. */
+  n: number;
+}
+
 export interface AbbessArena {
   wax: Wax[];
+  run: DripRun | null;
   /** Time standing in wax since the last burn tick. */
   waxTick: number;
   /** Wick is wading in wax this tick (the view and the walk read it). */
@@ -146,6 +155,32 @@ export function vesperRay(sim: Sim, e: Enemy): void {
   ev(sim, 'abHymn', e.x, e.y, e.x + (x2 - e.x) * f, e.y + (y2 - e.y) * f, e.beat);
 }
 
+/**
+ * The seam a run of drops follows, as x, y pairs in the order they fall: from
+ * beside her (x, y), bowing to one side, exactly onto (tx, ty), and on past it.
+ */
+export function dripSeam(x: number, y: number, tx: number, ty: number, side: number): number[] {
+  const d = Math.hypot(tx - x, ty - y) || 1;
+  const ux = (tx - x) / d;
+  const uy = (ty - y) / d;
+  // drops before the one on the target; from very far away the run starts part of the way
+  const reach = Math.max(0, d - 62);
+  const m = Math.min(AB.dripTo, Math.round(reach / AB.dripStep));
+  const step = m > 0 ? Math.min(AB.dripStep + 6, reach / m) : AB.dripStep;
+  const out: number[] = [];
+  for (let k = -m; k <= AB.dripPast; k++) {
+    const bow = m > 0 ? Math.sin((k / m) * Math.PI) * AB.dripBow * Math.min(1, m / 4) * side : 0;
+    const px = tx + ux * k * step - uy * bow;
+    const py = ty + uy * k * step + ux * bow;
+    if (Math.hypot(px, py) > AB.arenaR - 24) {
+      if (k > 0) break; // the wall ends it
+      continue;
+    }
+    out.push(px, py);
+  }
+  return out;
+}
+
 const ATTACKS: BossAttack<AbbessS>[] = [
   {
     // Kindle the sisters: three candles catch at the chapel's sconces
@@ -204,26 +239,20 @@ const ATTACKS: BossAttack<AbbessS>[] = [
     },
   },
   {
-    // Wax drip: five small circles around and ahead of Wick
+    // Wax drip: a run of drops from her sleeve to Wick and on past, one after another along a bowed seam
     id: 'drip',
     phases: [1],
     begin(c) {
       const { sim, e } = c;
       const h = sim.hero;
       const a = ARENAS.get(sim)!;
-      const lim = AB.arenaR - 30;
-      const [lx, ly] = clampIn(h.x + a.hvx * 0.45, h.y + a.hvy * 0.45, lim - AB.dripR);
-      const rot = sim.rng.angle();
-      const pts: [number, number][] = [[lx, ly]];
-      for (let k = 0; k < AB.dripN - 1; k++) {
-        const ang = rot + (k / (AB.dripN - 1)) * Math.PI * 2;
-        pts.push(clampIn(lx + Math.cos(ang) * AB.dripRing, ly + Math.sin(ang) * AB.dripRing, lim));
-      }
+      const [lx, ly] = clampIn(h.x + a.hvx * 0.45, h.y + a.hvy * 0.45, AB.arenaR - 30);
       pose(e, POSE.drip);
-      for (const [x, y] of pts) sim.addHazard({ shape: 'circle', x, y, r: AB.dripR, warn: AB.dripWarn, dmg: AB.dripDmg, kind: HZ.drip });
-      ev(sim, 'abDrip', e.x, e.y, lx, ly);
+      a.run = { pts: dripSeam(e.x, e.y, lx, ly, sim.rng.next() < 0.5 ? 1 : -1), t: 0, n: 0 };
+      ev(sim, 'abDrip', e.x, e.y, lx, ly, a.run.pts.length / 2);
     },
-    tick: (_c, _dt, t) => t >= AB.dripWarn + 0.25,
+    // she is done as soon as the whole seam is marked and well on its way (the last drops land as she rests)
+    tick: (c, _dt, t) => t >= AB.dripWarn + 0.25 && t >= ((ARENAS.get(c.sim)!.run?.pts.length ?? 0) / 2 - 1) * AB.dripBeat + AB.dripWarn * 0.5,
   },
   {
     // Hot trail: she glides a marked path and leaves molten wax on it
@@ -351,7 +380,7 @@ function inWaxAt(a: AbbessArena, x: number, y: number, pad: number): boolean {
 
 export const ARENA: BossLevel<AbbessArena>['arena'] = {
   init(sim) {
-    const a: AbbessArena = { wax: [], waxTick: 0, inWax: false, hvx: 0, hvy: 0, lx: sim.hero.x, ly: sim.hero.y };
+    const a: AbbessArena = { wax: [], run: null, waxTick: 0, inWax: false, hvx: 0, hvy: 0, lx: sim.hero.x, ly: sim.hero.y };
     ARENAS.set(sim, a);
     return a;
   },
@@ -372,6 +401,16 @@ export const ARENA: BossLevel<AbbessArena>['arena'] = {
     }
     a.lx = h.x;
     a.ly = h.y;
+    if (a.run) {
+      const r = a.run;
+      const total = r.pts.length / 2;
+      while (r.n < total && r.t >= r.n * AB.dripBeat - 1e-6) {
+        const k = r.n++;
+        sim.addHazard({ shape: 'circle', x: r.pts[k * 2], y: r.pts[k * 2 + 1], r: AB.dripR, warn: AB.dripWarn, dmg: AB.dripDmg, kind: HZ.drip });
+      }
+      r.t += dt;
+      if (r.t > (total - 1) * AB.dripBeat + AB.dripWarn + 0.1) a.run = null;
+    }
     for (let i = a.wax.length - 1; i >= 0; i--) {
       a.wax[i].t += dt;
       if (a.wax[i].t >= a.wax[i].life) a.wax.splice(i, 1);
@@ -407,6 +446,7 @@ export const ARENA: BossLevel<AbbessArena>['arena'] = {
     return 0;
   },
   onDefeat(c) {
+    c.a.run = null;
     c.a.wax.length = 0;
   },
   botScore(c, px, py) {

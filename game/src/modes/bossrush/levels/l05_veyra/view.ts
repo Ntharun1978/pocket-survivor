@@ -34,8 +34,11 @@ const C_INK = 0x0c0720;
 const C_DANGER = VC.danger;
 const C_HOT = VC.dangerHot;
 
-/** The fight camera's farthest view (share of the ordinary scale), as the shell around this view uses it. */
-const FAR = 0.74;
+/** The farthest this fight's camera draws back, as a share of the ordinary scale. */
+const FAR = 0.66;
+
+/** Her shadow under an edge pointer, in screen pixels from its middle (x, y pairs): a gown and a small fan, down-right. */
+const SHADE = [-8, 6, 7, 0, 20, 10, 27, 8, 34, 14, 35, 21, 28, 25, 19, 23, 14, 17];
 
 const ease = (u: number): number => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 
@@ -69,7 +72,12 @@ interface Beam {
   life: number;
   /** A prism beam, or the flash down a shard's lane. */
   prism: boolean;
+  /** Only a thread of light (an image lighting a pane): it harms nothing. */
+  thread?: boolean;
 }
+
+/** Is this line the leg of a path that begins at index `i`? */
+const onLeg = (p: number[], i: number, z: { x: number; y: number; x2: number; y2: number }): boolean => p[i] === z.x && p[i + 1] === z.y && p[i + 2] === z.x2 && p[i + 3] === z.y2;
 
 /** Length of a path given as x, y pairs. */
 const pathLen = (p: number[]): number => {
@@ -80,7 +88,7 @@ const pathLen = (p: number[]): number => {
 
 class VeyraView implements LevelView<VeyraArena> {
   // her images stand on a ring 660 wide
-  readonly zoomFar = 0.66;
+  readonly zoomFar = FAR;
   enemyArt = {};
   private floor = new Graphics();
   private points: Sprite[] = [];
@@ -278,6 +286,19 @@ class VeyraView implements LevelView<VeyraArena> {
         g.star(x, y, 4, 12 + near * 12, 3.5, time * 0.8).fill({ color: 0xffffff, alpha: 0.5 + 0.5 * near });
       }
     }
+    // the kaleidoscope: the pane a lane comes in from is lit, and the pane that turns it lights as the light arrives
+    for (const ln of a.lanes) {
+      if (ln.t >= ln.warn) continue;
+      const p = ln.t / ln.warn;
+      const [ax, ay, bx, by] = ln.pts;
+      const near = Math.max(0, Math.min(1, 1 - (Math.hypot(bx - ax, by - ay) - p * pathLen(ln.pts)) / 300));
+      const va = this.panes[ln.panes[0]];
+      const vb = this.panes[ln.panes[1]];
+      va.lit.alpha = Math.max(va.lit.alpha, 0.85);
+      vb.lit.alpha = Math.max(vb.lit.alpha, 0.35 + 0.65 * near);
+      g.star(bx, by, 4, 13 + near * 13, 4, time * 0.8).fill({ color: 0xffffff, alpha: 0.6 + 0.4 * near });
+      g.circle(bx, by, 17 + near * 10).stroke({ width: 3, color: C_LILAC, alpha: 0.5 + 0.5 * near });
+    }
     // blinks: a ribbon of light behind every image, all alike
     const b = a.blink;
     if (b) {
@@ -315,7 +336,12 @@ class VeyraView implements LevelView<VeyraArena> {
         ag.moveTo(bm.pts[0], bm.pts[1]);
         for (let j = 2; j < bm.pts.length; j += 2) ag.lineTo(bm.pts[j], bm.pts[j + 1]);
       };
-      if (bm.prism) {
+      if (bm.thread) {
+        path();
+        ag.stroke({ width: 7 * f, color: C_LILAC, alpha: 0.5 * f });
+        path();
+        ag.stroke({ width: 2.5 * f, color: 0xffffff, alpha: 0.9 * f });
+      } else if (bm.prism) {
         ag.moveTo(bm.pts[0], bm.pts[1] - 110).lineTo(bm.pts[0], bm.pts[1]).stroke({ width: 14 * f, color: C_CYAN, alpha: 0.8 * f });
         path();
         ag.stroke({ width: V.prismHalf * 2 + 10 * f, color: C_VIOLET, alpha: 0.45 * f, join: 'round' });
@@ -325,9 +351,9 @@ class VeyraView implements LevelView<VeyraArena> {
         ag.stroke({ width: 9 * f + 2, color: 0xffffff, alpha: f, join: 'round' });
       } else {
         path();
-        ag.stroke({ width: V.shardHalf * 2 * (0.5 + 0.5 * f), color: C_DANGER, alpha: 0.4 * f });
+        ag.stroke({ width: V.shardHalf * 2 * (0.5 + 0.5 * f), color: C_DANGER, alpha: 0.4 * f, join: 'round' });
         path();
-        ag.stroke({ width: 7 * f, color: C_SILVER, alpha: 0.9 * f });
+        ag.stroke({ width: 7 * f, color: C_SILVER, alpha: 0.9 * f, join: 'round' });
       }
     }
 
@@ -336,6 +362,8 @@ class VeyraView implements LevelView<VeyraArena> {
       const sl = this.sliders[i];
       sl.t += dt;
       const k = sl.t / sl.life;
+      sl.s.visible = k >= 0;
+      if (k < 0) continue;
       if (k >= 1) {
         sl.s.destroy();
         this.sliders.splice(i, 1);
@@ -528,7 +556,22 @@ class VeyraView implements LevelView<VeyraArena> {
 
   drawHazard(g: Graphics, z: Hazard, p: number, time: number): boolean {
     const late = p > 0.7;
-    if (z.kind === HZ.shard || z.kind === HZ.kaleido) {
+    if (z.kind === HZ.kaleido) {
+      // one lane with a bend in it: the fill comes in from the first pane, turns at the second and runs on
+      const ln = this.sim ? arenaOf(this.sim)?.lanes.find((v) => onLeg(v.pts, 0, z) || onLeg(v.pts, 2, z)) : undefined;
+      let q = p;
+      let from = 0;
+      if (ln) {
+        const l0 = Math.hypot(ln.pts[2] - ln.pts[0], ln.pts[3] - ln.pts[1]);
+        const all = pathLen(ln.pts);
+        const second = !onLeg(ln.pts, 0, z);
+        from = second ? l0 : 0;
+        q = Math.max(0, Math.min(1, (p * all - from) / (second ? all - l0 : l0)));
+      }
+      this.lane(g, z.x, z.y, z.x2, z.y2, z.r, q, late, time, from);
+      return true;
+    }
+    if (z.kind === HZ.shard) {
       this.lane(g, z.x, z.y, z.x2, z.y2, z.r, p, late, time);
       // the shard, hovering where it will be thrown from, pointing down its line
       const dx = z.x2 - z.x;
@@ -574,7 +617,11 @@ class VeyraView implements LevelView<VeyraArena> {
     return false;
   }
 
-  /** An image out of the frame: a little silver pane at the frame's edge. Every image gets the same one. */
+  /**
+   * An image out of the frame: a little silver pane at the frame's edge, the
+   * same for every image, except that hers casts her shadow, down and to the
+   * right as it falls from her on the floor.
+   */
   private pointer(g: Graphics, cull: Cull, e: Enemy): void {
     const o = this.ctx.renderer.toScreen(0, 0);
     const k = 1 / (this.ctx.renderer.toScreen(1, 0).x - o.x); // world units in one screen pixel
@@ -584,11 +631,16 @@ class VeyraView implements LevelView<VeyraArena> {
     const y1 = cull.camY + (cull.bot - 70);
     const ty = e.y - 50;
     if (e.x > x0 - 16 && e.x < x1 + 16 && ty > y0 + 90 * k && ty < y1 + 20) return;
-    const x = Math.max(x0 + 20 * k, Math.min(x1 - 20 * k, e.x));
+    // (a little farther in on the right, for every image alike: there is room there for a shadow to fall)
+    const x = Math.max(x0 + 20 * k, Math.min(x1 - 36 * k, e.x));
     const y = Math.max(y0 + 185 * k, Math.min(y1 - 60 * k, ty));
     const d = Math.hypot(e.x - x, ty - y) || 1;
     const ux = (e.x - x) / d;
     const uy = (ty - y) / d;
+    if (e.kind === BOSS_KIND) {
+      const s = SHADE.map((v, i) => (i % 2 ? y : x) + v * k);
+      g.poly(s).stroke({ width: 2 * k, color: C_LILAC, alpha: 0.3, join: 'round' }).fill({ color: 0x030109, alpha: 0.85 });
+    }
     g.poly([x + ux * 17 * k, y + uy * 17 * k, x - uy * 10 * k, y + ux * 10 * k, x - ux * 10 * k, y - uy * 10 * k, x + uy * 10 * k, y - ux * 10 * k])
       .fill({ color: 0x35206e, alpha: 0.95 })
       .stroke({ width: 2.5 * k, color: C_SILVER, alpha: 0.95, join: 'round' });
@@ -645,13 +697,13 @@ class VeyraView implements LevelView<VeyraArena> {
     fx.burst(x, y - 30, low ? 4 : 12, 0xffffff, 200 * spread, 0.35, 1.2);
   }
 
-  private slide(x1: number, y1: number, x2: number, y2: number, life: number): void {
+  private slide(x1: number, y1: number, x2: number, y2: number, life: number, delay = 0): void {
     const s = new Sprite(this.ctx.atlas.get('veyra_shard'));
     s.anchor.set(0.5);
     s.rotation = Math.atan2(y2 - y1, x2 - x1);
     s.scale.set(1.3);
     this.ctx.layers.shots.addChild(s);
-    this.sliders.push({ s, x1, y1, x2, y2, t: 0, life });
+    this.sliders.push({ s, x1, y1, x2, y2, t: -delay, life });
   }
 
   event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {
@@ -696,6 +748,12 @@ class VeyraView implements LevelView<VeyraArena> {
         case 'v5_kaleido':
           fx.tween(at.get('ring'), 0, 0, 0.6, C_LILAC, 1, V.kalR / 57, 0.9, 0, 0.5);
           break;
+        case 'v5_kalShot': {
+          // the image throws its light on the pane behind it
+          const pn = a?.panes[ev.a];
+          if (pn) this.beams.push({ pts: [ev.x, ev.y - 60, pn.x, pn.y - 40], t: 0, life: 0.35, prism: false, thread: true });
+          break;
+        }
         case 'v5_crack':
           // a reflection cracks and falls apart: damage spent on nothing
           this.shatter(ev.x, ev.y, 16, low);
@@ -730,8 +788,19 @@ class VeyraView implements LevelView<VeyraArena> {
     }
     if (ev.t === 'hazardHit') {
       switch (ev.kind) {
+        case HZ.kaleido: {
+          // one shard of light runs in to the pane, off it, and on to the rim
+          const ln = a?.lanes.find((v) => onLeg(v.pts, 0, ev));
+          if (ln) {
+            const q = ln.pts;
+            this.slide(q[0], q[1], q[2], q[3], 0.1);
+            this.slide(q[2], q[3], q[4], q[5], 0.12, 0.1);
+            this.beams.push({ pts: q.slice(), t: 0, life: 0.3, prism: false });
+            this.shatter(q[2], q[3], 4, low, 0.35);
+          }
+          return true;
+        }
         case HZ.shard:
-        case HZ.kaleido:
           this.slide(ev.x, ev.y, ev.x2, ev.y2, 0.16);
           this.beams.push({ pts: [ev.x, ev.y, ev.x2, ev.y2], t: 0, life: 0.26, prism: false });
           return true;

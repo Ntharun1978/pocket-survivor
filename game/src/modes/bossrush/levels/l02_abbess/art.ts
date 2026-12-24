@@ -93,6 +93,29 @@ function drip(c: Ctx, x: number, y: number, l: number, w: number, col = C.wax, h
 
 // ------------------------------------------------------------- the Abbess
 
+/** Her own colours: old tallow, candle smoke and flame (warmer and dirtier than anything else in the chapel). */
+const T = {
+  hi: '#fff0b4',
+  lit: '#f7d679',
+  mid: '#e3aa45',
+  low: '#b06c22',
+  deep: '#71400f',
+  smoke: '#5a4131',
+  smoke2: '#7b5a41',
+  soot: '#2b1c14',
+  black: '#160d09',
+  lining: '#e0651c',
+  ember: '#ff8a26',
+};
+
+const tallow = (c: Ctx, y0: number, y1: number): CanvasGradient =>
+  linear(c, 0, y0, 0, y1, [
+    [0, T.hi],
+    [0.3, T.lit],
+    [0.7, T.mid],
+    [1, T.low],
+  ]);
+
 export type Pose = 'fold' | 'up' | 'out' | 'lean' | 'wide';
 
 interface AbOpts {
@@ -101,336 +124,431 @@ interface AbOpts {
   f: number;
   /** Mouth open (drinking light). */
   mouth?: boolean;
-  /** Flames on the crown, 0 (out) .. 1. */
+  /** Flames on her back, 0 (out) .. 1. */
   crown?: number;
   /** How far she has melted, 0..1 (defeat). */
   melt?: number;
 }
 
-/** The wax hem flowing out into a puddle. */
-function hem(c: Ctx, f: number, melt: number): void {
-  const rx = 50 + melt * 30;
-  const ry = 13 + melt * 6;
+/** What she has already lost: a long puddle dragged out behind her. */
+function train(c: Ctx, f: number, melt: number): void {
+  const w = [0, 1.5, -1.2][f % 3];
+  const s = 1 + melt * 0.12;
+  c.save();
+  c.scale(s, 1 + melt * 0.3);
   c.beginPath();
-  const n = 18;
-  for (let i = 0; i <= n; i++) {
-    const a = (i / n) * TAU;
-    const wob = 1 + Math.sin(a * 5 + f * 2.1) * 0.06 + Math.sin(a * 3 - f * 1.3) * 0.05;
-    const x = Math.cos(a) * rx * wob;
-    const y = -3 + Math.sin(a) * ry * wob;
-    if (i === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
-  }
+  c.moveTo(48, -3);
+  c.bezierCurveTo(50 + w, 9, 22, 12, 4, 9);
+  c.bezierCurveTo(-14, 7, -22, 14 + w, -44, 11);
+  c.bezierCurveTo(-62, 9, -70, 12, -86, 7 - w);
+  c.bezierCurveTo(-102, 6, -112, 2, -104, -2);
+  c.bezierCurveTo(-96, -7, -86, -4 + w, -76, -9);
+  c.bezierCurveTo(-60, -18, -40, -14, -20, -16);
+  c.bezierCurveTo(10, -18, 46, -16, 48, -3);
   c.closePath();
-  c.fillStyle = radial(c, 0, -4, 4, rx, [
-    [0, C.wax],
-    [0.6, C.wax2],
-    [1, C.wax3],
+  c.fillStyle = linear(c, 48, 0, -104, 0, [
+    [0, T.lit],
+    [0.5, T.mid],
+    [1, T.low],
   ]);
   c.fill();
-  ink(c, 1.4);
-  // glossy rim
+  ink(c, 1.6);
   c.beginPath();
-  c.ellipse(-rx * 0.35, -6, rx * 0.3, ry * 0.28, -0.1, 0, TAU);
-  c.fillStyle = withAlpha(C.waxHi, 0.6);
+  c.ellipse(-58, 2, 20, 2.6, 0.04, 0, TAU);
+  c.ellipse(20, 3, 13, 2.4, -0.05, 0, TAU);
+  c.fillStyle = withAlpha(T.hi, 0.75);
   c.fill();
+  // beads left farther back
+  for (const [x, y, r] of [
+    [-100, 9, 3.4],
+    [-72, 15, 2.6],
+  ]) {
+    c.beginPath();
+    c.ellipse(x, y, r * 1.5, r, 0, 0, TAU);
+    c.fillStyle = T.mid;
+    c.fill();
+    ink(c, 1);
+  }
+  c.restore();
 }
 
-/** Sleeve + wax hand from shoulder (sx, sy) to hand (hx, hy). */
-function arm(c: Ctx, sx: number, sy: number, hx: number, hy: number, flameIn: number): void {
+/** A heavy sleeve from (sx, sy) and a hand of long wax fingers at (hx, hy); `run` is how far the wax hangs from the cuff. */
+function arm(c: Ctx, sx: number, sy: number, hx: number, hy: number, flameIn: number, run: number, f: number): void {
   const dx = hx - sx;
   const dy = hy - sy;
   const l = Math.hypot(dx, dy) || 1;
-  const nx = -dy / l;
-  const ny = dx / l;
-  // sleeve: wide bell toward the wrist
-  const wx = sx + dx * 0.82;
-  const wy = sy + dy * 0.82;
+  const ux = dx / l;
+  const uy = dy / l;
+  const nx = -uy;
+  const ny = ux;
+  const wx = sx + dx * 0.8;
+  const wy = sy + dy * 0.8;
+  // the sleeve hangs from the arm: its lower edge sags, whichever way she reaches
   c.beginPath();
-  c.moveTo(sx + nx * 7, sy + ny * 7);
-  c.quadraticCurveTo(sx + dx * 0.5 + nx * 10, sy + dy * 0.5 + ny * 10, wx + nx * 11, wy + ny * 11);
-  c.lineTo(wx - nx * 11, wy - ny * 11);
-  c.quadraticCurveTo(sx + dx * 0.5 - nx * 8, sy + dy * 0.5 - ny * 8, sx - nx * 7, sy - ny * 7);
+  c.moveTo(sx - 3, sy - 8);
+  c.quadraticCurveTo((sx + wx) / 2, (sy + wy) / 2 - 9, wx - ux * 1, wy - 7);
+  c.lineTo(wx + ux * 3, wy + 4);
+  c.quadraticCurveTo(wx + ux * 2, wy + 15, wx - ux * 5, wy + 25);
+  c.quadraticCurveTo((sx + wx) / 2, (sy + wy) / 2 + 17, sx + 2, sy + 11);
   c.closePath();
-  c.fillStyle = C.habit2;
-  c.fill();
-  ink(c);
-  // cuff of wax
-  c.beginPath();
-  c.ellipse(wx, wy, 11, 4, Math.atan2(dy, dx) + Math.PI / 2, 0, TAU);
-  c.fillStyle = C.wax2;
-  c.fill();
-  ink(c, 1.1);
-  // hand
-  circle(c, hx, hy, 5.6);
-  c.fillStyle = C.wax;
-  c.fill();
-  ink(c, 1.2);
-  if (flameIn > 0) flame(c, hx, hy - 4, 1.3 * flameIn, 1, 0.8);
-}
-
-function crownCandles(c: Ctx, f: number, lit: number, melt: number): void {
-  // iron circlet
-  const y0 = -150 + melt * 40;
-  const xs: [number, number][] = [
-    [-17, 13],
-    [-9, 18],
-    [0, 23],
-    [9, 18],
-    [17, 13],
-  ];
-  for (let i = 0; i < xs.length; i++) {
-    const [x, h0] = xs[i];
-    const h = h0 * (1 - melt * 0.8);
-    const yb = y0 + Math.abs(x) * 0.25;
-    c.beginPath();
-    c.rect(x - 3.2, yb - h, 6.4, h);
-    c.fillStyle = linear(c, x - 3, 0, x + 3, 0, [
-      [0, C.wax2],
-      [0.4, C.waxHi],
-      [1, C.wax3],
-    ]);
-    c.fill();
-    ink(c, 1.1);
-    // a drip down each candle
-    if (h > 6) drip(c, x + (i % 2 ? 1.5 : -1.5), yb - h + 1, h * 0.45, 2.2);
-    // wick
-    c.beginPath();
-    c.moveTo(x, yb - h);
-    c.lineTo(x, yb - h - 2.5);
-    c.lineWidth = 1.2;
-    c.strokeStyle = C.out;
-    c.stroke();
-    if (lit > 0) flame(c, x, yb - h - 2, 0.75 * lit, (f + i) % 3, 0.5);
-  }
-  c.beginPath();
-  c.moveTo(-21, y0 + 5);
-  c.quadraticCurveTo(0, y0 + 9, 21, y0 + 5);
-  c.lineTo(21, y0 + 1);
-  c.quadraticCurveTo(0, y0 + 5, -21, y0 + 1);
-  c.closePath();
-  c.fillStyle = linear(c, 0, y0, 0, y0 + 9, [
-    [0, C.gold],
-    [1, C.gold2],
-  ]);
-  c.fill();
-  ink(c, 1.2);
-}
-
-export function drawAbbess(c: Ctx, o: AbOpts): void {
-  const melt = o.melt ?? 0;
-  const lit = o.crown ?? 1;
-  const f = o.f;
-  const sway = [0, 1.6, -1.2][f % 3];
-  c.save();
-  hem(c, f, melt);
-  // melting: she slumps into her puddle, wider and lower
-  c.scale(1 + melt * 0.35, 1 - melt * 0.62);
-  const sq = 1;
-
-  // shadowy back of the veil (silhouette behind the shoulders)
-  c.beginPath();
-  c.moveTo(-14 + sway, -150);
-  c.bezierCurveTo(-40 + sway, -120, -44, -70, -40, -22);
-  c.lineTo(40, -22);
-  c.bezierCurveTo(44, -70, 40 + sway, -120, 14 + sway, -150);
-  c.closePath();
-  c.fillStyle = C.veil;
-  c.fill();
-  ink(c);
-
-  // the habit: a tall flared bell, melting into the hem
-  const lean = o.pose === 'lean' ? 10 : 0;
-  c.beginPath();
-  c.moveTo(-46 * (1 + melt * 0.3), -4);
-  c.bezierCurveTo(-40, -40 * sq, -30 + lean * 0.4, -80 * sq, -20 + lean, -106 * sq);
-  c.lineTo(20 + lean, -106 * sq);
-  c.bezierCurveTo(30 + lean * 0.4, -80 * sq, 40, -40 * sq, 46 * (1 + melt * 0.3), -4);
-  // ragged waxen foot of the robe
-  for (let i = 0; i <= 10; i++) {
-    const x = 46 - (i / 10) * 92;
-    const y = -4 + Math.sin(i * 1.9 + f * 1.7) * 3 - (i % 2) * 4;
-    c.lineTo(x * (1 + melt * 0.3), y);
-  }
-  c.closePath();
-  c.fillStyle = linear(c, -40, 0, 40, 0, [
-    [0, C.habitDark],
-    [0.35, C.habit2],
-    [0.6, C.habit],
-    [1, C.habitDark],
+  c.fillStyle = linear(c, 0, wy - 12, 0, wy + 24, [
+    [0, T.smoke2],
+    [1, T.soot],
   ]);
   c.fill();
   ink(c);
-  // folds
-  c.lineWidth = 1.2;
-  c.strokeStyle = withAlpha(C.habitDark, 0.9);
-  for (const fx of [-26, -14, 14, 27]) {
-    c.beginPath();
-    c.moveTo(fx * 0.55 + lean * 0.6, -92 * sq);
-    c.quadraticCurveTo(fx * 0.9 + sway, -50 * sq, fx * 1.25, -10);
-    c.stroke();
-  }
-  // scapular: the long front panel
+  // flame-coloured lining in the mouth of the sleeve
   c.beginPath();
-  c.moveTo(-9 + lean, -104 * sq);
-  c.lineTo(9 + lean, -104 * sq);
-  c.lineTo(12, -10);
-  c.lineTo(-12, -10);
+  c.moveTo(wx - ux * 1, wy - 6);
+  c.quadraticCurveTo(wx + ux * 8, wy + 5, wx - ux * 5, wy + 24);
+  c.quadraticCurveTo(wx - ux * 6, wy + 8, wx - ux * 1, wy - 6);
   c.closePath();
-  c.fillStyle = linear(c, 0, -100, 0, 0, [
-    [0, C.scap],
-    [1, '#4e1d24'],
-  ]);
-  c.fill();
-  ink(c, 1.2);
-  // a golden sacred-heart sigil, a lantern of wax on her breast
-  glow(c, lean * 0.8, -76 * sq, 14, C.flame2, 0.35);
-  c.beginPath();
-  c.moveTo(lean * 0.8, -68 * sq);
-  c.bezierCurveTo(lean * 0.8 - 8, -74 * sq, lean * 0.8 - 5, -83 * sq, lean * 0.8, -78 * sq);
-  c.bezierCurveTo(lean * 0.8 + 5, -83 * sq, lean * 0.8 + 8, -74 * sq, lean * 0.8, -68 * sq);
-  c.fillStyle = C.gold;
+  c.fillStyle = T.lining;
   c.fill();
   ink(c, 1);
-
-  // wax hem rising up the robe: the bottom of her has already melted (soft lobes, drips running down)
-  {
-    const L = -47;
-    const n = 7;
+  // the wrist, then the hand: a palm and three drooping fingers
+  c.lineCap = 'round';
+  for (const [w, col] of [
+    [8.4, C.out],
+    [5.6, T.mid],
+  ] as [number, string][]) {
     c.beginPath();
-    c.moveTo(L, -2);
-    let px = L;
-    let py = -16;
-    c.lineTo(px, py);
-    for (let i = 1; i <= n; i++) {
-      const x = L + (i / n) * 94;
-      const y = -15 - Math.sin(i * 2.3 + f * 1.4) * 4 - (i % 3 === 1 ? 5 : 0);
-      c.quadraticCurveTo((px + x) / 2, py - 9 - (i % 2) * 3, x, y);
-      px = x;
-      py = y;
+    c.moveTo(wx + ux * 2, wy + uy * 2);
+    c.lineTo(hx - ux * 2, hy - uy * 2);
+    c.lineWidth = w;
+    c.strokeStyle = col;
+    c.stroke();
+  }
+  for (const pass of [0, 1]) {
+    for (const [k, len] of [
+      [-0.6, 9],
+      [0.1, 12],
+      [0.8, 8],
+    ]) {
+      const a = Math.atan2(uy, ux) + k * 0.55;
+      c.beginPath();
+      c.moveTo(hx, hy);
+      c.quadraticCurveTo(hx + Math.cos(a) * len * 0.7, hy + Math.sin(a) * len * 0.7, hx + Math.cos(a) * len, hy + Math.sin(a) * len + 3);
+      c.lineWidth = pass ? 3 : 5.2;
+      c.strokeStyle = pass ? T.lit : C.out;
+      c.stroke();
     }
-    c.lineTo(-L, -2);
+  }
+  circle(c, hx - ux * 2, hy - uy * 2, 5.4);
+  c.fillStyle = T.lit;
+  c.fill();
+  ink(c, 1.2);
+  if (run > 0) {
+    drip(c, wx - nx * 1 + 1, wy + 10, run * (1 + (f % 3) * 0.12), 4.4, T.mid, T.hi);
+    drip(c, wx - 6, wy + 17, run * 0.55 * (1.2 - (f % 3) * 0.1), 3.4, T.mid, T.hi);
+    drip(c, hx + 3, hy + 3, run * 0.75, 3, T.lit, T.hi);
+  }
+  if (flameIn > 0) flame(c, hx + ux * 4, hy + uy * 4 - 5, 1.5 * flameIn, f, 0.8);
+}
+
+/** The candles that have rooted in her back: no two the same height, all leaning, one already out. */
+function backCandles(c: Ctx, f: number, lit: number, melt: number): void {
+  const row: [number, number, number, number, number][] = [
+    // x, y of the root, height, lean, thickness
+    [-43, -98, 10, -0.62, 7],
+    [-29, -115, 24, -0.4, 7.5],
+    [-12, -124, 36, -0.16, 9],
+    [5, -124, 11, 0.3, 8.5],
+    [17, -118, 25, 0.36, 7],
+  ];
+  for (let i = 0; i < row.length; i++) {
+    const [x, y, h0, lean, w] = row[i];
+    const h = h0 * (1 - melt * 0.7);
+    const out = i === 3;
+    c.save();
+    c.translate(x, y);
+    c.rotate(lean);
+    c.beginPath();
+    c.moveTo(-w / 2 - 1.5, 5);
+    c.lineTo(-w / 2, -h + 2);
+    // a rim melted down on one side
+    c.quadraticCurveTo(-w / 4, -h - 2, w / 2, -h + 3);
+    c.lineTo(w / 2 + 1.5, 5);
     c.closePath();
-    c.fillStyle = linear(c, 0, -30, 0, 0, [
-      [0, C.wax],
-      [1, C.wax3],
+    c.fillStyle = linear(c, -w / 2, 0, w / 2, 0, [
+      [0, T.mid],
+      [0.35, T.hi],
+      [1, T.low],
     ]);
     c.fill();
-    ink(c, 1.2);
+    ink(c, 1.3);
+    drip(c, w / 2 - 1.5, -h + 3, h * 0.5 + 2, 3, T.lit, T.hi);
     c.beginPath();
-    c.ellipse(-20, -14, 12, 3, -0.1, 0, TAU);
-    c.fillStyle = withAlpha(C.waxHi, 0.55);
-    c.fill();
+    c.moveTo(-0.5, -h);
+    c.lineTo(-0.2, -h - 3);
+    c.lineWidth = 1.4;
+    c.strokeStyle = C.out;
+    c.stroke();
+    c.restore();
+    // flames stand upright, whatever the candle does; the stub only smokes
+    const tx = x + Math.sin(lean) * (h + 2);
+    const ty = y - Math.cos(lean) * (h + 2);
+    if (out) {
+      c.beginPath();
+      c.moveTo(tx, ty - 2);
+      c.bezierCurveTo(tx + 7, ty - 9, tx - 6, ty - 15, tx + 2 + (f - 1) * 2, ty - 24);
+      c.lineWidth = 2.2;
+      c.strokeStyle = 'rgba(150,130,118,0.55)';
+      c.stroke();
+    } else if (lit > 0) flame(c, tx, ty - 1, (0.72 + (i % 3) * 0.17) * lit, (f + i) % 3, 0.5);
   }
+}
 
-  // arms
-  const sh = -96 * sq;
-  const hands: Record<Pose, [number, number, number, number]> = {
-    fold: [-7, -74, 7, -74],
-    up: [-34, -158, 34, -158],
-    out: [-56, -78, 56, -78],
-    lean: [-30 + lean, -50, 36 + lean, -64],
-    wide: [-58, -118, 58, -118],
-  };
-  const [lx, ly, rx, ry] = hands[o.pose];
-  const fl = o.pose === 'up' ? 1 : o.pose === 'out' ? 0.6 : 0;
-  if (o.pose === 'fold') {
-    arm(c, -18 + lean, sh, lx, ly * sq, 0);
-    arm(c, 18 + lean, sh, rx, ry * sq, 0);
-    // a small candle held in prayer
-    c.beginPath();
-    c.rect(-3, -92 * sq, 6, 14);
-    c.fillStyle = C.waxHi;
-    c.fill();
-    ink(c, 1);
-    flame(c, 0, -93 * sq, 0.8, f, 0.6);
-  } else {
-    arm(c, -18 + lean, sh, lx, ly * sq, fl);
-    arm(c, 18 + lean, sh, rx, ry * sq, fl);
-  }
-
-  // wimple: the white hood around the face, dripping onto the habit
-  const hx = lean * 1.3 + sway * 0.4;
-  const hy = -128 * sq;
+/** Her head, sunk forward from the hump: a sagging face, one eye still open, the other drowned in wax. */
+function face(c: Ctx, hx: number, hy: number, tilt: number, mouth: boolean, f: number, melt: number): void {
+  c.save();
+  c.translate(hx, hy);
+  c.rotate(tilt);
+  // the cowl
   c.beginPath();
-  c.moveTo(hx - 22, hy + 24);
-  c.bezierCurveTo(hx - 27, hy + 8, hx - 24, hy - 21, hx, hy - 23);
-  c.bezierCurveTo(hx + 24, hy - 21, hx + 27, hy + 8, hx + 22, hy + 24);
-  c.quadraticCurveTo(hx, hy + 31, hx - 22, hy + 24);
+  c.moveTo(-28, 16);
+  c.bezierCurveTo(-32, -10, -20, -27, 1, -27);
+  c.bezierCurveTo(15, -27, 23, -17, 22, -6);
+  c.bezierCurveTo(16, -13, 9, -13, 5, -8);
+  c.bezierCurveTo(-3, 4, -3, 16, -4, 26);
+  c.quadraticCurveTo(-18, 27, -28, 16);
   c.closePath();
-  c.fillStyle = radial(c, hx - 6, hy - 8, 2, 34, [
-    [0, '#fbf6ea'],
-    [0.6, '#e9dfc8'],
-    [1, '#c9b892'],
+  c.fillStyle = linear(c, 0, -27, 0, 26, [
+    [0, T.smoke2],
+    [1, T.soot],
   ]);
   c.fill();
   ink(c);
-  // the opening the face looks out of
+  // the edge of an old linen wimple, yellow with smoke
   c.beginPath();
-  c.ellipse(hx, hy + 1, 15, 17.5, 0, 0, TAU);
-  c.fillStyle = '#b39a70';
+  c.moveTo(20, -9);
+  c.bezierCurveTo(14, -16, 6, -15, 2, -8);
+  c.bezierCurveTo(-6, 4, -6, 15, -7, 25);
+  c.lineWidth = 7;
+  c.strokeStyle = C.out;
+  c.stroke();
+  c.lineWidth = 4.4;
+  c.strokeStyle = '#d9c39a';
+  c.stroke();
+  // the face: long, lopsided, the jaw running
+  c.beginPath();
+  c.moveTo(3, -10);
+  c.bezierCurveTo(10, -16, 21, -13, 22, -4);
+  c.bezierCurveTo(22, 0, 26, 3, 27, 6); // the nose, drooping
+  c.bezierCurveTo(26, 9, 22, 8, 21, 9);
+  c.bezierCurveTo(23, 14, 21, 21, 15, 24);
+  c.bezierCurveTo(9, 27, 1, 24, -2, 16);
+  c.bezierCurveTo(-5, 7, -3, -4, 3, -10);
+  c.closePath();
+  c.fillStyle = linear(c, 0, -14, 4, 26, [
+    [0, T.hi],
+    [0.45, T.lit],
+    [1, T.mid],
+  ]);
   c.fill();
-  // the drips running off the wimple, down the dark habit (her signature)
-  const drips: [number, number, number][] = [
-    [-17, 14, 3],
-    [-8, 34, 3.6],
-    [6, 11, 2.8],
-    [16, 27, 3.4],
-  ];
-  for (const [x, l, w] of drips) drip(c, hx + x, hy + 25 + (Math.abs(x) > 16 ? -3 : 1), l * (1 + melt * 1.4) * (1 + ((f + Math.round(x)) % 3) * 0.05), w);
-  // the face, an oval of pale wax
+  ink(c, 1.5);
+  // the open eye: a heavy lid over an ember
+  glow(c, 15, -1, 9, T.ember, 0.75);
   c.beginPath();
-  c.ellipse(hx, hy + 1.5, 12.5, 15, 0, 0, TAU);
-  c.fillStyle = radial(c, hx - 3, hy - 3, 1, 16, [
-    [0, '#fff4dc'],
-    [0.7, '#f1d9a6'],
-    [1, '#d9b67a'],
+  c.ellipse(15, -0.5, 4.2, 3.1, 0.15, 0, TAU);
+  c.fillStyle = T.black;
+  c.fill();
+  circle(c, 15.6, 0, 1.9);
+  c.fillStyle = C.eye;
+  c.fill();
+  c.beginPath();
+  c.moveTo(9.5, -1.5);
+  c.quadraticCurveTo(15, -7, 20.5, -1);
+  c.lineWidth = 2;
+  c.strokeStyle = T.deep;
+  c.stroke();
+  // the near side of the face has run: wax down over where the other eye was
+  c.beginPath();
+  c.moveTo(-1, -13);
+  c.bezierCurveTo(4, -15, 9, -12, 8, -5);
+  c.bezierCurveTo(7, 3, 9, 9, 7, 15 + (f % 3));
+  c.bezierCurveTo(6, 19, 2, 19, 1.5, 15);
+  c.bezierCurveTo(1, 9, -1, 12, -2.5, 20);
+  c.bezierCurveTo(-4, 24, -8, 22, -7, 17);
+  c.bezierCurveTo(-7, 5, -6, -6, -1, -13);
+  c.closePath();
+  c.fillStyle = tallow(c, -14, 26);
+  c.fill();
+  ink(c, 1.1);
+  // mouth: a slack seam, or open and drinking
+  if (mouth) {
+    c.beginPath();
+    c.ellipse(16, 15, 4.2, 6, 0.1, 0, TAU);
+    c.fillStyle = '#2a0c08';
+    c.fill();
+    ink(c, 1);
+    glow(c, 17, 15, 11, T.ember, 0.95);
+  } else {
+    c.beginPath();
+    c.moveTo(11, 15.5);
+    c.quadraticCurveTo(16, 12.5, 20.5, 15.5);
+    c.lineWidth = 1.7;
+    c.strokeStyle = T.deep;
+    c.stroke();
+  }
+  // the chin drips
+  drip(c, 15, 22, (9 + (f % 3) * 1.6) * (1 + melt), 4, T.lit, T.hi);
+  drip(c, 8, 23, 5, 3, T.mid, T.hi);
+  c.restore();
+}
+
+/**
+ * The Abbess, seen from the side and facing right: bent double under the
+ * candles that have rooted in her back, her head sunk forward, one side of
+ * her running away into a long puddle behind. Nothing in her is symmetrical.
+ */
+export function drawAbbess(c: Ctx, o: AbOpts): void {
+  const melt = o.melt ?? 0;
+  const lit = (o.crown ?? 1) * (1 - melt);
+  const f = o.f;
+  const sway = [0, 1.4, -1.1][f % 3];
+  c.save();
+  train(c, f, melt);
+  // melting: she slumps into her puddle, wider and lower
+  c.scale(1 + melt * 0.3, 1 - melt * 0.64);
+  const lean = o.pose === 'lean' ? 12 : o.pose === 'wide' ? -5 : 0;
+
+  type Hands = [number, number, number, number]; // back hand, front hand
+  const hands: Record<Pose, Hands> = {
+    fold: [-36, -42, 55, -58],
+    up: [4, -48, 88, -132],
+    out: [2, -44, 90, -66],
+    lean: [-50, -62, 74, -38],
+    wide: [-66, -88, 90, -118],
+  };
+  const [bx, by, fx, fy] = hands[o.pose];
+
+  // the arm on the far side
+  if (o.pose === 'wide' || o.pose === 'lean' || o.pose === 'fold') arm(c, -20 + lean * 0.5, -92, bx, by, 0, o.pose === 'fold' ? 9 : 5, f);
+
+  // the habit: one great hunched curve from the head, over the back, away into the train
+  c.beginPath();
+  c.moveTo(33, -4);
+  c.bezierCurveTo(27, -24, 23 + lean * 0.4, -46, 29 + lean, -76);
+  c.bezierCurveTo(36 + lean, -96, 30 + lean, -116, 10 + lean * 0.6 + sway * 0.4, -124);
+  c.bezierCurveTo(-18 + lean * 0.4 + sway * 0.4, -131, -46, -110, -52, -78);
+  c.bezierCurveTo(-57, -48, -62, -26, -88, -4);
+  for (let i = 0; i <= 8; i++) c.lineTo(-88 + (i / 8) * 121, -3 + (i % 2) * 5 + Math.sin(i * 2.1 + f * 1.8) * 2);
+  c.closePath();
+  c.fillStyle = linear(c, -70, 0, 36, 0, [
+    [0, T.soot],
+    [0.45, T.smoke],
+    [0.75, T.smoke2],
+    [1, T.soot],
+  ]);
+  c.fill();
+  ink(c, 1.9);
+  // folds that all fall the same way, back into the train
+  c.lineWidth = 1.7;
+  c.strokeStyle = withAlpha(T.black, 0.7);
+  for (const [x0, x1] of [
+    [-34, -66],
+    [-16, -40],
+    [3, -14],
+    [17, 11],
+  ]) {
+    c.beginPath();
+    c.moveTo(x0 + lean * 0.5, -82);
+    c.quadraticCurveTo(x0 - 3 + sway, -40, x1, -12);
+    c.stroke();
+  }
+  // a torn front edge, lined with flame orange
+  c.beginPath();
+  c.moveTo(29 + lean, -76);
+  c.bezierCurveTo(23 + lean * 0.4, -46, 27, -24, 33, -4);
+  c.lineTo(20, -5);
+  c.bezierCurveTo(17, -26, 16 + lean * 0.4, -48, 22 + lean, -76);
+  c.closePath();
+  c.fillStyle = linear(c, 0, -76, 0, 0, [
+    [0, '#8a3a12'],
+    [1, T.lining],
   ]);
   c.fill();
   ink(c, 1.2);
-  // the dark veil band over the brow
-  c.beginPath();
-  c.moveTo(hx - 30, hy + 8);
-  c.bezierCurveTo(hx - 30, hy - 32, hx + 30, hy - 32, hx + 30, hy + 8);
-  c.bezierCurveTo(hx + 22, hy - 16, hx - 22, hy - 16, hx - 30, hy + 8);
-  c.closePath();
-  c.fillStyle = C.veil;
-  c.fill();
-  ink(c, 1.2);
-  // eyes: two embers behind closed lids
-  for (const s of [-1, 1]) {
-    glow(c, hx + s * 4.6, hy + 1, 7, C.flame2, 0.5);
-    c.beginPath();
-    c.moveTo(hx + s * 7.5, hy + 0.5);
-    c.quadraticCurveTo(hx + s * 4.6, hy + 3.2, hx + s * 1.8, hy + 0.5);
-    c.quadraticCurveTo(hx + s * 4.6, hy + 1.2, hx + s * 7.5, hy + 0.5);
-    c.fillStyle = C.eye;
-    c.fill();
-    c.lineWidth = 0.9;
-    c.strokeStyle = '#7a3c14';
-    c.stroke();
-  }
-  // a single tear of wax
-  drip(c, hx - 5.5, hy + 3.5, 5, 1.6, C.wax2);
-  // mouth: a seam, or open and drinking
-  if (o.mouth) {
-    c.beginPath();
-    c.ellipse(hx, hy + 8.5, 3.2, 3.6, 0, 0, TAU);
-    c.fillStyle = '#2a0c08';
-    c.fill();
-    glow(c, hx, hy + 8.5, 6, C.flame, 0.7);
-  } else {
-    c.beginPath();
-    c.moveTo(hx - 3, hy + 8.5);
-    c.quadraticCurveTo(hx, hy + 9.5, hx + 3, hy + 8.5);
-    c.lineWidth = 1;
-    c.strokeStyle = '#8a5a32';
-    c.stroke();
-  }
+
+  // the wax that has run down from the candles: a heavy cape over the hump, longest at the back
   c.save();
-  c.translate(hx, 0);
-  crownCandles(c, f, lit * (1 - melt), melt * 0.5);
+  c.translate(lean * 0.5 + sway * 0.4, 0);
+  const lobes: [number, number][] = [
+    [-52, -30],
+    [-41, -58],
+    [-31, -22],
+    [-21, -66],
+    [-10, -47],
+    [0, -80],
+    [9, -68],
+    [18, -92],
+  ];
+  c.beginPath();
+  c.moveTo(24, -110);
+  c.bezierCurveTo(8, -134, -26, -134, -44, -106);
+  c.bezierCurveTo(-55, -86, -58, -62, -58, -42);
+  for (let i = 0; i < lobes.length; i++) {
+    const [x, y0] = lobes[i];
+    const y = y0 + ((f + i) % 3) * 1.6;
+    const next = i + 1 < lobes.length ? lobes[i + 1][0] : 26;
+    // down into a bead and back up to the crotch between two runs
+    c.bezierCurveTo(x - 5, y + 9, x + 5, y + 9, x + 4, y - 4);
+    c.quadraticCurveTo(x + 4, -84 - i * 2, (x + next) / 2, -88 - i * 2);
+    c.quadraticCurveTo(next - 5, -86 - i * 2, next - 5, (i + 1 < lobes.length ? lobes[i + 1][1] : -100) - 4);
+  }
+  c.closePath();
+  c.fillStyle = tallow(c, -130, -20);
+  c.fill();
+  ink(c, 1.6);
+  // wet light along the top of it
+  c.beginPath();
+  c.moveTo(-46, -84);
+  c.quadraticCurveTo(-40, -108, -20, -118);
+  c.lineWidth = 3.6;
+  c.lineCap = 'round';
+  c.strokeStyle = withAlpha('#fffbe0', 0.75);
+  c.stroke();
+  backCandles(c, f, lit, melt);
   c.restore();
+
+  // wax climbing the hem: her foot is already part of the puddle
+  c.beginPath();
+  c.moveTo(-92, -2);
+  c.bezierCurveTo(-72, -20, -58, -30, -48, -16);
+  c.bezierCurveTo(-38, -26, -28, -20, -20, -12);
+  c.bezierCurveTo(-8, -24, 6, -18, 12, -10);
+  c.bezierCurveTo(22, -22, 38, -14, 40, 0);
+  c.quadraticCurveTo(-20, 8, -92, -2);
+  c.closePath();
+  c.fillStyle = tallow(c, -28, 6);
+  c.fill();
+  ink(c, 1.4);
+
+  // a raised arm passes behind her face
+  const raised = o.pose === 'up' || o.pose === 'wide';
+  if (raised) arm(c, 16 + lean, -80, fx, fy, o.pose === 'up' ? 1.1 : 0, 9, f);
+
+  // head
+  const up = o.pose === 'wide' || o.pose === 'up';
+  face(c, 36 + lean + (up ? 1 : 0), -98 + (o.pose === 'lean' ? 10 : 0) + sway * 0.6 - (up ? 5 : 0), up ? -0.32 : o.pose === 'lean' ? 0.24 : 0.12, !!o.mouth, f, melt);
+
+  // the near arm
+  if (o.pose === 'up' || o.pose === 'out') arm(c, -2, -84, bx + 40, by - 8, 0, 6, f);
+  if (!raised) arm(c, 14 + lean, o.pose === 'out' ? -72 : -82, fx, fy, 0, o.pose === 'out' ? 26 : 8, f);
+  if (o.pose === 'fold') {
+    // a stub of candle cupped in her palm
+    c.beginPath();
+    c.moveTo(57, -62);
+    c.lineTo(58.5, -73);
+    c.lineTo(65, -72);
+    c.lineTo(64, -60);
+    c.closePath();
+    c.fillStyle = T.lit;
+    c.fill();
+    ink(c, 1.1);
+    if (lit > 0) flame(c, 62, -74, 0.95 * lit, f, 0.7);
+  }
   c.restore();
 }
 
@@ -710,21 +828,6 @@ function drawStain(c: Ctx): void {
   }
 }
 
-/** A wax drop falling on a marked spot. */
-function drawDrop(c: Ctx): void {
-  c.beginPath();
-  c.moveTo(0, -14);
-  c.bezierCurveTo(5, -4, 8, 2, 0, 8);
-  c.bezierCurveTo(-8, 2, -5, -4, 0, -14);
-  c.fillStyle = linear(c, -6, 0, 6, 0, [
-    [0, C.wax3],
-    [0.4, C.waxHi],
-    [1, C.wax2],
-  ]);
-  c.fill();
-  ink(c, 1.2);
-}
-
 /** A splash of wax left where a drip lands. */
 function drawSplat(c: Ctx): void {
   const r = seeded(31);
@@ -762,26 +865,26 @@ function drawPuddle(c: Ctx): void {
   c.beginPath();
   c.ellipse(0, 0, 60, 18, 0, 0, TAU);
   c.fillStyle = radial(c, 0, 0, 4, 60, [
-    [0, C.wax],
-    [0.7, C.wax2],
-    [1, C.wax3],
+    [0, T.lit],
+    [0.7, T.mid],
+    [1, T.low],
   ]);
   c.fill();
   ink(c, 1.4);
   c.beginPath();
   c.ellipse(-16, -4, 18, 4, 0, 0, TAU);
-  c.fillStyle = withAlpha(C.waxHi, 0.6);
+  c.fillStyle = withAlpha(T.hi, 0.6);
   c.fill();
 }
 
-/** The level select's picture: her veiled wax face and the crown of candles, close up. */
+/** The level select's picture: the bent head, the running face and the leaning candles on her back. */
 function drawPortrait(c: Ctx): void {
   c.save();
   c.beginPath();
   c.rect(-75, -75, 150, 150);
   c.clip();
-  c.translate(0, 236);
-  c.scale(1.62, 1.62);
+  c.translate(-24, 165);
+  c.scale(1.36, 1.36);
   drawAbbess(c, { pose: 'fold', f: 0 });
   c.restore();
 }
@@ -790,7 +893,7 @@ function drawPortrait(c: Ctx): void {
 
 export function abbessSprites(): Record<string, SpriteDef> {
   const out: Record<string, SpriteDef> = {};
-  const boss = (o: AbOpts): SpriteDef => ({ w: 150, h: 210, ax: 0.5, ay: 0.88, flash: true, draw: (c) => drawAbbess(c, o) });
+  const boss = (o: AbOpts): SpriteDef => ({ w: 240, h: 210, ax: 0.5, ay: 0.88, flash: true, draw: (c) => drawAbbess(c, o) });
   out.abbess_portrait = { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: drawPortrait };
   for (let f = 0; f < 3; f++) out['abbess_glide_' + 'abc'[f]] = boss({ pose: 'fold', f });
   out.abbess_kindle = boss({ pose: 'up', f: 1 });
@@ -800,16 +903,15 @@ export function abbessSprites(): Record<string, SpriteDef> {
   out.abbess_trail = boss({ pose: 'lean', f: 1 });
   out.abbess_snuff = boss({ pose: 'wide', f: 0, mouth: true });
   out.abbess_snuff2 = boss({ pose: 'wide', f: 2, mouth: true, crown: 1 });
-  out.abbess_melt_a = { w: 150, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'wide', f: 0, melt: 0.25, crown: 0.6 }) };
-  out.abbess_melt_b = { w: 170, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'out', f: 1, melt: 0.55, crown: 0.2 }) };
-  out.abbess_melt_c = { w: 190, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'fold', f: 2, melt: 0.85, crown: 0 }) };
+  out.abbess_melt_a = { w: 300, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'wide', f: 0, melt: 0.25, crown: 0.6 }) };
+  out.abbess_melt_b = { w: 300, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'out', f: 1, melt: 0.55, crown: 0.2 }) };
+  out.abbess_melt_c = { w: 300, h: 210, ax: 0.5, ay: 0.88, draw: (c) => drawAbbess(c, { pose: 'fold', f: 2, melt: 0.85, crown: 0 }) };
   for (let f = 0; f < 3; f++) out['abbess_candle_' + 'abc'[f]] = { w: 44, h: 92, ax: 0.5, ay: 0.86, flash: true, shadow: 14, draw: (c) => drawCandle(c, f, true) };
   out.abbess_stand = { w: 40, h: 50, ax: 0.5, ay: 0.8, shadow: 12, draw: (c) => drawCandle(c, 0, false) };
   for (const w of PEW_WIDTHS) out['abbess_pew_' + w] = { w: w + 16, h: 60, ax: 0.5, ay: 0.85, draw: (c) => drawPew(c, w, w) };
   out.abbess_altar = { w: 250, h: 120, ax: 0.5, ay: 0.78, draw: drawAltar };
   out.abbess_pillar = { w: 48, h: 116, ax: 0.5, ay: 0.92, draw: drawPillar };
   out.abbess_stain = { w: 120, h: 120, ax: 0.5, ay: 0.5, draw: drawStain };
-  out.abbess_drop = { w: 20, h: 26, ax: 0.5, ay: 0.6, draw: drawDrop };
   out.abbess_splat = { w: 66, h: 40, ax: 0.5, ay: 0.5, draw: drawSplat };
   out.abbess_note = { w: 16, h: 22, ax: 0.5, ay: 0.5, draw: drawNote };
   out.abbess_puddle = { w: 126, h: 40, ax: 0.5, ay: 0.5, draw: drawPuddle };
