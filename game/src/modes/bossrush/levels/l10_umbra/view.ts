@@ -19,7 +19,7 @@ import { arcPath } from '../../arc';
 import type { LevelView, LevelViewDef } from '../../contract';
 import { U, umbraGroundTile, umbraSprites, umbraVignette, WARD_COL } from './art';
 import { ARENA_R, BEAM, HANDS, HZ, LAMP, LIGHTS, MIRROR, RING, SNUFF } from './data';
-import type { UmbraArena } from './sim';
+import { leadsInto, nearestLead, type UmbraArena } from './sim';
 
 const hx = (s: string): number => parseInt(s.slice(1), 16);
 const C = {
@@ -130,8 +130,12 @@ class UmbraView implements LevelView<UmbraArena> {
   private laneSign: Sprite[] = [];
   /** Stand-ins for the doors of lanes that start out of sight. */
   private laneDoor: Sprite[] = [];
-  /** 0..1: how far it has thinned because Wick is behind it. */
+  /** 0..1: how far it has thinned because Wick, a relight ring or a mark is behind it. */
   private hides = 0;
+  /** How large it stands; it eases between phases. */
+  private size = 1;
+  /** Wick's outline in the place he must stand in for Lights Out. */
+  private stand = new Container();
   // the puppet
   private body = new Container();
   private flip = new Container();
@@ -143,7 +147,7 @@ class UmbraView implements LevelView<UmbraArena> {
   private cloak: Sprite;
   private headC = new Container();
   private head: Sprite;
-  private eyes: Sprite;
+  private face: Sprite;
   private flame: Sprite;
   private staff = new Container();
   private pole: Sprite;
@@ -152,7 +156,7 @@ class UmbraView implements LevelView<UmbraArena> {
   /** It lying flat: the shadow it rises from, and folds back into. */
   private flat: Sprite;
   private flatAura: Sprite;
-  private flatEyes: Sprite;
+  private flatFace: Sprite;
   private p: Pose = rest();
   private want: Pose = rest();
   private hitK = 0;
@@ -297,7 +301,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.staffArm = sp('umbra_arm_a');
     this.cloak = sp('umbra_cloak00');
     this.head = sp('umbra_head');
-    this.eyes = sp('umbra_eyes');
+    this.face = sp('umbra_face');
     this.flame = sp('umbra_flame0', true);
     this.pole = sp('umbra_staff');
     this.lantern = sp('umbra_lantern');
@@ -306,17 +310,17 @@ class UmbraView implements LevelView<UmbraArena> {
     this.lanternGlow.position.set(39, -86);
     this.staff.addChild(this.pole, this.lanternGlow, this.lantern);
     this.flame.position.set(-69, -113);
-    this.eyes.position.set(7, -26);
-    this.headC.addChild(this.flame, this.head, this.eyes);
+    this.face.position.set(5, -15);
+    this.headC.addChild(this.flame, this.head, this.face);
     for (let i = 0; i < 10; i++) this.halo.push(sp('umbra_sign' + i));
     this.flip.addChild(this.aura, this.freeArm, this.cloak, this.headC, this.staffArm, this.staff);
     this.body.addChild(this.shadow, ...this.halo, this.flip);
     L.ents.addChild(this.body);
     this.flat = sp('umbra_sil');
     this.flatAura = sp('umbra_aura', true);
-    this.flatEyes = sp('umbra_eyes');
+    this.flatFace = sp('umbra_face');
     for (let i = 0; i < 4; i++) this.beacon.push(sp('umbra_shaft', true, C.amber2));
-    this.front.addChild(this.flatAura, this.flat, this.flatEyes, ...this.beacon);
+    this.front.addChild(this.flatAura, this.flat, this.flatFace, ...this.beacon);
     for (let i = 0; i < 6; i++) {
       this.laneSign.push(sp('umbra_sign0'));
       this.laneDoor.push(sp('umbra_door0'));
@@ -325,6 +329,17 @@ class UmbraView implements LevelView<UmbraArena> {
     L.top.addChildAt(this.beyond, 1);
     L.top.addChildAt(this.front, 2);
     L.top.addChild(this.overG, ...this.laneDoor, ...this.laneSign);
+    for (const [n, x, y] of [
+      ['hero_cloak', 0, -5],
+      ['hero_head', 0.5, -27],
+      ['hero_staff', 10.5, -15],
+    ] as [string, number, number][]) {
+      const q = sp(n, true, C.amber2);
+      q.position.set(x, y);
+      this.stand.addChild(q);
+    }
+    this.stand.visible = false;
+    L.top.addChild(this.stand);
     // --- the dawn
     this.wash = sp('umbra_pool', true, C.dawn);
     for (let i = 0; i < 6; i++) this.shafts.push(sp('umbra_shaft', true, i ? 0xffc27a : 0xffdca6));
@@ -482,7 +497,9 @@ class UmbraView implements LevelView<UmbraArena> {
     this.wallOn.fill(1);
     for (const w of this.watchers) w.on = 0;
     this.body.visible = false;
-    this.flat.visible = this.flatAura.visible = this.flatEyes.visible = false;
+    this.flat.visible = this.flatAura.visible = this.flatFace.visible = this.stand.visible = false;
+    this.size = 1;
+    this.hides = 0;
     this.wash.visible = false;
     for (const s of [...this.shafts, ...this.laneSign, ...this.laneDoor, ...this.beacon]) s.visible = false;
   }
@@ -680,7 +697,7 @@ class UmbraView implements LevelView<UmbraArena> {
       }
       return;
     }
-    const w = Math.max(w1, this.w[3] * 0.7) * (1 - this.lo);
+    const w = Math.max(w1, this.w[3] * 0.7) * (1 - this.lo) * (a.pin > 0 ? 0 : 1);
     if (!b || w < 0.05 || a.defeat >= 0) return;
     for (let k = 1; k < 24; k++) {
       const t = k / 24;
@@ -694,16 +711,7 @@ class UmbraView implements LevelView<UmbraArena> {
     const time = this.time;
     const T = this.deadT;
     const lo = this.lo;
-    let near = -1;
-    let bd = Infinity;
-    for (let i = 0; i < 4; i++) {
-      const l = a.lamps[i];
-      const d = Math.hypot(l.x - sim.hero.x, l.y - sim.hero.y);
-      if (l.lit && d < bd) {
-        bd = d;
-        near = i;
-      }
-    }
+    const near = nearestLead(a, sim.hero.x, sim.hero.y)[0];
     for (let i = 0; i < 4; i++) {
       const l = a.lamps[i];
       // after the fall they catch one after another
@@ -731,7 +739,7 @@ class UmbraView implements LevelView<UmbraArena> {
       const hole = this.lampHole[i];
       hole.visible = on > 0.02 || l.prog > 0;
       hole.position.set(l.x, l.y - 14);
-      hole.scale.set(((LIGHTS.safeR * (2.6 - lo * 0.55)) / 64) * flick * Math.max(on, l.prog * 0.4));
+      hole.scale.set(((LIGHTS.pinR * (2.6 - lo * 0.55)) / 64) * flick * Math.max(on, l.prog * 0.4));
       // phase 4: a lit lamp stands in a column of light, and when everything else dies it blazes
       const bk = this.beacon[i];
       const k4 = T >= 0 ? 0 : Math.max(this.w[3] * 0.22, lo * (i === near ? 0.42 : 0.3)) * on;
@@ -909,24 +917,18 @@ class UmbraView implements LevelView<UmbraArena> {
     for (; n < this.laneSign.length; n++) this.laneSign[n].visible = this.laneDoor[n].visible = false;
   }
 
-  /** Marks drawn over the dark: relighting, lamps to be found, and the way to shelter. */
+  /** Marks drawn over the dark: relighting, lamps to be found, and the steps of Lights Out. */
   private drawOver(sim: Sim, a: UmbraArena, time: number): void {
     const g = this.overG;
     g.clear();
-    if (this.deadT >= 0) return;
+    if (this.deadT >= 0) {
+      this.stand.visible = false;
+      return;
+    }
     const h = sim.hero;
-    let best = -1;
-    let bd = Infinity;
     for (let i = 0; i < 4; i++) {
       const l = a.lamps[i];
-      if (l.lit) {
-        const d = Math.hypot(l.x - h.x, l.y - h.y);
-        if (d < bd) {
-          bd = d;
-          best = i;
-        }
-        continue;
-      }
+      if (l.lit) continue;
       if (l.prog > 0) {
         g.circle(l.x, l.y, LAMP.reach).stroke({ width: 3, color: C.amber, alpha: 0.3 });
         arcPath(g, l.x, l.y, LAMP.reach, -Math.PI / 2, -Math.PI / 2 + TAU * l.prog).stroke({ width: 6, color: C.amber2, alpha: 0.95 });
@@ -941,27 +943,52 @@ class UmbraView implements LevelView<UmbraArena> {
         g.stroke({ width: 2, color: C.amber, alpha: 0.34 + 0.16 * pulse });
       }
     }
-    // Lights Out: a line of embers runs from his feet to the nearest lit lamp
-    if (this.lo > 0.05 && best >= 0 && bd > LIGHTS.safeR * 0.8) {
+    // Lights Out: Wick walks to his place, and Umbra walks the same steps turned round, into the lamp
+    const [best, bd] = nearestLead(a, h.x, h.y);
+    const b = sim.boss;
+    this.stand.visible = a.lightsOut >= 0 && best >= 0;
+    if (a.lightsOut >= 0 && best >= 0 && b) {
       const l = a.lamps[best];
-      const ux = (l.x - h.x) / bd;
-      const uy = (l.y - h.y) / bd;
-      const end = bd - LIGHTS.safeR - 6;
-      for (let d = 26 + ((time * 150) % 26); d < end; d += 26) {
-        const x = h.x + ux * d;
-        const y = h.y + uy * d;
-        g.moveTo(x - ux * 7 - uy * 8, y - uy * 7 + ux * 8)
-          .lineTo(x + ux * 4, y + uy * 4)
-          .lineTo(x - ux * 7 + uy * 8, y - uy * 7 - ux * 8);
+      this.stand.position.set(-l.x, -l.y);
+      this.stand.alpha = 0.5 + 0.2 * Math.sin(time * 6);
+      if (bd > LIGHTS.pinR * 0.7) {
+        const ux = (-l.x - h.x) / bd;
+        const uy = (-l.y - h.y) / bd;
+        const run = (x: number, y: number, k: number, col: number): void => {
+          for (let d = 24 + ((time * 150) % 26); d < bd - 20; d += 26) {
+            const px = x + ux * k * d;
+            const py = y + uy * k * d;
+            g.moveTo(px - ux * k * 7 - uy * 8, py - uy * k * 7 + ux * 8)
+              .lineTo(px + ux * k * 4, py + uy * k * 4)
+              .lineTo(px - ux * k * 7 + uy * 8, py - uy * k * 7 - ux * 8);
+          }
+          g.stroke({ width: 4, color: col, alpha: 0.95 * this.lo, cap: 'round', join: 'round' });
+        };
+        run(h.x, h.y, 1, C.amber2);
+        run(b.x, b.y, -1, C.rim2);
       }
-      g.stroke({ width: 4, color: C.amber2, alpha: 0.95 * this.lo, cap: 'round', join: 'round' });
+      // the point that is tested
+      g.poly([b.x - 11, b.y, b.x, b.y - 7, b.x + 11, b.y, b.x, b.y + 7]).fill({ color: 0xffffff, alpha: 0.95 }).stroke({ width: 2.5, color: 0x1a0f2c });
+    }
+    // caught: the ring closes on it, and runs out with the time it is held
+    if (a.pin > 0 && a.pinLamp >= 0) {
+      const l = a.lamps[a.pinLamp];
+      const k = a.pin / LIGHTS.pin;
+      g.circle(l.x, l.y, LIGHTS.pinR - 3).stroke({ width: 6, color: C.amber, alpha: 0.35 });
+      arcPath(g, l.x, l.y, LIGHTS.pinR - 3, -Math.PI / 2, -Math.PI / 2 + TAU * k).stroke({ width: 6, color: C.amber2, alpha: 1 });
+      for (let i = 0; i < 8; i++) {
+        const an = (i / 8) * TAU + time * 0.8;
+        const r = LIGHTS.pinR - 8;
+        g.moveTo(l.x + Math.cos(an) * r, l.y + Math.sin(an) * r).lineTo(l.x + Math.cos(an) * (r - 13), l.y + Math.sin(an) * (r - 13));
+      }
+      g.stroke({ width: 3, color: C.amber2, alpha: 0.8, cap: 'round' });
     }
   }
 
   endSpecial(): void {
     if (!this.seen && this.deadT < 0) {
       this.body.visible = false;
-      this.flat.visible = this.flatAura.visible = this.flatEyes.visible = false;
+      this.flat.visible = this.flatAura.visible = this.flatFace.visible = false;
     }
   }
 
@@ -977,7 +1004,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.act(e, sim, a, dt);
     if (a.brain?.mode === 'intro') this.entrance(e, sim, a, dt);
     else {
-      this.flat.visible = this.flatAura.visible = this.flatEyes.visible = false;
+      this.flat.visible = this.flatAura.visible = this.flatFace.visible = false;
       this.draw(e.x, e.y, 1, sim, a, dt, time);
     }
     return true;
@@ -1063,9 +1090,9 @@ class UmbraView implements LevelView<UmbraArena> {
       case 'lightsout':
         if (t < LIGHTS.warn) {
           const k = clamp01(t / LIGHTS.warn);
-          w.lift = 18 + 26 * k;
-          w.raise = 1.5;
-          w.reach = 1.2;
+          // its feet stay on the floor: where they are is what counts
+          w.raise = 1.1 + 0.4 * k;
+          w.reach = 0.6 + 0.6 * k;
           w.tilt = -0.1;
         } else {
           w.squash = 0.2;
@@ -1074,6 +1101,11 @@ class UmbraView implements LevelView<UmbraArena> {
         break;
       default:
         break;
+    }
+    if (a.pin > 0) {
+      // the light has it: bent under its own arm, crook down
+      const j = Math.sin(this.time * 31) * 0.03;
+      Object.assign(w, { raise: -1, reach: 1.5, lean: 0.16 + j, squash: 0.16, tilt: 0.3 + j, lift: 0, aim: 0 });
     }
     if (a.guard > 0) {
       w.lift = 30;
@@ -1105,27 +1137,35 @@ class UmbraView implements LevelView<UmbraArena> {
     this.faceLerp += (face - this.faceLerp) * Math.min(1, dt * 9);
     const fx = this.faceLerp >= 0 ? Math.max(0.25, this.faceLerp) : Math.min(-0.25, this.faceLerp);
     const breathe = Math.sin(time * 1.7);
-    const walking = a.phase <= 2 && speed > 18;
+    const walking = (a.phase <= 2 || a.lightsOut >= 0) && speed > 18;
     if (walking) this.walk += dt * (3.5 + speed * 0.03);
     const step = walking ? Math.sin(this.walk) : 0;
     const bob = walking ? -Math.abs(step) * 7 : Math.sin(time * 2.1) * 3 - 4;
-    const wide = a.guard > 0 || cur === 'lightsout' || cur === 'doors' || (dead && this.deadT < END.crack + 0.1);
+    const held = a.pin > 0 && !dead;
+    const wide = held || a.guard > 0 || cur === 'lightsout' || cur === 'doors' || (dead && this.deadT < END.crack + 0.1);
     const drinks = cur === 'lightsout' || (a.phase === 2 && a.phaseT < 1.2);
     const shake = a.guard > 0 ? 4 : cur === 'lightsout' ? 3 * clamp01((br?.t ?? 0) / LIGHTS.warn) : dead ? 5 : 0;
     const jx = shake ? (Math.random() - 0.5) * shake : 0;
     this.hitK *= Math.exp(-dt * 9);
     this.pop *= Math.exp(-dt * 10);
-    const S = [1, 1.02, 1.08, 1.16][a.phase - 1];
+    // smaller while it hunts and while it is on Wick's lead, so that he, the lamps and the rings stay in view
+    this.size += ([1, 0.68, 1.08, 1.16][a.phase - 1] * (a.lightsOut >= 0 ? 0.7 : a.pin > 0 ? 0.82 : 1) - this.size) * Math.min(1, dt * 5);
+    const S = this.size;
     const lift = p.lift * stand;
     this.body.position.set(x + jx, y);
     this.body.zIndex = y;
-    // while the lights are out it never stands in front of the shelter
-    let veil = 0;
-    if (this.lo > 0.05) for (const l of a.lamps) if (l.lit && Math.abs(l.x - x) < 125 && l.y > y - 240 && l.y < y + 70) veil = this.lo;
-    // nor does it hide him: when he is behind it, it thins
-    const hid = this.deadT < 0 && Math.abs(sim.hero.x - x) < 78 && sim.hero.y < y + 4 && sim.hero.y > y - 190 ? 1 : 0;
-    this.hides += (hid - this.hides) * Math.min(1, dt * 9);
-    this.body.alpha = 1 - Math.max(0.6 * veil, 0.42 * this.hides);
+    // what stands behind it is never lost: it thins for Wick, for a lamp he is relighting, and for a mark
+    let thin = 0;
+    if (!dead) {
+      const over = (px: number, py: number, m: number): boolean => Math.abs(px - x) < 74 * S + m && py < y + 6 + m && py > y - 180 * S - m;
+      const deep = a.phase === 2 ? 0.66 : 0.5;
+      for (const z of sim.hazards) if (z.shape === 'circle' && z.kind !== HZ.lightsOut && over(z.x, z.y, z.r * 0.4)) thin = a.phase === 2 ? 0.55 : 0.35;
+      for (const l of a.lamps) if (!l.lit && a.phase >= 2 && Math.hypot(h.x - l.x, h.y - l.y) < LAMP.reach + 24 && over(l.x, l.y, LAMP.reach * 0.6)) thin = deep;
+      if (over(h.x, h.y - 14, 10)) thin = deep;
+      if (a.lightsOut >= 0) thin = Math.min(thin, 0.3);
+    }
+    this.hides += (thin - this.hides) * Math.min(1, dt * 10);
+    this.body.alpha = 1 - this.hides;
     this.flip.position.set(0, -lift);
     this.flip.scale.set(fx * S * (1 + p.squash * 0.6 + (1 - stand) * 0.5 - this.pop * 0.5), S * stand * (1 - p.squash + this.pop * 0.35));
     this.flip.rotation = p.lean + (walking ? step * 0.03 : 0) + Math.max(-0.12, Math.min(0.12, vx * 0.0009)) * (jump ? 0 : 1);
@@ -1134,7 +1174,7 @@ class UmbraView implements LevelView<UmbraArena> {
     // backlight: steady, stronger in the dark, flaring on a hit and when it changes
     const wake = a.phase === 1 ? 0.5 : 0.85;
     this.aura.alpha = clamp01(wake + 0.1 * breathe + this.hitK * 0.5 + (a.guard > 0 ? 0.6 : 0)) * (cur === 'lightsout' ? 1 : 0.9);
-    this.aura.tint = dead ? 0xffe6c0 : mixCol(0xffffff, 0xffffff, 0);
+    this.aura.tint = dead ? 0xffe6c0 : held ? C.amber2 : 0xffffff;
     this.aura.scale.set(1.02 + this.hitK * 0.05 + (a.guard > 0 ? 0.12 : 0), 1.02 + this.hitK * 0.03 + (a.guard > 0 ? 0.1 : 0) + 0.015 * breathe);
     // the cloak tears further with every phase
     const rag = a.phase <= 1 ? 0 : a.phase === 4 ? 2 : 1;
@@ -1142,12 +1182,15 @@ class UmbraView implements LevelView<UmbraArena> {
     this.cloak.position.set(0, -6 + bob * 0.5);
     this.cloak.scale.set(1 + breathe * 0.015, 1 - breathe * 0.015);
     this.cloak.rotation = step * 0.045;
-    // the head, its eyes, and the wick burning on its hat
+    // the head, the pane in it, and the wick burning on its hat
     this.headC.position.set(-1.5, -78 + bob);
     this.headC.rotation = Math.sin(time * 0.9) * 0.03 + p.tilt;
     const blink = !wide && Math.sin(time * 1.1) > 0.992;
-    this.tex(this.eyes, dead && this.deadT > END.crack ? 'umbra_eyes_shut' : wide ? 'umbra_eyes_wide' : blink ? 'umbra_eyes_shut' : cur === 'stalk' || cur === 'beam' || a.phase === 2 ? 'umbra_eyes_narrow' : 'umbra_eyes');
-    this.eyes.scale.set(1.06 + this.hitK * 0.15 + 0.04 * Math.sin(time * 6));
+    this.tex(this.face, dead && this.deadT > END.crack ? 'umbra_face_shut' : wide ? 'umbra_face_wide' : blink ? 'umbra_face_shut' : cur === 'stalk' || cur === 'beam' || a.phase === 2 ? 'umbra_face_narrow' : 'umbra_face');
+    // it gutters: never quite steady, never symmetrical
+    const gut = 0.05 * Math.sin(time * 13) + 0.04 * Math.sin(time * 29);
+    this.face.scale.set(1.28 + this.hitK * 0.12, 1.28 + this.hitK * 0.12 + gut);
+    this.face.alpha = 0.9 + gut;
     const burn = [0, 0.55, 0.8, 1.2][a.phase - 1] * (dead ? 1 - smooth(this.deadT / 0.5) : 1) * (cur === 'lightsout' ? 1.35 : 1);
     this.flame.visible = burn > 0.03;
     this.tex(this.flame, 'umbra_flame' + (Math.floor(time * 11) % 3));
@@ -1190,7 +1233,7 @@ class UmbraView implements LevelView<UmbraArena> {
       s.scale.set(0.5 + (next ? 0.55 - (k - at) * 0.12 : 0));
       s.alpha = w3 * (order.length && !next ? 0.45 : 0.95);
     }
-    // smoke off the hem and hat, more when it moves; eyes smear behind it when it hunts
+    // smoke off the hem and hat, more when it moves; its flame smears behind it when it hunts
     this.puffT -= dt * (1 + speed * 0.02) * (this.low ? 0.4 : 1);
     if (this.puffT <= 0 && stand > 0.9) {
       this.puffT = a.phase === 4 ? 0.05 : 0.08;
@@ -1200,7 +1243,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.trailT -= dt;
     if (this.trailT <= 0 && a.phase >= 2 && speed > 55 && !this.low) {
       this.trailT = 0.07;
-      this.part('umbra_eyes_narrow', x + fx * 6, y - 104 * S + bob, 0, 0, 0.4, C.rim2, 1, 0.9, 0.5, this.front, true);
+      this.part('umbra_face_narrow', x + fx * 6, y - 93 * S + bob, 0, 0, 0.4, C.rim2, S, S * 0.9, 0.4, this.front, true);
     }
   }
 
@@ -1209,7 +1252,7 @@ class UmbraView implements LevelView<UmbraArena> {
   private layFlat(x: number, y: number, sx: number, sy: number, alpha: number, eyes: number, tint: number): void {
     const on = Math.abs(sy) > 0.01 && alpha > 0.01;
     this.flat.visible = this.flatAura.visible = on;
-    this.flatEyes.visible = on && eyes > 0;
+    this.flatFace.visible = on && eyes > 0;
     this.flat.position.set(x, y);
     this.flat.scale.set(sx, sy);
     this.flat.alpha = alpha;
@@ -1217,9 +1260,9 @@ class UmbraView implements LevelView<UmbraArena> {
     this.flatAura.scale.set(sx * 1.02, sy * 1.02);
     this.flatAura.alpha = alpha * 0.75;
     this.flatAura.tint = tint;
-    this.flatEyes.position.set(x + 7 * sx, y - 104 * sy);
-    this.flatEyes.scale.set(sx * 1.1, sy * 1.1);
-    this.flatEyes.alpha = eyes;
+    this.flatFace.position.set(x + 5 * sx, y - 93 * sy);
+    this.flatFace.scale.set(sx * 1.25, sy * 1.25);
+    this.flatFace.alpha = eyes;
   }
 
   /** Wick's own shadow grows long, opens its eyes, tears itself off his feet and stands up. */
@@ -1241,7 +1284,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.p.raise = t < RISE.stand1 ? 1.4 : -0.9;
     this.p.reach = t < RISE.stand1 ? 1.2 : 0.1;
     this.draw(e.x, e.y, Math.max(0.02, stand), sim, a, dt, this.time);
-    this.tex(this.eyes, 'umbra_eyes_wide');
+    this.tex(this.face, 'umbra_face_wide');
     if (!this.stood && t >= RISE.stand1) {
       this.stood = true;
       this.ctx.renderer.shake(6, 0.35);
@@ -1308,7 +1351,7 @@ class UmbraView implements LevelView<UmbraArena> {
     return [h.x + (a.dx - h.x) * (1 - k) * 0.75, h.y - 30 + (a.dy - h.y) * (1 - k) * 0.75];
   }
 
-  /** The whole figure, hat and all, and the shelter while the lights are out. */
+  /** The whole figure, hat and all, and both rings of Lights Out. */
   subjects(sim: Sim): [number, number][] {
     const b = sim.boss;
     if (!b) return [];
@@ -1322,10 +1365,10 @@ class UmbraView implements LevelView<UmbraArena> {
       ];
     }
     const pts: [number, number][] = [
-      [b.x, b.y - 185],
+      [b.x, b.y - 185 * this.size],
       [b.x, b.y],
     ];
-    if (a && a.lightsOut >= 0) for (const l of a.lamps) if (l.lit) pts.push([l.x, l.y]);
+    if (a && a.lightsOut >= 0) for (const l of a.lamps) if (l.lit) pts.push([l.x, l.y], [-l.x, -l.y]);
     return pts;
   }
 
@@ -1340,31 +1383,38 @@ class UmbraView implements LevelView<UmbraArena> {
       g.circle(0, 0, r).fill({ color: C.danger, alpha: 0.05 + p * 0.07 });
       g.circle(0, 0, r - 4).stroke({ width: 7, color: p > 0.7 ? C.hot : C.danger, alpha: 0.65 + 0.35 * pulse });
       const h = this.wick.position;
-      let best = a.lamps[0];
-      let bd = Infinity;
-      for (const l of a.lamps) {
-        const d = Math.hypot(l.x - h.x, l.y - h.y);
-        if (l.lit && d < bd) {
-          bd = d;
-          best = l;
-        }
-      }
-      // ...and it closes in on the shelter, not on the middle
-      if (bd < Infinity)
+      const best = nearestLead(a, h.x, h.y)[0];
+      const into = leadsInto(a, h.x, h.y);
+      if (best >= 0)
         for (let k = 0; k < 4; k++) {
           const u = (p * 2.4 + k / 4) % 1;
-          g.circle(best.x, best.y, LIGHTS.safeR + 10 + (1 - u) * 300).stroke({ width: 2.5, color: C.danger, alpha: 0.5 * Math.sin(u * Math.PI) });
+          g.circle(0, 0, LAMP.ring + LIGHTS.pinR + (1 - u) * 180).stroke({ width: 2.5, color: C.danger, alpha: 0.5 * Math.sin(u * Math.PI) });
         }
-      for (const l of a.lamps) {
-        if (!l.lit) continue;
-        // the shelter: solid gold, exactly as wide as it is safe
-        g.circle(l.x, l.y, LIGHTS.safeR).fill({ color: C.amber2, alpha: 0.12 });
-        g.circle(l.x, l.y, LIGHTS.safeR + 4).stroke({ width: 9, color: 0x2a1504, alpha: 0.85 });
-        g.circle(l.x, l.y, LIGHTS.safeR + 3).stroke({ width: 6, color: C.amber2, alpha: 1 });
-        g.circle(l.x, l.y, LIGHTS.safeR + 3).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
-        // how long is left, running round it
-        arcPath(g, l.x, l.y, LIGHTS.safeR + 15, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.001, 1 - p)).stroke({ width: 5, color: C.amber, alpha: 0.9 });
-      }
+      a.lamps.forEach((l, i) => {
+        if (!l.lit) return;
+        const on = i === best;
+        const R = LIGHTS.pinR;
+        const d = Math.hypot(l.x, l.y);
+        const ux = l.x / d;
+        const uy = l.y / d;
+        // through the heart, from his place to the lamp
+        if (on)
+          for (let s = -d + R + 8; s < d - R - 12; s += 22) g.moveTo(ux * s, uy * s).lineTo(ux * (s + 11), uy * (s + 11));
+        if (on) g.stroke({ width: 3, color: C.amber2, alpha: 0.75, cap: 'round' });
+        // the lit lamp, "bring it here": the outer edge of the gold is exactly what is tested
+        g.circle(l.x, l.y, R).fill({ color: C.amber2, alpha: i === into ? 0.3 : 0.12 });
+        g.circle(l.x, l.y, R - 4).stroke({ width: 8, color: 0x2a1504, alpha: on ? 0.85 : 0.5 });
+        g.circle(l.x, l.y, R - 3).stroke({ width: 6, color: i === into ? 0xffffff : C.amber2, alpha: on ? 1 : 0.5 });
+        // how long is left, running round inside it
+        if (on) arcPath(g, l.x, l.y, R - 12, -Math.PI / 2, -Math.PI / 2 + TAU * Math.max(0.001, 1 - p)).stroke({ width: 4, color: C.amber, alpha: 0.95 });
+        // his own place opposite: the same ring, drawn in dashes
+        for (let k = 0; k < 14; k++) {
+          const an = (k / 14) * TAU + time * 0.5;
+          arcPath(g, -l.x, -l.y, R - 2.5, an, an + 0.27);
+        }
+        g.stroke({ width: 5, color: i === into ? 0xffffff : C.amber2, alpha: on ? 0.95 : 0.35 });
+        if (on) g.circle(-l.x, -l.y, R).fill({ color: C.amber2, alpha: i === into ? 0.2 : 0.07 });
+      });
       return true;
     }
     if (z.kind === HZ.mirrorSelf || z.kind === HZ.mirrorHero) {
@@ -1476,7 +1526,7 @@ class UmbraView implements LevelView<UmbraArena> {
         break;
       case 'lampLit':
         this.catchLight(ev.x, ev.y, low);
-        fx.tween(ring, ev.x, ev.y, 0.6, C.amber2, 0.3, (LIGHTS.safeR * 1.6) / 56, 1, 0, 1);
+        fx.tween(ring, ev.x, ev.y, 0.6, C.amber2, 0.3, (LIGHTS.pinR * 1.6) / 56, 1, 0, 1);
         break;
       case 'snuff':
         this.drink(ev.x, ev.y - 60, 8, C.amber);
@@ -1497,7 +1547,12 @@ class UmbraView implements LevelView<UmbraArena> {
         fx.screenFlash(calm ? 0.12 : 0.4, ev.a ? C.amber2 : C.danger, sim.hero.x, sim.hero.y);
         R.shake(9, 0.45);
         fx.tween(ring, 0, 0, 0.7, C.rim, 1, (this.a?.floorR ?? ARENA_R) / 56, 1, 0, 1);
-        if (ev.a) fx.tween(glow, sim.hero.x, sim.hero.y, 0.7, C.amber2, 3, 8, 1, 0, 1, 'ground');
+        if (ev.a) {
+          // the wave breaks on the lamp
+          fx.tween(glow, ev.x, ev.y, 0.7, C.amber2, 3, 8, 1, 0, 1, 'ground');
+          fx.burst(ev.x, ev.y - 60, low ? 8 : 26, C.amber2, 260, 0.7, 1.4);
+          this.hitK = 1;
+        }
         break;
       case 'phase':
         this.phaseBurst(ev.x, ev.y, ev.a, calm);
@@ -1550,7 +1605,7 @@ class UmbraView implements LevelView<UmbraArena> {
     this.L.rim.alpha = 1;
     const all: Container[] = [
       this.floor, this.sheen, this.seal, ...this.petals, ...this.petalSign, ...this.pools, this.wickMirror, this.umbraMirror, this.threadG, this.crackG,
-      ...this.lampSpr, ...this.lampGlow, ...this.wall, ...this.wallGlow, this.body, this.dark, this.beyond, this.front, this.overG, ...this.laneSign, ...this.laneDoor, this.wash, ...this.shafts,
+      ...this.lampSpr, ...this.lampGlow, ...this.wall, ...this.wallGlow, this.body, this.dark, this.beyond, this.front, this.overG, this.stand, ...this.laneSign, ...this.laneDoor, this.wash, ...this.shafts,
     ];
     for (const o of all) o.destroy({ children: true });
   }

@@ -19,9 +19,9 @@ export const LEVEL: BossLevel<UmbraArena> = {
   enemy: UMBRA_ENEMY,
   spec: UMBRA_SPEC,
   phaseBanners: [
-    ['The Lamps Go Out', 'It stops mirroring and comes for you \u2014 stand by a lamp to relight it'],
-    ['The Ten Doors', 'Every ward you broke opens on the rim \u2014 read the order of the doors'],
-    ['The Collapsing Wick', 'The floor gives way. When the light dies, stand in a lamp you lit'],
+    ['The Lamps Go Out', 'Stand by a lamp to relight it'],
+    ['The Ten Doors', 'Watch which door opens'],
+    ['The Collapsing Wick', 'Lead your shadow into the light'],
   ],
   bar: { name: 'Umbra, the Wick Unmade', ticks: [0.75, 0.5, 0.25] },
   patterns: [
