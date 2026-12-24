@@ -53,11 +53,19 @@ export const SR = {
   seedLen: 480,
   seedHalf: 13,
   seedDmg: 12,
+  /** Blooms that had to hold their seeds let them go one at a time, this far apart. */
+  seedStagger: 0.3,
 
   snareR: 60,
   snareWarn: 1.0,
   snareDmg: 12,
   rootT: 1.2,
+  /** Phase 3 lays a second snare, but only after the first has landed and only if it missed. */
+  snareGap: 1.05,
+  /** Nothing new is aimed at a rooted player, nor for this long after the roots let go. */
+  aimAfterRoot: 0.4,
+  /** A seed marked this soon before a snare closes could not be walked out of either. */
+  aimBeforeSnare: 0.5,
 
   pollenWarn: 1.1,
   pollenHalf: 70,
@@ -74,7 +82,10 @@ export const SR = {
   wheelDmg: 14,
 
   dragWarn: 1.0,
-  dragHalf: 34,
+  /** As wide as she is: her body touches at bossR + HERO_R - 3 = 55, a mark at its half-width + 7. */
+  dragHalf: 48,
+  /** The lane is marked in lengths this long; each stays until she has passed it. */
+  dragSeg: 40,
   dragSpeed: 230,
   dragLen: 400,
   dragDmg: 14,

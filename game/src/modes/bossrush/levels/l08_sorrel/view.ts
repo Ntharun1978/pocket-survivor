@@ -13,6 +13,7 @@ import { Graphics, Sprite } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
 import type { Cull, EnemyArt, ViewCtx } from '../../../types';
+import { arcPath } from '../../arc';
 import type { LevelView, LevelViewDef } from '../../contract';
 import { sorrelGround, sorrelSprites, sorrelVignette } from './art';
 import { HZ, SR } from './data';
@@ -82,6 +83,7 @@ class SorrelView implements LevelView<SorrelArena> {
   private drawn = false;
   private moteT = 0;
   private low = false;
+  private arena: SorrelArena | null = null;
 
   constructor(private ctx: ViewCtx) {
     const L = ctx.layers;
@@ -134,6 +136,7 @@ class SorrelView implements LevelView<SorrelArena> {
 
   update(sim: Sim, a: SorrelArena, dt: number, cull: Cull, low: boolean, time: number): void {
     this.low = low;
+    this.arena = a;
     const fx = this.ctx.fx;
     const at = this.ctx.atlas;
     this.house.update(time);
@@ -363,7 +366,8 @@ class SorrelView implements LevelView<SorrelArena> {
     let sy = 1;
     if (bud) k = 0.25 + 0.87 * clamp01(e.t / SR.bloomOpen);
     else if (e.t < SR.bloomOpen + 0.3) k *= 1 + 0.3 * Math.sin(((e.t - SR.bloomOpen) / 0.3) * Math.PI);
-    // it draws in before it spits
+    // it draws in before it spits, and holds its breath while it waits for a fair moment (state 2)
+    else if (e.state === 2) sy = 0.82;
     else if (e.t2 < 0.35) sy = 1 - 0.18 * (1 - e.t2 / 0.35);
     else if (e.u > 0) sy = 1 + 0.2 * Math.sin((e.u / 0.5) * Math.PI);
     s.position.set(e.x, e.y + 14);
@@ -438,17 +442,39 @@ class SorrelView implements LevelView<SorrelArena> {
         return true;
       }
       case HZ.drag: {
-        // her road: big slow chevrons, the way she will come
-        const [ux, uy, len] = this.lane(g, z, p, time, C_DANGER, C_HOT, 0.2);
-        for (let d = 24 + ((time * 120) % 54); d < len - 8; d += 54) {
-          const x = z.x + ux * d;
-          const y = z.y + uy * d;
-          const w = z.r * 0.62;
-          g.moveTo(x - ux * 12 - uy * w, y - uy * 12 + ux * w)
-            .lineTo(x + ux * 8, y + uy * 8)
-            .lineTo(x - ux * 12 + uy * w, y - uy * 12 - ux * w);
+        // her road, as wide as she is: each length stays until she has passed it, and burns white just before
+        const D = this.arena?.drag;
+        const dx = z.x2 - z.x;
+        const dy = z.y2 - z.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+        const nx = -uy * z.r;
+        const ny = ux * z.r;
+        const at0 = Math.atan2(ny, nx);
+        const first = !!D && Math.hypot(D.x0 - z.x, D.y0 - z.y) < 1;
+        const last = !!D && Math.hypot(D.x1 - z.x2, D.y1 - z.y2) < 1;
+        const fill = 0.32 + (late ? 0.16 * pulse : 0.1 * p);
+        g.poly([z.x + nx, z.y + ny, z.x2 + nx, z.y2 + ny, z.x2 - nx, z.y2 - ny, z.x - nx, z.y - ny]).fill({ color: C_DANGER, alpha: fill });
+        if (first) arcPath(g, z.x, z.y, z.r, at0, at0 + Math.PI).fill({ color: C_DANGER, alpha: fill });
+        if (last) arcPath(g, z.x2, z.y2, z.r, at0 - Math.PI, at0).fill({ color: C_DANGER, alpha: fill });
+        for (const [w, col, al] of [
+          [late ? 6.5 : 5.5, C_DARK, 0.55],
+          [late ? 3.6 : 2.6, late ? C_HOT : C_DANGER, 1],
+        ]) {
+          g.moveTo(z.x + nx, z.y + ny).lineTo(z.x2 + nx, z.y2 + ny);
+          g.moveTo(z.x - nx, z.y - ny).lineTo(z.x2 - nx, z.y2 - ny);
+          if (first) arcPath(g, z.x, z.y, z.r, at0, at0 + Math.PI);
+          if (last) arcPath(g, z.x2, z.y2, z.r, at0 - Math.PI, at0);
+          g.stroke({ width: w, color: col, alpha: al });
         }
-        g.stroke({ width: 5, color: C_HOT, alpha: 0.85, cap: 'round', join: 'round' });
+        const x = z.x + dx * 0.5;
+        const y = z.y + dy * 0.5;
+        const w = z.r * 0.55;
+        g.moveTo(x - ux * 10 - uy * w, y - uy * 10 + ux * w)
+          .lineTo(x + ux * 9, y + uy * 9)
+          .lineTo(x - ux * 10 + uy * w, y - uy * 10 - ux * w)
+          .stroke({ width: 5, color: C_HOT, alpha: 0.85, cap: 'round', join: 'round' });
         return true;
       }
       case HZ.seed: {
@@ -674,13 +700,14 @@ class SorrelView implements LevelView<SorrelArena> {
     switch (ev.kind) {
       case HZ.creep:
       case HZ.drag: {
-        const n = low ? 5 : 14;
+        // (a drag lands length by length, a creep all at once)
+        const n = ev.kind === HZ.drag ? (low ? 2 : 5) : low ? 5 : 14;
         for (let i = 0; i < n; i++) {
           const q = Math.random();
           const o = (Math.random() - 0.5) * 50;
           fx.part(at.get(i % 4 ? 'dot' : 'sorrel_leaf'), ev.x + (ev.x2 - ev.x) * q + o, ev.y + (ev.y2 - ev.y) * q + o * 0.5, (Math.random() - 0.5) * 130, -90 - Math.random() * 120, 0.55, i % 4 ? 0x33242a : 0xffffff, 1.7, 0.8, 1, 460, false, false, i % 4 ? 0 : 5);
         }
-        R.shake(ev.kind === HZ.drag ? 5 : 3, 0.2);
+        R.shake(3, 0.2);
         return true;
       }
       case HZ.seed:

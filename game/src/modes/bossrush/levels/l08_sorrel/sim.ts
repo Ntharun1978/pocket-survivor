@@ -42,6 +42,8 @@ export interface SorrelArena {
   /** Increments whenever the thorn layout changes. */
   ver: number;
   rootT: number;
+  /** Seconds after the roots let go during which nothing new is aimed at him. */
+  freeT: number;
   pushX: number;
   pushY: number;
   pushT: number;
@@ -57,12 +59,18 @@ export interface SorrelArena {
   rooted: boolean;
   walkT: number;
   wheel: { on: boolean; cx: number; cy: number; a0: number; dir: number; t: number };
+  /** The lane she last dragged herself along (the view rounds off the ends of its mark). */
+  drag: { x0: number; y0: number; x1: number; y1: number };
+  /** Seconds until the next waiting bloom may let go its seed. */
+  heldGap: number;
   dead: boolean;
   deadT: number;
   /** Counters (tests, notes). */
   grown: number;
   burned: number;
   trimmed: number;
+  /** Seeds that waited for a fair moment. */
+  heldSeeds: number;
   minReach: number;
   /** Fraction of the hall's floor that is open (no thorn): her mantle is thinner the more of it there is. */
   openFrac: number;
@@ -91,6 +99,7 @@ export function initArena(_sim: Sim): SorrelArena {
     burn: new Float32Array(N * N).fill(-1),
     ver: 0,
     rootT: 0,
+    freeT: 0,
     pushX: 0,
     pushY: 0,
     pushT: 0,
@@ -104,11 +113,14 @@ export function initArena(_sim: Sim): SorrelArena {
     rooted: true,
     walkT: 0,
     wheel: { on: false, cx: 0, cy: 0, a0: 0, dir: 1, t: 0 },
+    drag: { x0: 0, y0: 0, x1: 0, y1: 0 },
+    heldGap: 0,
     dead: false,
     deadT: 0,
     grown: 0,
     burned: 0,
     trimmed: 0,
+    heldSeeds: 0,
     minReach: 9999,
     openFrac: 1,
     insideN: inside.reduce((n, v) => n + v, 0),
@@ -293,9 +305,13 @@ export function late(c: SC, dt: number): void {
     if (br.mode === 'intro') a.intro = br.t;
     else a.intro = 99;
   }
-  if (a.rootT > 0) a.rootT -= dt;
+  if (a.rootT > 0) {
+    a.rootT -= dt;
+    a.freeT = SR.aimAfterRoot;
+  } else if (a.freeT > 0) a.freeT -= dt;
   if (a.pushT > 0) a.pushT -= dt;
   if (a.touchCd > 0) a.touchCd -= dt;
+  if (a.heldGap > 0) a.heldGap -= dt;
   if (a.wheel.on) a.wheel.t += dt;
 
   if (a.dead) {
@@ -416,7 +432,88 @@ export function mantle(a: SorrelArena): number {
   return SR.hide + SR.hideOpen * a.openFrac;
 }
 
-/** A bloom: opens, then spits a seed line at Wick every few seconds until cut down. */
+/** May something new be aimed at Wick? Not while roots hold him, nor just before or after. */
+export function mayAim(a: SorrelArena): boolean {
+  if (a.rootT > 0 || a.freeT > 0) return false;
+  for (const z of a.snares) if (z.warn - z.t < SR.aimBeforeSnare) return false;
+  return true;
+}
+
+/** Seconds he is given to see a new seed lane before he starts to walk. */
+const REACT = 0.2;
+/** Directions and lengths of the walks that are tried. */
+const WAYS = 24;
+const WALKS = [0.25, 0.5, 0.75, 1.1];
+
+/**
+ * If a seed lane (x1, y1)-(x2, y2) were marked now, could Wick still get out of
+ * everything? Tries standing still and straight walks of several lengths, and
+ * follows each until the seed has landed: he may not enter thorn (or marked
+ * thorn that will have grown), nor touch her, nor be inside any damaging mark
+ * at the moment it lands. The rose wheel is followed past its present marks.
+ */
+export function seedLeavesRoom(c: { sim: Sim; a: SorrelArena; boss: Enemy | null }, x1: number, y1: number, x2: number, y2: number): boolean {
+  const { sim, a, boss } = c;
+  const h = sim.hero;
+  const slop = HERO_R * 0.6 + 4;
+  const span = SR.seedWarn + 0.35;
+  const dt = 1 / 40;
+  const k0 = cellAt(h.x, h.y);
+  const w = a.wheel;
+  const seedR = SR.seedHalf + slop;
+  const touch = boss ? boss.r + HERO_R + 3 : 0;
+  const near = boss ? Math.hypot(h.x - boss.x, h.y - boss.y) < touch : false;
+  const try1 = (dx: number, dy: number, walk: number): boolean => {
+    let x = h.x;
+    let y = h.y;
+    for (let t = dt; t <= span; t += dt) {
+      // what lands during this step finds him where the step began: never credit a stride not yet taken
+      if (t >= SR.seedWarn && t - dt < SR.seedWarn && distToSegment(x, y, x1, y1, x2, y2) < seedR) return false;
+      for (const z of sim.hazards) {
+        const left = z.warn - z.t;
+        if (z.dmg <= 0 || left > t || left <= t - dt) continue;
+        if (z.shape === 'circle') {
+          if (Math.hypot(x - z.x, y - z.y) < z.r + slop) return false;
+        } else if (z.shape === 'line') {
+          if (distToSegment(x, y, z.x, z.y, z.x2, z.y2) < z.r + slop) return false;
+        } else if (Math.abs(Math.hypot(x - z.x, y - z.y) - z.r) < z.ringW * 0.5 + slop) return false;
+      }
+      if (t > REACT && t <= REACT + walk) {
+        const k = cellAt(x, y);
+        const v = h.speed * (k >= 0 && a.thorn[k] ? SR.thornSlow : 1);
+        x += dx * v * dt;
+        y += dy * v * dt;
+        if (Math.hypot(x, y) > SR.arenaR - HERO_R) return false;
+      }
+      const k = cellAt(x, y);
+      if (k >= 0 && k !== k0 && (a.thorn[k] || (a.pend[k] > 0 && a.pend[k] <= t))) return false;
+      if (boss && !near && Math.hypot(x - boss.x, y - boss.y) < touch) return false;
+      // canes of the wheel that are not marked yet
+      if (w.on && t > SR.wheelWarn && w.t + t <= SR.wheelDur) {
+        for (let q = 0; q < 4; q++) {
+          const an = w.a0 + w.dir * SR.wheelW * (w.t + t - SR.wheelWarn) + (q * Math.PI) / 2;
+          if (distToSegment(x, y, w.cx, w.cy, w.cx + Math.cos(an) * SR.wheelLen, w.cy + Math.sin(an) * SR.wheelLen) < SR.wheelHalf + slop) return false;
+        }
+      }
+    }
+    // and not left standing on a spot that is about to grow
+    const k = cellAt(x, y);
+    return k < 0 || (!a.thorn[k] && !(a.pend[k] > 0));
+  };
+  if (try1(0, 0, 0)) return true;
+  for (const walk of WALKS)
+    for (let i = 0; i < WAYS; i++) {
+      const an = (i / WAYS) * Math.PI * 2;
+      if (try1(Math.cos(an), Math.sin(an), walk)) return true;
+    }
+  return false;
+}
+
+/**
+ * A bloom: opens (state 0), then spits a seed line at Wick every few seconds
+ * until cut down (state 1). When its moment comes but he is rooted, or the
+ * lane would leave him nowhere to go, it waits (state 2) for a fair one.
+ */
 export function behaveBloom(c: SC, e: Enemy, dt: number, _dx: number, _dy: number, _d: number, frozen: boolean): number {
   const { sim } = c;
   hold(e, dt);
@@ -428,14 +525,26 @@ export function behaveBloom(c: SC, e: Enemy, dt: number, _dx: number, _dy: numbe
     e.state = 1;
     e.t2 = SR.bloomFirst - SR.bloomOpen;
   }
-  if (e.state === 1) {
-    e.t2 -= dt;
-    if (e.t2 <= 0) {
-      e.t2 = SR.bloomEvery;
+  if (e.state >= 1) {
+    const a = c.a;
+    e.t2 = Math.max(0, e.t2 - dt);
+    const held = e.state === 2;
+    // a waiting bloom looks again ten times a second (never by the engine's step count or ids:
+    // a resumed descent must play out the same), and lets others go first
+    if (e.t2 <= 0 && (!held || a.heldGap <= 0)) {
       const h = sim.hero;
       const ang = Math.atan2(h.y - e.y, h.x - e.x);
       const x2 = e.x + Math.cos(ang) * SR.seedLen;
       const y2 = e.y + Math.sin(ang) * SR.seedLen;
+      if (!mayAim(a) || !seedLeavesRoom(c, e.x, e.y, x2, y2)) {
+        if (!held) a.heldSeeds++;
+        e.state = 2;
+        e.t2 = 0.1;
+        return 0;
+      }
+      if (held) a.heldGap = SR.seedStagger;
+      e.state = 1;
+      e.t2 = SR.bloomEvery;
       sim.addHazard({ shape: 'line', x: e.x, y: e.y, x2, y2, r: SR.seedHalf, warn: SR.seedWarn, dmg: SR.seedDmg, kind: HZ.seed });
       e.u = 0.5; // mouth opens (view)
       sim.emit({ t: 'm', k: 'sr_seed', x: e.x, y: e.y, a: ang, b: 0, c: 0, s: '' });
@@ -522,7 +631,14 @@ interface SorS {
   dx1: number;
   dy1: number;
   wheelNext: number;
-  snareN: number;
+  /** When the last snare was laid (seconds into the attack). */
+  snareAt: number;
+  /** Lane damage taken when the run began; one blow per run. */
+  dragHurt: number;
+  /** Direction of the marked pollen lane. */
+  gustA: number;
+  /** Rest already served while an attack was held back. */
+  heldT: number;
 }
 
 type BC = BossCtx<SorS>;
@@ -647,25 +763,26 @@ const ATTACKS: BossAttack<SorS>[] = [
     },
   },
   {
-    // A ring of roots at Wick's feet: roots him and hurts
+    // A ring of roots at Wick's feet: roots him and hurts. In phase 3 a second follows if he got away
     id: 'snare',
     phases: [1, 2, 3],
     begin(c) {
-      c.s.snareN = 0;
       c.s.step = 0;
+      c.s.snareAt = 0;
     },
     tick(c, dt, t) {
       const { sim, s } = c;
       idleMove(c, dt);
-      const n = c.brain.phase >= 3 ? 2 : 1;
-      if (s.step < n && t >= s.step * 0.75) {
+      const n = c.brain.phase >= 3 && !(s.step === 1 && ar(c).rootT > 0) ? 2 : 1;
+      if (s.step < n && t >= s.step * SR.snareGap) {
         const h = sim.hero;
         const z = sim.addHazard({ shape: 'circle', x: h.x, y: h.y, r: SR.snareR, warn: SR.snareWarn, dmg: SR.snareDmg, kind: HZ.snare });
         ar(c).snares.push(z);
         ev(sim, 'sr_snare', h.x, h.y);
         s.step++;
+        s.snareAt = t;
       }
-      return t >= (n - 1) * 0.75 + SR.snareWarn + 0.25;
+      return t >= s.snareAt + SR.snareWarn + 0.25;
     },
   },
   {
@@ -682,10 +799,12 @@ const ATTACKS: BossAttack<SorS>[] = [
       const y1 = e.y + dy * (e.r * 0.5);
       const z = sim.addHazard({ shape: 'line', x: x1, y: y1, x2: e.x + dx * 1300, y2: e.y + dy * 1300, r: SR.pollenHalf, warn: SR.pollenWarn, dmg: 0, kind: HZ.pollen });
       ar(c).gusts.push({ z, dx, dy });
+      c.s.gustA = ang;
       ev(sim, 'sr_gustwarn', e.x, e.y, ang);
     },
     tick(c, dt, t) {
-      if (t >= SR.pollenWarn && t - dt < SR.pollenWarn) ev(c.sim, 'sr_gust', c.e.x, c.e.y, Math.atan2(c.sim.hero.y - c.e.y, c.sim.hero.x - c.e.x));
+      // the puff goes down the lane that was marked, wherever Wick is by now
+      if (t >= SR.pollenWarn && t - dt < SR.pollenWarn) ev(c.sim, 'sr_gust', c.e.x, c.e.y, c.s.gustA);
       return t >= SR.pollenWarn + 0.5;
     },
   },
@@ -736,7 +855,8 @@ const ATTACKS: BossAttack<SorS>[] = [
     },
   },
   {
-    // She walks a marked path; roots erupt along it and she leaves a thorn trail
+    // She runs a marked lane as wide as her body and leaves a thorn trail. Each length of the
+    // mark stays until she has passed it and strikes then; that is the only blow of the run
     id: 'drag',
     phases: [2],
     begin(c) {
@@ -763,7 +883,24 @@ const ATTACKS: BossAttack<SorS>[] = [
         s.dx1 *= (SR.arenaR - 90) / r;
         s.dy1 *= (SR.arenaR - 90) / r;
       }
-      sim.addHazard({ shape: 'line', x: s.dx0, y: s.dy0, x2: s.dx1, y2: s.dy1, r: SR.dragHalf, warn: SR.dragWarn, dmg: SR.dragDmg, kind: HZ.drag });
+      const L = Math.hypot(s.dx1 - s.dx0, s.dy1 - s.dy0);
+      const segs = Math.max(1, Math.round(L / SR.dragSeg));
+      const ux = (s.dx1 - s.dx0) / segs;
+      const uy = (s.dy1 - s.dy0) / segs;
+      for (let q = 0; q < segs; q++)
+        sim.addHazard({
+          shape: 'line',
+          x: s.dx0 + ux * q,
+          y: s.dy0 + uy * q,
+          x2: s.dx0 + ux * (q + 1),
+          y2: s.dy0 + uy * (q + 1),
+          r: SR.dragHalf,
+          warn: SR.dragWarn + ((q + 1) * L) / segs / SR.dragSpeed,
+          dmg: SR.dragDmg,
+          kind: HZ.drag,
+        });
+      a.drag = { x0: s.dx0, y0: s.dy0, x1: s.dx1, y1: s.dy1 };
+      s.dragHurt = sim.stats.takenBy['hz' + HZ.drag] ?? 0;
       // the trail: thorn grows behind her as she passes (marked from now)
       const cells = cellsNearSegment(a, s.dx0, s.dy0, s.dx1, s.dy1, 22);
       const del = cells.map((k) => {
@@ -782,6 +919,8 @@ const ATTACKS: BossAttack<SorS>[] = [
         hold(e, dt);
         return false;
       }
+      // she runs him down once, not once per length of lane
+      if ((c.sim.stats.takenBy['hz' + HZ.drag] ?? 0) > s.dragHurt) for (const z of c.sim.hazards) if (z.kind === HZ.drag) z.dmg = 0;
       const d = Math.hypot(s.dx1 - e.x, s.dy1 - e.y);
       if (d > 6) {
         e.nosep = true;
@@ -899,9 +1038,23 @@ export const SORREL_SPEC: BossSpec<SorS> = {
     ['overgrow', 'wheel', 'bloom', 'creep', 'snare'],
   ],
   vary: 0.2,
-  state: () => ({ tx: 0, ty: 0, wanderT: 0, step: 0, dx0: 0, dy0: 0, dx1: 0, dy1: 0, wheelNext: 0, snareN: 0 }),
+  state: () => ({ tx: 0, ty: 0, wanderT: 0, step: 0, dx0: 0, dy0: 0, dx1: 0, dy1: 0, wheelNext: 0, snareAt: 0, dragHurt: 0, gustA: 0, heldT: 0 }),
   idle(c, dt) {
     idleMove(c, dt);
+    // no new attack is aimed at a rooted player; the rest she serves meanwhile still counts
+    const { brain, s, sim } = c;
+    if (!mayAim(ar(c))) {
+      s.heldT = s.heldT > 0 ? s.heldT + dt : Math.max(dt, brain.t);
+      brain.t = -0.001;
+    } else if (s.heldT > 0) {
+      brain.t = Math.min(s.heldT, (SORREL_SPEC.rest[0] * (1 - 0.12 * (brain.phase - 1))) / sim.diff.tempo);
+      s.heldT = 0;
+    }
+  },
+  always(c) {
+    // while she runs her lane the mark strikes, not her touch
+    const br = c.brain;
+    c.e.dmg = br.current?.id === 'drag' && br.t >= SR.dragWarn ? 0 : SR.bossDmg;
   },
   onIntro(c, dt) {
     hold(c.e, dt);

@@ -332,8 +332,11 @@ export const SORREL_AUDIO: LevelAudio = {
       const at = pan((ev.x + ev.x2) / 2);
       switch (ev.kind) {
         case HZ.creep:
-        case HZ.drag:
           play('br_sorrel_erupt', { pan: at });
+          return true;
+        case HZ.drag:
+          // one per length of lane: footfalls
+          play('br_sorrel_erupt', { pan: at, gain: 0.6 });
           return true;
         case HZ.seed:
           play('br_sorrel_seed', { pan: pan(ev.x) });

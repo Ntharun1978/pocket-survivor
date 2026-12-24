@@ -362,7 +362,7 @@ export class SorrelRig {
         }
         case 'snare': {
           // one claw drawn back, then driven toward his feet
-          const cyc = a.phase >= 3 && t >= 0.75 ? t - 0.75 : t;
+          const cyc = a.phase >= 3 && t >= SR.snareGap ? t - SR.snareGap : t;
           if (cyc < 0.28) {
             lx = -52;
             ly = -84;

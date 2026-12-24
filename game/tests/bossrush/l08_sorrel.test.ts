@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { fightDamageMod, fightDeath, fightBehave, fightLate, fightMoveHero, startFight, walkInArena, type Fight } from '../../src/modes/bossrush/fight';
 import { LEVEL } from '../../src/modes/bossrush/levels/l08_sorrel';
 import { cellAt, cellXY, mantle, reachable, type SorrelArena } from '../../src/modes/bossrush/levels/l08_sorrel/sim';
-import { SR, THORN_SRC } from '../../src/modes/bossrush/levels/l08_sorrel/data';
+import { HZ, SR, THORN_SRC } from '../../src/modes/bossrush/levels/l08_sorrel/data';
 import { botInput, greedyPolicy } from '../../src/sim/bot';
 import { hasRules, registerRules, type ModeRuntime } from '../../src/sim/mode';
 import { HERO_R, Sim, distToSegment } from '../../src/sim/sim';
@@ -184,7 +184,9 @@ function dodgeInput(sim: Sim, f: Fight, out: Input): Input {
       }
       if (boss) {
         const bd = Math.hypot(px - boss.x, py - boss.y);
-        if (bd < boss.r + 70) score -= 600 + (boss.r + 70 - bd) * 8;
+        // while she runs her marked lane the mark says where she will be: no need to back into thorn
+        const room = a.att === 'drag' ? HERO_R + 14 : 70;
+        if (bd < boss.r + room) score -= 600 + (boss.r + room - bd) * 8;
         if (a.wheel.on) {
           const wd = Math.hypot(px - a.wheel.cx, py - a.wheel.cy);
           if (wd < SR.wheelLen + 40) score -= 200 + (SR.wheelLen + 40 - wd) * 2;
@@ -512,6 +514,291 @@ describe('Level 8: Mother Sorrel, the Briar Queen', () => {
     a.openFrac = 0.4;
     expect(mantle(a)).toBeLessThan(open);
   });
+
+  // ------------------------------------------------------ fair marks
+
+  /** Steps with the hero standing still, untouched by grace, until `stop` or `max` seconds. */
+  function stand(sim: Sim, max: number, step: () => boolean | void): void {
+    for (let i = 0; i < max * 60; i++) {
+      stepIn(sim, still);
+      if (step()) return;
+    }
+  }
+
+  /**
+   * The test's own check, by the engine's exact hit rules: from here, with 0.18 s
+   * to react, does some straight walk come through every mark that lands in the
+   * next second without a hit and without entering thorn?
+   */
+  function wayOut(sim: Sim, a: SorrelArena): boolean {
+    const h = sim.hero;
+    const slop = HERO_R * 0.6;
+    const k0 = cellAt(h.x, h.y);
+    for (let q = 0; q < 72 * 14; q++) {
+      const an = ((q % 72) / 72) * Math.PI * 2;
+      const len = ((q / 72) | 0) * 0.08;
+      let ok = true;
+      let x = h.x;
+      let y = h.y;
+      for (let t = 0; t <= 1 && ok; t += 1 / 60) {
+        if (t > 0.18 && t <= 0.18 + len) {
+          const v = (h.speed * (a.thorn[cellAt(x, y)] ? SR.thornSlow : 1)) / 60;
+          x += Math.cos(an) * v;
+          y += Math.sin(an) * v;
+        }
+        const k = cellAt(x, y);
+        if (k !== k0 && (k < 0 || a.thorn[k] || (a.pend[k] > 0 && a.pend[k] <= t))) ok = false;
+        for (const z of sim.hazards) {
+          const left = z.warn - z.t;
+          if (z.dmg <= 0 || left > t || left <= t - 1 / 60) continue;
+          const d = z.shape === 'line' ? distToSegment(x, y, z.x, z.y, z.x2, z.y2) - z.r : z.shape === 'circle' ? Math.hypot(x - z.x, y - z.y) - z.r : Math.abs(Math.hypot(x - z.x, y - z.y) - z.r) - z.ringW / 2;
+          if (d < slop) ok = false;
+        }
+      }
+      if (ok) return true;
+    }
+    return false;
+  }
+
+  it('phase 3: a player caught by the first snare is not struck by a second; one who slips it meets another', () => {
+    for (let seed = 21; seed < 31; seed++) {
+      const { sim, f } = dodgeFight(seed, 3);
+      const a = arenaOf(f);
+      const brain = f.ctx.brain!;
+      // let the overgrowth that opens the phase pass, then stand in the middle
+      const input: Input = { mx: 0, my: 0 };
+      for (let i = 0; i < 60 * 12 && !(brain.phase === 3 && brain.log.includes('overgrow') && brain.mode === 'idle'); i++) stepIn(sim, dodgeInput(sim, f, input));
+      const setUp = () => {
+        a.thorn.fill(0);
+        a.pend.fill(0);
+        sim.hazards.length = 0;
+        for (const e of sim.enemies) if (!e.boss) e.dead = true;
+        sim.hero.x = 0;
+        sim.hero.y = 200;
+        f.ctx.boss!.x = 0;
+        f.ctx.boss!.y = -200;
+        a.rootT = a.freeT = 0;
+        sim.hero.iframes = 0;
+        brain.interrupt(0);
+        brain.force('snare');
+      };
+      setUp();
+      const before = sim.stats.takenBy['hz' + HZ.snare] ?? 0;
+      const marks = new Set<number>();
+      let rooted = 0;
+      stand(sim, SR.snareWarn + SR.rootT + 0.6, () => {
+        for (const z of sim.hazards) if (z.kind === HZ.snare) marks.add(z.id);
+        if (a.rootT > 0) {
+          rooted++;
+          expect(sim.hazards.filter((z) => z.dmg > 0).length, `seed ${seed}: marks on a rooted player`).toBe(0);
+        }
+      });
+      expect(rooted).toBeGreaterThan(60);
+      expect(marks.size).toBe(1);
+      expect((sim.stats.takenBy['hz' + HZ.snare] ?? 0) - before).toBe(SR.snareDmg);
+      // walking out of the first: the second still comes, with its whole warning
+      setUp();
+      marks.clear();
+      for (let i = 0; i < 60 * 1.5; i++) {
+        stepIn(sim, { mx: 1, my: 0 });
+        for (const z of sim.hazards)
+          if (z.kind === HZ.snare && !marks.has(z.id)) {
+            marks.add(z.id);
+            expect(z.warn).toBe(SR.snareWarn);
+          }
+      }
+      expect(marks.size).toBe(2);
+    }
+  });
+
+  it('nothing new is aimed at a rooted player, nor until 0.4 s after', () => {
+    for (let seed = 21; seed < 27; seed++) {
+      const { sim, f } = dodgeFight(seed, 1);
+      const a = arenaOf(f);
+      const brain = f.ctx.brain!;
+      sim.hazards.length = 0;
+      sim.hero.x = 0;
+      sim.hero.y = 200;
+      // two open blooms whose moment falls inside the root, and a boss about to attack
+      for (const x of [-250, 250]) {
+        const b = sim.spawnEnemy('sorrel_bloom', x, 250);
+        b.state = 1;
+        b.t = 2;
+        b.t2 = 0.3 + (x > 0 ? 0.4 : 0);
+      }
+      a.thorn.fill(0);
+      a.pend.fill(0);
+      a.rootT = SR.rootT;
+      brain.interrupt(0.5);
+      brain.force('creep');
+      let free = -1;
+      let firstSeed = -1;
+      let firstCreep = -1;
+      let t = 0;
+      stand(sim, 4, () => {
+        t += 1 / 60;
+        if (free < 0 && a.rootT <= 0) free = t;
+        for (const z of sim.hazards) {
+          if (z.kind === HZ.seed && firstSeed < 0) firstSeed = t;
+          if (z.kind === HZ.creep && firstCreep < 0) firstCreep = t;
+        }
+      });
+      expect(free).toBeGreaterThan(1);
+      expect(firstSeed - free, 'seed').toBeGreaterThanOrEqual(SR.aimAfterRoot - 0.02);
+      expect(firstCreep - free, 'creep').toBeGreaterThanOrEqual(SR.aimAfterRoot - 0.02);
+      // held, not lost
+      expect(firstSeed - free).toBeLessThan(1);
+      expect(firstCreep - free).toBeLessThan(1);
+    }
+  });
+
+  it('drag: wherever her body touches while she runs is marked until she has passed, and she strikes once', () => {
+    for (let seed = 31; seed < 37; seed++) {
+      const { sim, f } = dodgeFight(seed, 2);
+      const a = arenaOf(f);
+      const brain = f.ctx.brain!;
+      const boss = f.ctx.boss!;
+      const input: Input = { mx: 0, my: 0 };
+      for (let i = 0; i < 60 * 8 && !(brain.log.includes('uproot') && brain.mode === 'idle'); i++) stepIn(sim, dodgeInput(sim, f, input));
+      sim.hazards.length = 0;
+      a.thorn.fill(0);
+      a.pend.fill(0);
+      for (const e of sim.enemies) if (!e.boss) e.dead = true;
+      brain.interrupt(0);
+      brain.force('drag');
+      while (brain.current?.id !== 'drag') stepIn(sim, still);
+      expect(sim.hazards.filter((z) => z.kind === HZ.drag).every((z) => z.warn >= SR.dragWarn)).toBe(true);
+      // the reach of a mark and the reach of her touch
+      expect(SR.dragHalf + HERO_R * 0.6).toBeGreaterThanOrEqual(boss.r + HERO_R - 3);
+      // he stands in the lane, a third of the way along
+      const { x0, y0, x1, y1 } = a.drag;
+      sim.hero.x = x0 + (x1 - x0) * 0.4;
+      sim.hero.y = y0 + (y1 - y0) * 0.4;
+      sim.hero.iframes = 0;
+      const before = sim.stats.damageTaken;
+      let ran = 0;
+      let thorn = 0;
+      stand(sim, 4, () => {
+        if (brain.current?.id !== 'drag') return true;
+        thorn = sim.stats.takenBy[THORN_SRC] ?? 0;
+        if (brain.t < SR.dragWarn + 0.02) return;
+        ran++;
+        const L = Math.hypot(x1 - x0, y1 - y0);
+        const ux = (x1 - x0) / L;
+        const uy = (y1 - y0) / L;
+        const left = Math.hypot(x1 - boss.x, y1 - boss.y);
+        // the lane from her middle to its end is still marked, across her whole width
+        for (let d = 6; d <= left; d += 10)
+          for (const o of [-SR.dragHalf + 1, 0, SR.dragHalf - 1]) {
+            const px = boss.x + ux * d - uy * o;
+            const py = boss.y + uy * d + ux * o;
+            expect(sim.hazards.some((z) => z.kind === HZ.drag && distToSegment(px, py, z.x, z.y, z.x2, z.y2) <= z.r), `seed ${seed} at ${d}, ${o}`).toBe(true);
+          }
+        // and her touch does nothing the mark does not
+        expect(sim.stats.takenBy.sorrel ?? 0).toBe(0);
+        return;
+      });
+      expect(ran).toBeGreaterThan(30);
+      expect(sim.stats.damageTaken - before - thorn).toBe(SR.dragDmg);
+      expect(boss.dmg).toBe(SR.bossDmg);
+    }
+  });
+
+  it('a pollen puff goes down the marked lane, not after the player', () => {
+    const { sim, f } = dodgeFight(41, 1);
+    const brain = f.ctx.brain!;
+    brain.interrupt(0);
+    brain.force('pollen');
+    let warned = NaN;
+    let puff = NaN;
+    for (let i = 0; i < 60 * 2; i++) {
+      sim.step(1 / 60, { mx: 1, my: 0 });
+      for (const e of sim.events) {
+        if (e.t === 'm' && e.k === 'sr_gustwarn') warned = e.a;
+        if (e.t === 'm' && e.k === 'sr_gust') puff = e.a;
+      }
+      sim.events.length = 0;
+    }
+    expect(warned).not.toBeNaN();
+    expect(puff).toBe(warned);
+  });
+
+  it('a bloom holds its seed while the lane would leave nowhere to go, and spits once there is room', () => {
+    const { sim, f } = dodgeFight(51, 1);
+    const a = arenaOf(f);
+    f.ctx.brain!.interrupt(1e9);
+    // a dead end one cell wide, the bloom at its mouth: the lane would fill it
+    const [x, y] = cellXY(15, 20);
+    const wall = (wide: number) => {
+      a.pend.fill(0);
+      for (let k = 0; k < a.n * a.n; k++) {
+        const [cx, cy] = cellXY(k % a.n, (k / a.n) | 0);
+        a.thorn[k] = a.inside[k] && Math.abs(cx - x) < 260 && Math.abs(cy - y) < 260 && !(Math.abs(cy - y) < 10 + 40 * wide && cx < x + 280) ? 1 : 0;
+      }
+    };
+    const put = () => {
+      sim.hero.x = x;
+      sim.hero.y = y;
+    };
+    wall(0);
+    put();
+    const b = sim.spawnEnemy('sorrel_bloom', x + 250, y);
+    b.state = 1;
+    b.t = 2;
+    b.t2 = 0.1;
+    const seeds = () => sim.hazards.filter((z) => z.kind === HZ.seed).length;
+    stand(sim, 3, () => {
+      put();
+      expect(seeds()).toBe(0);
+    });
+    expect(a.heldSeeds).toBe(1);
+    // three cells wide: room to step aside
+    wall(1);
+    put();
+    let after = -1;
+    let t = 0;
+    stand(sim, 1, () => {
+      t += 1 / 60;
+      if (seeds()) after = t;
+      return after > 0;
+    });
+    expect(after).toBeGreaterThan(0);
+    expect(after).toBeLessThan(0.3);
+  });
+
+  it('no seed is marked during the wheel, the drag or the overgrowth without a way out', () => {
+    let n = 0;
+    const bad: string[] = [];
+    for (const id of ['wheel', 'drag', 'overgrow'])
+      for (const seed of [61, 62, 63, 64, 65, 66, 67, 68, 69, 70]) {
+        const { sim, f } = dodgeFight(seed, id === 'drag' ? 2 : 3);
+        const a = arenaOf(f);
+        const brain = f.ctx.brain!;
+        const seen = new Set<number>();
+        // he wanders carelessly and close, so that marks often crowd him
+        for (let i = 0; i < 60 * 40; i++) {
+          if (brain.mode === 'idle' && brain.t < 0.02) brain.force(id);
+          if (id === 'overgrow' && brain.mode === 'idle') a.thorn.fill(0);
+          if (sim.enemies.filter((e) => !e.dead && !e.boss).length < 3) {
+            const an = i * 0.7;
+            const b = sim.spawnEnemy('sorrel_bloom', Math.cos(an) * 330, Math.sin(an) * 330);
+            b.t2 = 1;
+          }
+          sim.hero.hp = sim.hero.maxHp;
+          const w = i * 0.011;
+          stepIn(sim, { mx: Math.cos(w * 2.3), my: Math.sin(w * 1.7) });
+          for (const z of sim.hazards)
+            if (z.kind === HZ.seed && !seen.has(z.id)) {
+              seen.add(z.id);
+              n++;
+              expect(a.rootT).toBeLessThanOrEqual(0);
+              if (!wayOut(sim, a)) bad.push(`${id} ${seed} at ${f.t.toFixed(2)}`);
+            }
+        }
+      }
+    expect(n).toBeGreaterThan(40);
+    expect(bad, `${bad.length} of ${n}`).toEqual([]);
+  }, 30000);
 
   it('is deterministic', () => {
     const run = () => {
