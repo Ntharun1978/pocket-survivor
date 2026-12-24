@@ -116,8 +116,9 @@ export function rig(pose: Pose, t: number, time: number, walk = 0): Rig {
       legFr = lerp(lerp(0, -0.75, raise), 0, slam);
       legFy = lerp(lerp(0, -16, raise), 0, slam);
       bodyRot = lerp(lerp(0, -0.1, raise), 0.08, slam);
-      armBr = lerp(lerp(0.14, 0.7, raise), 0.25, slam);
-      armFr = lerp(lerp(-0.12, -1.0, raise), -0.2, slam);
+      // (told by the fists, not the foot: lightning gathers at his feet and hides them)
+      armBr = lerp(lerp(0.14, 1.9, raise), 0.3, slam);
+      armFr = lerp(lerp(-0.12, -2.6, raise), -0.45, slam);
       bodySy = lerp(1, 0.92, slam * (1 - seg(t, 0.8, 1.1)));
       bodySx = lerp(1, 1.06, slam * (1 - seg(t, 0.8, 1.1)));
       break;

@@ -101,11 +101,16 @@ const riseWind: Recipe = (v, k) => {
 
 const postLit: Recipe = (v, k) => {
   const t = v.t;
-  // the old lamp catches: a soft whoomp and a warm glass ring
-  noiseHit(v, 'pink', 'lowpass', 300, 1400, 0.8, t, 0.04, 0.3, 0.35, v.out, k.rnd);
-  fmBell(v, 523 * k.p, t + 0.05, 0.9, 0.12, 2, 0.6);
-  fmBell(v, 784 * k.p, t + 0.12, 0.8, 0.09, 2, 0.6);
-  fmBell(v, 1046 * k.p, t + 0.2, 0.7, 0.07, 2, 0.6);
+  // the flame leaps across: a quick flutter of air, then the old wick takes with a warm glass ring
+  noiseHit(v, 'pink', 'bandpass', 500, 2400, 1.4, t, 0.03, 0.16, 0.4, v.out, k.rnd);
+  noiseHit(v, 'pink', 'lowpass', 300, 1500, 0.8, t + 0.16, 0.02, 0.3, 0.4, v.out, k.rnd);
+  fmBell(v, 523 * k.p, t + 0.17, 0.9, 0.13, 2, 0.6);
+  fmBell(v, 784 * k.p, t + 0.23, 0.8, 0.1, 2, 0.6);
+};
+
+/** It has cooled: one small clink, an invitation. */
+const postReady: Recipe = (v, k) => {
+  fmBell(v, 784 * k.p, v.t, 0.4, 0.05, 2, 0.5);
 };
 
 const postOut: Recipe = (v, k) => {
@@ -162,6 +167,7 @@ const SFX: Record<string, [Recipe, SfxSpec]> = {
   br_sexton_mound: [mound, S(60, 4, 0.5, 0.9, 30, 2)],
   br_sexton_risewind: [riseWind, S(200, 1, 0.6, 0.7)],
   br_sexton_postlit: [postLit, S(200, 2, 1.1, 0.9, 10, 2)],
+  br_sexton_postready: [postReady, S(200, 2, 0.6, 0.6)],
   br_sexton_postout: [postOut, S(200, 2, 0.5, 0.6)],
   br_sexton_hush: [hush, S(60, 3, 0.3, 0.6)],
   br_sexton_enter: [enter, S(500, 1, 4.8, 1, 0, 3)],
@@ -317,6 +323,9 @@ export const SEXTON_AUDIO: LevelAudio = {
         break;
       case 'sx_postlit':
         play('br_sexton_postlit', p);
+        break;
+      case 'sx_postready':
+        play('br_sexton_postready', p);
         break;
       case 'sx_postout':
         play('br_sexton_postout', p);

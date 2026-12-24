@@ -11,7 +11,7 @@ export const LEVEL: BossLevel<SextonArena> = {
   title: 'the Bell-Sower',
   lore:
     'The gravedigger of the warded yard. He buries bells instead of the dead, and they ring when he says. ' +
-    'The old lamplighters left their posts standing; a lit lamp still hushes his bells.',
+    'The old lamplighters left their posts standing: run past one and your flame leaps across, and while it burns it hushes his bells.',
   arenaName: 'The Belled Yard',
   idea: 'Read the fuses',
   arenaR: SX.arenaR,
