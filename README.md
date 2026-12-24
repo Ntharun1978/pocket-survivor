@@ -1,15 +1,17 @@
 # Wickwarden
 
-An original one-thumb survival game for Android, with two modes chosen from a mode selection screen (v2.1.0).
+An original one-thumb survival game for Android, with three modes chosen from a mode selection screen (v3.0.0).
 
 - **The Gloamfen.** You are Wick, the last lamplighter: hold the clearing through one long night while the Gloam pours out of the black water, until Noctua, the Hollow Moon, comes down to put your lantern out. A night lasts about 11 to 13 minutes. This is the v1.0.0 game, unchanged.
 - **The Rimepass.** Walk the Emberwain, an iron hearth on legs, up a frozen pass to relight the Skyhearth. The wain only walks while you stand in its ring of warmth; the cold outside it slows, numbs and bites; the ring is as large as the fire is fed. Two gatekeepers hold the road and the Winter Coil is wound around the summit. A climb lasts about 12 to 18 minutes.
-- **Three difficulty levels per mode: Normal, Hard, Brutal.** Picked on the mode card; Hard and Brutal bring more enemies at once, tougher and harder-hitting foes, and elites and bosses that move faster and rest less between attacks (warning times stay the same). Records are kept per level.
+- **The Ten Wards.** A descent through ten warded doors with one boss behind each, no two of them alike, down to Umbra, Wick's own unlit shadow. Every fight feeds the build, every broken ward gives up a trophy and a safe rest where the run is saved. A full descent lasts about 20 to 30 minutes; the level select opens any ward from the first launch, with a quick draft of the powers a full run would have by then.
+- **Three difficulty levels in the first two modes: Normal, Hard, Brutal.** Picked on the mode card; Hard and Brutal bring more enemies at once, tougher and harder-hitting foes, and elites and bosses that move faster and rest less between attacks (warning times stay the same). Records are kept per level.
 
 - **Download:** [`dist/wickwarden.apk`](dist/wickwarden.apk) (test-signed, personal use only)
 - **Design sheet:** [`DESIGN.md`](DESIGN.md) · **Progress and test log:** [`PROGRESS.md`](PROGRESS.md)
-- **Screenshots and recording:** [`docs/screenshots/`](docs/screenshots/README.md) (v2 set: [`docs/screenshots/v2/`](docs/screenshots/v2/README.md))
-- **How the two modes differ, and the originality audit:** [`docs/MODE_DIFFERENTIATION.md`](docs/MODE_DIFFERENTIATION.md) · **Notes for the next mode:** [`docs/BOSS_RUSH_NOTES.md`](docs/BOSS_RUSH_NOTES.md)
+- **Screenshots and recording:** [`docs/screenshots/`](docs/screenshots/README.md) (the ten bosses: [`docs/screenshots/v3/`](docs/screenshots/v3/README.md); v2 set: [`docs/screenshots/v2/`](docs/screenshots/v2/README.md))
+- **The ten bosses, their attacks and both originality audits:** [`docs/BOSS_RUSH_DESIGN.md`](docs/BOSS_RUSH_DESIGN.md)
+- **How the first two modes differ, and the originality audit:** [`docs/MODE_DIFFERENTIATION.md`](docs/MODE_DIFFERENTIATION.md)
 - **What was made and what was sourced:** [`docs/CREDITS.md`](docs/CREDITS.md)
 
 ## Install on a phone
@@ -19,7 +21,7 @@ An original one-thumb survival game for Android, with two modes chosen from a mo
 3. Play Protect may warn that it does not recognise the developer, because the app is signed with a throwaway test key. Choose **Install anyway** (sometimes under **More details**).
 4. Open **Wickwarden**. It needs no account, no network and no permissions.
 
-A newer build installs over an older one and keeps your save, because every build is signed with the same committed test key. v2.0.0 installs over v1.0.0 and carries its records, unlocks and settings into the Gloamfen's record (checked in tests and in headless Chromium against a real v1.0.0 save; not yet on a phone). The v1.0.0 APK is kept at [`dist/archive/wickwarden-v1.0.0.apk`](dist/archive/wickwarden-v1.0.0.apk).
+A newer build installs over an older one and keeps your save, because every build is signed with the same committed test key. v2.0.0 installs over v1.0.0 and carries its records, unlocks and settings into the Gloamfen's record (checked in tests and in headless Chromium against a real v1.0.0 save; not yet on a phone). v3.0.0 installs over both the same way. The v2.0.0 APK is kept at [`dist/archive/wickwarden-v2.0.0.apk`](dist/archive/wickwarden-v2.0.0.apk) and the v1.0.0 APK at [`dist/archive/wickwarden-v1.0.0.apk`](dist/archive/wickwarden-v1.0.0.apk).
 
 ## How it is built
 
@@ -79,7 +81,7 @@ cd game && npm ci && npm run dev
 
 | Command (in `game/`) | What it does | Platform |
 |---|---|---|
-| `npm test` | Simulation tests: skills, tiers, enemies, bosses, level-up freeze, saving and the v1 save migration, the mode registry, exact replays of the recorded v1.0.0 nights, and everything in the Rimepass (ring, Heat and Rime, every enemy, elite and boss attack, events, skills, gifts, whole bot climbs) | Node |
+| `npm test` | Simulation tests: skills, tiers, enemies, bosses, level-up freeze, saving and the v1 save migration, the mode registry, exact replays of the recorded v1.0.0 nights, and everything in the Rimepass (ring, Heat and Rime, every enemy, elite and boss attack, events, skills, gifts, whole bot climbs), and in the Ten Wards (every boss, whole descents, saving and resuming at each intermission) | Node |
 | `RIME_DBG=1 BRIEF=1 SEEDS=1,2,3 npx vitest run tests/report/rimedbg` | Automated player climbs the Rimepass and prints what happened where; add `DIFF=0\|1\|2` to play at a difficulty level | Node |
 | `BALANCE=1 SEEDS=1,2,3 npx vitest run tests/report --reporter=verbose --silent=false` | Automated player runs whole nights and prints a balance table | Node |
 | `DIFF=1 BALANCE=1 npx vitest run tests/report/balance --disable-console-intercept` | Bot runs of the Gloamfen at a difficulty level (`DIFF=0\|1\|2`), with a balance table | Node |
@@ -92,6 +94,11 @@ cd game && npm ci && npm run dev
 | `node tools/perf.mjs 1 full` | Stress test, Gloamfen: 200+ enemies, five maxed skills, the boss | headless Chromium |
 | `node tools/perf-rimepass.mjs 1 full` | Stress test, Rimepass: 200 Rime around the wain in a whiteout, then the Winter Coil's last phase | headless Chromium |
 | `node tools/v2-shots.mjs <dir> [starter]` | The v2 screenshot set from real bot climbs of the Rimepass, frames caught on game events | headless Chromium |
+| `BOSSRUN=1 SEEDS=1,2,3 STARTERS=storm npx vitest run tests/report/bossrun.test.ts --reporter=verbose --silent=false` | Whole descents by the automated player: time, hits and level at every ward (`MORTAL=1` lets it die) | Node |
+| `node tools/bossrush/shots.mjs <ward>` | One boss: entrance, every attack in every phase, defeat, as a contact sheet | headless Chromium |
+| `node tools/bossrush/screens.mjs <dir>` | The Ten Wards' own screens, driven by taps | headless Chromium |
+| `node tools/bossrush/perf.mjs 1,2,3 4` | Script time per frame in each ward and phase, with a CPU slowdown | headless Chromium |
+| `node tools/bossrush/record.mjs <out.webm> <ward>` | Short recording of a ward | headless Chromium |
 | `node tools/audio-check.mjs` | Renders every sound and track and checks levels | headless Chromium |
 
 Test hooks (`window.__ww`) exist only in the dev bundle; the production bundle that goes into the APK is compiled without them.
