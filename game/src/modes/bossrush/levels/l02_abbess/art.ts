@@ -774,11 +774,24 @@ function drawPuddle(c: Ctx): void {
   c.fill();
 }
 
+/** The level select's picture: her veiled wax face and the crown of candles, close up. */
+function drawPortrait(c: Ctx): void {
+  c.save();
+  c.beginPath();
+  c.rect(-75, -75, 150, 150);
+  c.clip();
+  c.translate(0, 236);
+  c.scale(1.62, 1.62);
+  drawAbbess(c, { pose: 'fold', f: 0 });
+  c.restore();
+}
+
 // ---------------------------------------------------------------- sprites
 
 export function abbessSprites(): Record<string, SpriteDef> {
   const out: Record<string, SpriteDef> = {};
   const boss = (o: AbOpts): SpriteDef => ({ w: 150, h: 210, ax: 0.5, ay: 0.88, flash: true, draw: (c) => drawAbbess(c, o) });
+  out.abbess_portrait = { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: drawPortrait };
   for (let f = 0; f < 3; f++) out['abbess_glide_' + 'abc'[f]] = boss({ pose: 'fold', f });
   out.abbess_kindle = boss({ pose: 'up', f: 1 });
   out.abbess_kindle2 = boss({ pose: 'up', f: 2 });
@@ -880,9 +893,9 @@ export function abbessVignette(size = 256): HTMLCanvasElement {
   const g = c.createRadialGradient(h, h, 0, h, h, h * Math.SQRT2);
   g.addColorStop(0, 'rgba(18,8,4,0)');
   g.addColorStop(0.38, 'rgba(18,8,4,0)');
-  g.addColorStop(0.62, 'rgba(18,8,4,0.3)');
-  g.addColorStop(0.85, 'rgba(14,6,3,0.7)');
-  g.addColorStop(1, 'rgba(10,4,2,0.85)');
+  g.addColorStop(0.62, 'rgba(18,8,4,0.2)');
+  g.addColorStop(0.85, 'rgba(14,6,3,0.5)');
+  g.addColorStop(1, 'rgba(10,4,2,0.72)');
   c.fillStyle = g;
   c.fillRect(0, 0, size, size);
   return cv;

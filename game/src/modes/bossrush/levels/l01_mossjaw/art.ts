@@ -812,6 +812,15 @@ function reeds(c: Ctx, seed: number): void {
   }
 }
 
+/** The level select's picture: the whole face close up, brow lily, grim mouth, lamp in the belly. */
+function portrait(c: Ctx): void {
+  c.save();
+  c.translate(0, 72);
+  c.scale(1.14, 1.34);
+  drawToad(c, { squash: 1, legs: 'sit', mouth: 0.42, eyes: 'open', lamp: 1.2 });
+  c.restore();
+}
+
 // ------------------------------------------------------------- the sprites
 
 export const POSES: Record<string, Pose> = {
@@ -832,6 +841,7 @@ export function mossjawSprites(): Record<string, SpriteDef> {
   for (const [name, pose] of Object.entries(POSES)) {
     out['mossjaw_' + name] = { w: 200, h: 170, ax: 0.5, ay: 0.74, flash: true, draw: (c) => drawToad(c, pose) };
   }
+  out.mossjaw_portrait = { w: 150, h: 150, ax: 0.5, ay: 0.5, draw: portrait };
   out.mossjaw_sac = { w: 72, h: 54, ax: 0.5, ay: 0.5, draw: sac };
   out.mossjaw_lamp = { w: 70, h: 70, ax: 0.5, ay: 0.5, draw: (c) => wardLamp(c, 0, 0, 1.2, 1) };
   out.mossjaw_lamp_out = { w: 40, h: 50, ax: 0.5, ay: 0.5, draw: (c) => wardLamp(c, 0, 0, 1.2, 0) };
@@ -859,11 +869,8 @@ export function mossjawSprites(): Record<string, SpriteDef> {
     ax: 0.5,
     ay: 0.5,
     draw: (c) => {
-      glow(c, 0, 0, 98, MP.lamp1, 0.7);
-      circle(c, 0, 0, 74);
-      c.lineWidth = 6;
-      c.strokeStyle = withAlpha(MP.lamp2, 0.8);
-      c.stroke();
+      // the colour of danger, not of lamplight: a warm gold ring would invite Wick in
+      glow(c, 0, 0, 98, MP.danger, 0.75);
     },
   };
   out.mossjaw_flower = { w: 40, h: 36, ax: 0.5, ay: 0.5, draw: (c) => lilyFlower(c, 0, 0, 1) };

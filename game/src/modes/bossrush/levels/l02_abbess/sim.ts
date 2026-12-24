@@ -395,7 +395,10 @@ export const ARENA: BossLevel<AbbessArena>['arena'] = {
       e.x = sc[0];
       e.y = sc[1];
     }
+    const before = e.t;
     if (!frozen) e.t += dt;
+    // for the eye and ear only: two seconds of the hymn are left
+    if (before < AB.hymn - 2 && e.t >= AB.hymn - 2) ev(sim, 'abLast', e.x, e.y);
     if (e.t >= AB.hymn) {
       e.t -= AB.hymn;
       vesperRay(sim, e);

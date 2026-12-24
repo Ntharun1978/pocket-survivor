@@ -1,6 +1,5 @@
 // Level 5 — Veyra of the Hundred Panes: phases, patterns, warnings, a dodging
 // player, an automated player with an ordinary build, determinism (Node).
-import { writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight, type Fight } from '../../src/modes/bossrush/fight';
 import { LEVEL } from '../../src/modes/bossrush/levels/l05_veyra';
@@ -250,7 +249,7 @@ describe('Veyra: phases, rhythm and patterns', () => {
     expect(a.sim.stats.damageTaken).toBe(0);
   });
 
-  it('measures the warning of every hazard kind (all at least 0.8 s) and records them', () => {
+  it('measures the warning of every hazard kind (all at least 0.8 s) and reports them', () => {
     const { warnings } = scriptedRun(11, 150);
     const kinds = new Set(LEVEL.patterns.flatMap((p) => p.hz));
     const rows: string[] = [];
@@ -261,12 +260,9 @@ describe('Veyra: phases, rhythm and patterns', () => {
       const max = Math.max(...w!);
       expect(min, `hazard ${k}`).toBeGreaterThanOrEqual(0.8);
       const name = Object.entries(HZ).find(([, v]) => v === k)![0];
-      rows.push(`| ${k} | ${name} | ${w!.length} | ${min.toFixed(2)} | ${max.toFixed(2)} |`);
+      rows.push(`${k} ${name}: ${min.toFixed(2)}-${max.toFixed(2)} s (n=${w!.length})`);
     }
-    writeFileSync(
-      new URL('../../src/modes/bossrush/levels/l05_veyra/warnings.generated.md', import.meta.url),
-      '| kind | attack | landed | min warning (s) | max warning (s) |\n|---|---|---|---|---|\n' + rows.sort().join('\n') + '\n',
-    );
+    console.log('[veyra warnings] ' + rows.sort().join(', '));
   });
 
   it('the real one is the only one with a shadow: exactly one boss among identical images', () => {
@@ -369,7 +365,7 @@ describe('Veyra: an automated player with an ordinary build', () => {
     const median = times[Math.floor(times.length / 2)];
     expect(median).toBeGreaterThanOrEqual(LEVEL.targetTime[0]);
     expect(median).toBeLessThanOrEqual(LEVEL.targetTime[1]);
-    writeFileSync(new URL('../../src/modes/bossrush/levels/l05_veyra/botruns.generated.md', import.meta.url), rows.join('\n') + `\nmedian ${median.toFixed(0)} s\n`);
+    console.log(`[veyra bot] ${rows.join(' | ')} | median ${median.toFixed(0)} s`);
     const a = botFight(9, 'wick', ORDINARY_LEVEL);
     const b = botFight(9, 'wick', ORDINARY_LEVEL);
     expect(a.log).toEqual(b.log);
