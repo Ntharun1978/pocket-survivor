@@ -174,6 +174,7 @@ export class Renderer {
         screen: this.screenFx,
       },
     });
+    this.fx.boltAlpha = this.mv.boltAlpha ?? 1;
   }
 
   /** Releases the loaded mode's textures, scenery and pooled sprites. */

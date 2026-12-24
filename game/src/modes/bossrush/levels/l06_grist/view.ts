@@ -80,6 +80,8 @@ interface Streak {
 }
 
 class GristView implements LevelView<GristArena> {
+  // he stands on the north rim: Wick in the far south and his head both have to fit
+  readonly zoomFar = 0.63;
   enemyArt = {};
   private stoneOut: Sprite;
   private stoneIn: Sprite;

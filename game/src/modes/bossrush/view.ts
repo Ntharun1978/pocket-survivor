@@ -73,6 +73,8 @@ class BossRushView implements ModeView {
   private lvView: LevelView | null = null;
   private ground: Graphics;
   private top: Graphics;
+  /** One boss stands under every bolt here: its pose is the warning, so the lightning stays see-through. */
+  readonly boltAlpha = 0.45;
   private flashes: Flash[] = [];
   /** When each foe last blinked white. */
   private flashAt = new Map<number, number>();
@@ -209,7 +211,7 @@ class BossRushView implements ModeView {
       y1 = Math.max(y1, y);
     }
     // room for the HUD above and the thumb below
-    const zoom = Math.max(ZOOM_FAR, Math.min(1, (view.hw * 2) / (x1 - x0 + 210), (view.top + view.bot) / (y1 - y0 + 430)));
+    const zoom = Math.max(this.lvView?.zoomFar ?? ZOOM_FAR, Math.min(1, (view.hw * 2) / (x1 - x0 + 210), (view.top + view.bot) / (y1 - y0 + 430)));
     const hw = view.hw / zoom;
     const top = view.top / zoom;
     const bot = view.bot / zoom;

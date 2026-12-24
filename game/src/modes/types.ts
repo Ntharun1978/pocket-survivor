@@ -89,6 +89,8 @@ export interface ModeView {
    * hook the camera follows Wick, or `focus`, at the ordinary zoom.
    */
   camera?(sim: Sim, view: { hw: number; top: number; bot: number }): { x: number; y: number; zoom: number; rate: number } | null;
+  /** How solid the player's lightning is drawn (default 1). */
+  readonly boltAlpha?: number;
   /** Sprite for one of the mode's own pickups (crystal kind 3 or higher). */
   pickupTex?(g: Gem): string;
   /** How to draw a ground effect of the mode's own kind: sprite, the radius it is drawn for, blend, flames per second. */

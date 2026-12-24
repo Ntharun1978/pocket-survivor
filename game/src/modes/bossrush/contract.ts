@@ -126,6 +126,8 @@ export interface LevelView<A = any> {
   event?(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean;
   /** A place to look at instead of the fight (a defeat scene). Usually null. */
   focus?(sim: Sim): [number, number] | null;
+  /** How far the camera may draw back in this arena (share of the ordinary scale; 0.74 when left out). */
+  readonly zoomFar?: number;
   /** What the camera keeps in the frame together with Wick (default: the boss). */
   subjects?(sim: Sim): [number, number][];
   destroy(): void;

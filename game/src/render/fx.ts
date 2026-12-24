@@ -124,6 +124,11 @@ export class Fx {
     add.addChild(this.flashS);
   }
 
+  /** How solid the player's lightning is drawn (1 everywhere but in fights against one large boss it must not hide). */
+  set boltAlpha(a: number) {
+    this.boltLayer.alpha = a;
+  }
+
   clear(): void {
     for (const p of this.parts) this.release(p.s);
     this.parts.length = 0;

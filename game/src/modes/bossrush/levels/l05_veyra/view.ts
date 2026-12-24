@@ -79,6 +79,8 @@ const pathLen = (p: number[]): number => {
 };
 
 class VeyraView implements LevelView<VeyraArena> {
+  // her images stand on a ring 660 wide
+  readonly zoomFar = 0.66;
   enemyArt = {};
   private floor = new Graphics();
   private points: Sprite[] = [];

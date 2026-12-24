@@ -13,13 +13,13 @@
 |---|---|---|
 | 1 analysis, Mode 2 baselines, design + audit | done | none |
 | 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `8776ad59f46eb08911c602a7b1a35337da0341f1100c1392d5b8c4711e69463c` |
-| 3 levels 3–6 | levels 4 and 5 finished and reviewed; 3 and 6 being finished | |
-| 4 levels 7–9 | level 7 finished and reviewed; 8 and 9 being finished | |
+| 3 levels 3–6 | **done** | v2.3.0 (14), 795490 bytes, sha256 `abfba33e8319c1ab618577a1c16229ca0616551e685d31af06bc3e4f69ff92f8` |
+| 4 levels 7–9 | all three finished and reviewed, merging | |
 | 5 level 10 | view done, sound being written | |
 | 6 balance, second audit, proof | whole-run balance done once (below) | |
 | 7 final v3.0.0 | | |
 
-`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (2 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
+`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (6 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
 
 ### Milestone 2 log (v2.2.0)
 
@@ -32,11 +32,20 @@
 - **Heap** (*headless Chromium, after forced garbage collection*): DOM nodes and listeners stay flat over 14 enter/leave cycles in every mode. The JS heap still gains about 0.1 MB per run in all three modes, flattening; to be traced with heap snapshots in milestone 6.
 - **Not verified on Android:** nothing in this file is an Android result.
 
+### Milestone 3 log (v2.3.0)
+
+- Wards 3–6 open: Sexton Marrowbell, Sir Pellam, Veyra, Grist. Each has view, art, music, effects, tests and NOTES.md (measured warnings, weak spots).
+- Shared: a level may set how far its camera draws back (`zoomFar`: Grist 0.63, Veyra 0.66); the player's lightning is drawn at 45% in this mode so it does not hide the boss (`ModeView.boltAlpha`; Modes 1 and 2 keep 100%); a descent saved by an older build goes on through wards opened since.
+- `tests/bossrush-full.test.ts`: whole descents over all ten real bosses with three starters, saved and resumed at every one of the nine intermissions and identical to an uninterrupted run, an empty field after every fight, every ward winnable from the level-select draft.
+- Checks: 436 unit and simulation tests passed, 10 report tools skipped (*Node, cloud*); 98 of 98 browser checks and the touch-only smoke test (*headless Chromium, cloud*).
+- The v2.2.0 commit's Actions run failed (two Canticle tests wrote debug files to a path that exists only on this machine; ward 7 was sealed in that build). Fixed in the next commit, whose run passed.
+- Whole-run times after the merges (15 bot descents): 18 to 33 minutes, median about 25; every ward's median within 15 s of its target window or inside it.
+
 ### How to resume
 
 - Re-read the three briefs, this file and DESIGN.md. `git log --oneline` shows which level branches are merged. Per level: `game/src/modes/bossrush/levels/lNN_<id>/NOTES.md` when it is finished.
 - Useful tools (from `game/`, after `npm run build:dev`): `node tools/bossrush/shots.mjs <level> out.png` (contact sheet of a fight), `node tools/bossrush/screens.mjs <dir>` (the mode's screens), `PART=fresh|switch|saves|phones node tools/shell-check.mjs` (parts can run side by side), `MODE=bossrush node tools/smoke.mjs <dir>/` (production bundle, touch only).
-- **Next concrete action:** merge level 7, finish and review levels 3 and 6, set `READY = 6`, deliver the milestone 3 build.
+- **Next concrete action:** set `READY = 9`, run the gate, deliver v2.4.0 (code 15); then Umbra, `READY = 10`, v2.5.0.
 
 ---
 
