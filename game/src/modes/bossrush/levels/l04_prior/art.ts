@@ -6,8 +6,9 @@
  * halberd and javelins as separate sprites the view places around him by his
  * facing angle. Facing has to read at phone size, so every direction carries
  * three cues: the visor slit (front only), the red crest streaming back off
- * the helm, and the shield (heraldic face out front, straps and planks seen
- * from behind). His back wears a blue cloak: cloth, not steel.
+ * the helm, and the shield (polished face out front, straps and planks seen
+ * from behind). One colour code runs through him: red cloth (surcoat, cloak)
+ * is what a blow can bite, bright silver with a blue cross is what turns it.
  */
 import type { SpriteDef } from '../../../../art/atlas';
 import { circle, ellipse, glow, linear, poly, radial, roundRect, seeded, star, TAU, withAlpha, type Ctx } from '../../../../art/draw';
@@ -26,6 +27,9 @@ export const C = {
   red1: '#931c26',
   red2: '#c9323a',
   red3: '#ef6a5e',
+  wine0: '#3d0b16',
+  wine1: '#7a1a28',
+  wine2: '#a93240',
   gold0: '#8a6424',
   gold1: '#d4a84e',
   gold2: '#f4dc93',
@@ -84,6 +88,8 @@ export interface BodyPose {
   throwArm?: number;
   /** Kneeling (defeat). */
   kneel?: boolean;
+  /** Stunned: knees gone, arms hanging, the helm lolling. */
+  stun?: boolean;
 }
 
 /** One frame of the knight without shield or halberd. Anchor at his feet. */
@@ -93,7 +99,8 @@ export function drawBody(c: Ctx, dir: Dir, pose: BodyPose): void {
   const front = z >= 0;
   const lean = pose.lean ?? 0;
   const kneel = !!pose.kneel;
-  const drop = kneel ? 26 : lean * 6;
+  const stun = !!pose.stun;
+  const drop = kneel ? 26 : stun ? 11 : lean * 6;
   // ---- legs
   const hip = -44 + drop;
   const legSpread = lerp(10, 4, k);
@@ -105,7 +112,7 @@ export function drawBody(c: Ctx, dir: Dir, pose: BodyPose): void {
     const fx = side * legSpread + k * s * 9;
     let fy = -lift(-s * (k > 0.3 ? 1 : 1)) + (z !== 0 ? s * 2 * Math.sign(z) * 0 : 0);
     if (kneel) fy = side < 0 ? -2 : -16;
-    legs.push([side, fx, fy]);
+    legs.push([side, fx + (stun ? side * 7 : 0), fy]);
   }
   // the far leg first (in a side view the right leg (side 1) is nearer the camera when facing east)
   legs.sort((a, b) => a[0] - b[0]);
@@ -188,8 +195,59 @@ export function drawBody(c: Ctx, dir: Dir, pose: BodyPose): void {
     c.strokeStyle = C.steel2;
     c.stroke();
   }
+  if (stun || kneel) {
+    // arms gone slack, gauntlets by his knees
+    for (const side of [-1, 1]) {
+      if (k > 0.85 && side < 0) continue;
+      const ax = side * sh * (1 - 0.35 * k) + k * 3 * side;
+      c.beginPath();
+      c.moveTo(ax, top + 18);
+      c.quadraticCurveTo(ax + side * 6, top + 32, ax + side * 3 + k * 6, top + 48);
+      c.lineWidth = 10;
+      c.strokeStyle = C.ink;
+      c.stroke();
+      c.lineWidth = 6.5;
+      c.strokeStyle = C.steel2;
+      c.stroke();
+      circle(c, ax + side * 3 + k * 6, top + 50, 5.5);
+      c.fillStyle = C.steel3;
+      c.fill();
+      ink(c, 1.8);
+    }
+  }
+  if (kneel) {
+    // the knee he is up on, and the greave under it
+    c.lineCap = 'round';
+    for (const [w, col] of [[14, C.ink], [10, C.steel1]] as [number, string][]) {
+      c.beginPath();
+      c.moveTo(4, hip + 12);
+      c.lineTo(23, hip + 9);
+      c.lineTo(22, -5);
+      c.lineWidth = w;
+      c.strokeStyle = col;
+      c.stroke();
+    }
+    circle(c, 23, hip + 9, 7);
+    c.fillStyle = C.steel3;
+    c.fill();
+    ink(c, 1.8);
+    ellipse(c, 25, -3, 11, 4.5, 0);
+    c.fillStyle = C.steel2;
+    c.fill();
+    ink(c, 1.8);
+  }
   // ---- helm: the great helm, crest streaming back
-  helm(c, k, z, top - 2);
+  c.save();
+  if (stun) {
+    c.translate(k * 3 + 5, top + 1);
+    c.rotate(0.42);
+    helm(c, k, z, 0);
+  } else if (kneel) {
+    c.translate(7, top + 1);
+    c.rotate(0.34);
+    helm(c, k, z, 0);
+  } else helm(c, k, z, top - 2);
+  c.restore();
 }
 
 function leg(c: Ctx, hx: number, hy: number, fx: number, fy: number, k: number, kneelFold: boolean): void {
@@ -232,12 +290,12 @@ function cloak(c: Ctx, k: number, z: number, drop: number, behind: boolean): voi
   if (behind) {
     // peeks out at his sides and below the tabard
     poly(c, [-w - 4 + k * 6, top + 4, w + 4 + k * 6, top + 4, w + 8 - k * 12, -6, -w - 8 - k * 12, -6]);
-    c.fillStyle = C.blue0;
+    c.fillStyle = C.wine0;
     c.fill();
     ink(c, 2);
     return;
   }
-  // seen from behind: a heavy blue cloak with the Prior's white cross
+  // seen from behind: a heavy wine-red cloak with the Prior's white cross
   c.beginPath();
   c.moveTo(-w - 2, top + 2);
   c.quadraticCurveTo(-w - 10, -30, -w - 6 - k * 10, -4);
@@ -247,11 +305,11 @@ function cloak(c: Ctx, k: number, z: number, drop: number, behind: boolean): voi
   }
   c.quadraticCurveTo(w + 10, -30, w + 2, top + 2);
   c.closePath();
-  c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.blue0], [0.45, C.blue1], [0.6, C.blue2], [1, C.blue0]]);
+  c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.wine0], [0.45, C.wine1], [0.6, C.wine2], [1, C.wine0]]);
   c.fill();
   ink(c);
   // folds
-  c.strokeStyle = withAlpha(C.blue0, 0.9);
+  c.strokeStyle = withAlpha(C.wine0, 0.9);
   c.lineWidth = 2;
   for (const fx of [-0.45, 0.1, 0.55]) {
     c.beginPath();
@@ -329,113 +387,125 @@ function helm(c: Ctx, k: number, z: number, y: number): void {
 
 // ---------------------------------------------------------------- shield
 
-/** Tower shield, face out: blue steel with a red field and a white cross, gilt rim. Anchor at its centre. */
-function shieldFront(c: Ctx): void {
-  const w = 21;
-  const h = 34;
-  const path = () => {
-    c.beginPath();
-    c.moveTo(-w, -h + 4);
-    c.quadraticCurveTo(0, -h - 3, w, -h + 4);
-    c.lineTo(w, h - 14);
-    c.quadraticCurveTo(w, h - 2, 0, h + 4);
-    c.quadraticCurveTo(-w, h - 2, -w, h - 14);
-    c.closePath();
-  };
-  path();
-  c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.blue0], [0.3, C.blue2], [0.55, '#86a8d1'], [0.8, C.blue1], [1, C.blue0]]);
-  c.fill();
-  ink(c, 3);
-  // inner red field
-  c.save();
-  path();
-  c.clip();
-  c.fillStyle = linear(c, 0, -h, 0, h, [[0, C.red2], [1, C.red0]]);
+/** The tower shield's outline, grown by `g`. */
+function shieldPath(c: Ctx, g = 0): void {
+  const w = 22 + g;
+  const h = 35 + g;
   c.beginPath();
-  c.moveTo(-w + 5, -h + 8);
-  c.quadraticCurveTo(0, -h + 2, w - 5, -h + 8);
-  c.lineTo(w - 5, h - 15);
-  c.quadraticCurveTo(w - 5, h - 6, 0, h - 1);
-  c.quadraticCurveTo(-w + 5, h - 6, -w + 5, h - 15);
+  c.moveTo(-w, -h + 5);
+  c.quadraticCurveTo(0, -h - 4, w, -h + 5);
+  c.lineTo(w, h - 15);
+  c.quadraticCurveTo(w, h - 2, 0, h + 4);
+  c.quadraticCurveTo(-w, h - 2, -w, h - 15);
   c.closePath();
-  c.fill();
-  c.restore();
-  // the cross
-  c.fillStyle = '#f2ede2';
-  c.fillRect(-3.5, -h + 6, 7, h * 2 - 12);
-  c.fillRect(-w + 6, -8, w * 2 - 12, 7);
-  c.strokeStyle = withAlpha(C.ink, 0.5);
-  c.lineWidth = 1;
-  c.strokeRect(-3.5, -h + 6, 7, h * 2 - 12);
-  // boss and rivets
-  circle(c, 0, -4.5, 5);
-  c.fillStyle = radial(c, -1.5, -6, 0, 5, [[0, C.gold2], [1, C.gold0]]);
-  c.fill();
-  ink(c, 1.5);
-  c.fillStyle = C.gold2;
-  for (const [x, y] of [[-w + 3, -h + 7], [w - 3, -h + 7], [-w + 3, h - 15], [w - 3, h - 15], [0, h + 1]]) {
-    circle(c, x, y, 1.6);
-    c.fill();
-  }
-  // gilt rim highlight
-  path();
-  c.strokeStyle = withAlpha(C.gold1, 0.9);
-  c.lineWidth = 1.6;
-  c.stroke();
-  c.fillStyle = withAlpha('#ffffff', 0.35);
-  c.fillRect(-w + 3, -h + 8, 3, h);
 }
 
-/** Tower shield from behind: planks, straps and the iron rim. */
-function shieldBack(c: Ctx): void {
-  const w = 21;
-  const h = 34;
-  c.beginPath();
-  c.moveTo(-w, -h + 4);
-  c.quadraticCurveTo(0, -h - 3, w, -h + 4);
-  c.lineTo(w, h - 14);
-  c.quadraticCurveTo(w, h - 2, 0, h + 4);
-  c.quadraticCurveTo(-w, h - 2, -w, h - 14);
-  c.closePath();
-  c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.wood0], [0.5, C.wood1], [1, C.wood0]]);
+/** Tower shield, face out: polished silver, a deep blue cross, a gilt rim. Anchor at its centre. */
+function shieldFront(c: Ctx): void {
+  shieldPath(c);
+  c.fillStyle = linear(c, -22, -10, 22, 12, [[0, '#8fa3bb'], [0.28, '#dfe9f4'], [0.46, '#ffffff'], [0.62, '#c3d2e2'], [1, '#6f849d']]);
   c.fill();
+  ink(c, 4);
   c.save();
+  shieldPath(c);
   c.clip();
-  c.strokeStyle = withAlpha(C.ink, 0.55);
-  c.lineWidth = 1.2;
-  for (let x = -w + 7; x < w; x += 7) {
+  // the cross
+  c.fillStyle = C.blue1;
+  c.fillRect(-4.5, -40, 9, 84);
+  c.fillRect(-24, -11, 48, 9);
+  c.fillStyle = withAlpha(C.blue2, 0.9);
+  c.fillRect(-4.5, -40, 3, 84);
+  c.fillRect(-24, -11, 48, 2.5);
+  // old dents: everything he ever took from the front
+  c.strokeStyle = withAlpha(C.steel1, 0.55);
+  c.lineWidth = 1.3;
+  for (const [x, y, dx, dy] of [[-16, 6, 7, 4], [8, 16, 8, -5], [9, -24, 7, 5], [-15, -22, 5, -4]]) {
     c.beginPath();
-    c.moveTo(x, -h);
-    c.lineTo(x, h + 4);
+    c.moveTo(x, y);
+    c.lineTo(x + dx, y + dy);
     c.stroke();
   }
   c.restore();
-  ink(c, 3);
-  c.strokeStyle = C.steel2;
-  c.lineWidth = 2;
+  // gilt rim
+  shieldPath(c, -2);
+  c.strokeStyle = C.gold1;
+  c.lineWidth = 3;
   c.stroke();
-  // straps
-  c.fillStyle = C.leather;
-  c.fillRect(-w + 2, -14, w * 2 - 4, 6);
-  c.fillRect(-w + 2, 8, w * 2 - 4, 6);
-  c.fillStyle = C.steel3;
-  for (const y of [-11, 11]) {
-    for (const x of [-w + 5, w - 5]) {
-      circle(c, x, y, 1.7);
-      c.fill();
-    }
+  // boss and rivets
+  circle(c, 0, -6.5, 7);
+  c.fillStyle = radial(c, -2, -9, 0, 7, [[0, C.gold2], [1, C.gold0]]);
+  c.fill();
+  ink(c, 1.8);
+  c.fillStyle = C.gold2;
+  for (const [x, y] of [[-17, -25], [17, -25], [-17, 15], [17, 15]]) {
+    circle(c, x, y, 1.8);
+    c.fill();
   }
 }
 
-/** Shield seen edge-on: a thick iron-rimmed slab. */
-function shieldEdge(c: Ctx): void {
-  roundRect(c, -5, -34, 10, 70, 4);
-  c.fillStyle = linear(c, -5, 0, 5, 0, [[0, C.blue0], [0.5, C.steel2], [1, C.wood0]]);
+/** Tower shield from behind: planks and straps in a broad steel rim. */
+function shieldBack(c: Ctx): void {
+  shieldPath(c);
+  c.fillStyle = linear(c, -22, 0, 22, 0, [[0, C.wood0], [0.5, C.wood1], [1, C.wood0]]);
   c.fill();
-  ink(c, 2.6);
-  c.fillStyle = C.gold1;
-  c.fillRect(-5, -30, 10, 2);
-  c.fillRect(-5, 26, 10, 2);
+  ink(c, 4);
+  c.save();
+  shieldPath(c);
+  c.clip();
+  c.strokeStyle = withAlpha(C.ink, 0.55);
+  c.lineWidth = 1.2;
+  for (let x = -15; x < 22; x += 7.5) {
+    c.beginPath();
+    c.moveTo(x, -38);
+    c.lineTo(x, 40);
+    c.stroke();
+  }
+  c.fillStyle = C.leather;
+  c.fillRect(-22, -14, 44, 6);
+  c.fillRect(-22, 8, 44, 6);
+  c.restore();
+  shieldPath(c, -2.2);
+  c.strokeStyle = C.steel3;
+  c.lineWidth = 4;
+  c.stroke();
+  shieldPath(c, -3.2);
+  c.strokeStyle = C.steel4;
+  c.lineWidth = 1.2;
+  c.stroke();
+}
+
+/** Shield from the side: its curved face bulges toward +x (the view mirrors it), so the armoured side still shows silver. */
+function shieldEdge(c: Ctx): void {
+  c.beginPath();
+  c.moveTo(-6, -32);
+  c.quadraticCurveTo(2, -40, 7, -31);
+  c.quadraticCurveTo(15, 0, 6, 33);
+  c.quadraticCurveTo(0, 41, -6, 34);
+  c.quadraticCurveTo(1, 0, -6, -32);
+  c.closePath();
+  c.fillStyle = linear(c, -6, 0, 13, 0, [[0, C.wood0], [0.25, C.steel1], [0.4, '#c3d2e2'], [0.75, '#ffffff'], [1, '#8fa3bb']]);
+  c.fill();
+  ink(c, 4);
+  c.fillStyle = C.blue1;
+  c.beginPath();
+  c.moveTo(1, -11);
+  c.lineTo(11, -11);
+  c.lineTo(11.6, -2);
+  c.lineTo(1.4, -2);
+  c.closePath();
+  c.fill();
+  c.strokeStyle = C.gold1;
+  c.lineWidth = 2.4;
+  c.beginPath();
+  c.moveTo(-5, -31);
+  c.quadraticCurveTo(2, -38, 6, -30);
+  c.moveTo(-5, 33);
+  c.quadraticCurveTo(0, 38, 5, 32);
+  c.stroke();
+  c.fillStyle = C.gold2;
+  ellipse(c, 11, -6.5, 4, 5.5, 0);
+  c.fill();
+  ink(c, 1.6);
 }
 
 /** The shield lying on the flagstones (defeat). */
@@ -530,126 +600,172 @@ function javelin(c: Ctx): void {
   }
 }
 
-/** A javelin stuck in the yard as a wall (top-down: lying along +x), with the stones it threw up. */
-function javWall(c: Ctx): void {
-  const rnd = seeded(404);
-  // turned-up flagstone chips along its length
-  for (let i = 0; i < 9; i++) {
-    const x = -50 + i * 12 + rnd() * 6;
-    const y = (rnd() - 0.5) * 10;
-    poly(c, [x - 6, y + 4, x - 2, y - 6, x + 6, y - 3, x + 5, y + 5]);
-    c.fillStyle = [C.stone2, C.stone3, C.stone1][i % 3];
+/** One of the flagstones a javelin heaves up on edge: a row of them is the wall. Anchor at its foot. */
+function slab(n: number) {
+  return (c: Ctx): void => {
+    const [w, h, lean] = [[11, 30, 3], [10, 36, -3], [12, 25, 4], [10, 32, -1]][n];
+    // the torn ground at its foot
+    ellipse(c, 0, 0, w + 5, 5, 0);
+    c.fillStyle = '#14171c';
     c.fill();
-    ink(c, 1.4);
-  }
-  // the shaft, slanting up out of the ground (its shadow first)
-  c.strokeStyle = withAlpha('#000000', 0.35);
-  c.lineWidth = 6;
-  c.beginPath();
-  c.moveTo(-58, 4);
-  c.lineTo(52, 6);
-  c.stroke();
-  c.save();
-  c.rotate(-0.08);
-  c.lineCap = 'round';
-  c.strokeStyle = C.ink;
-  c.lineWidth = 7;
-  c.beginPath();
-  c.moveTo(-56, -2);
-  c.lineTo(56, -4);
-  c.stroke();
-  c.strokeStyle = C.wood1;
-  c.lineWidth = 4;
-  c.stroke();
-  for (const s of [-1, 1]) {
-    poly(c, [-56, -2, -66, -2 + s * 7, -70, -2 + s * 6, -62, -2]);
-    c.fillStyle = C.red2;
+    // thickness, then the pale broken face
+    poly(c, [-w, 1, -w + 2 + lean, -h + 7, lean - 1, -h, w - 1 + lean, -h + 5, w, 1]);
+    c.fillStyle = linear(c, 0, -h, 0, 2, [[0, '#dfe4ea'], [0.35, C.stone4], [1, C.stone1]]);
     c.fill();
-    ink(c, 1.2);
+    ink(c, 3);
+    poly(c, [w * 0.3, 0, w * 0.35 + lean, -h + 5, w - 1 + lean, -h + 5, w, 1]);
+    c.fillStyle = withAlpha(C.stone0, 0.55);
+    c.fill();
+    c.strokeStyle = withAlpha(C.ink, 0.6);
+    c.lineWidth = 1.3;
+    c.beginPath();
+    c.moveTo(-w * 0.5 + lean, -h * 0.7);
+    c.lineTo(-w * 0.1, -h * 0.45);
+    c.lineTo(-w * 0.45, -h * 0.2);
+    c.stroke();
+  };
+}
+
+/** A thin four-pointed glint: steel turning a blow. */
+function glint(c: Ctx): void {
+  const pts: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const r = i % 2 ? 3 : i % 4 ? 13 : 26;
+    pts.push(Math.cos(a) * r, Math.sin(a) * r);
   }
-  // iron head buried in a burst of grit at the far end
-  circle(c, 56, -4, 7);
-  c.fillStyle = C.stone1;
+  poly(c, pts);
+  c.fillStyle = '#d8ecff';
+  c.fill();
+  circle(c, 0, 0, 4);
+  c.fillStyle = '#ffffff';
+  c.fill();
+}
+
+/** A gash: a blow that bit. Lies along x. */
+function gash(c: Ctx): void {
+  const shape = (k: number) => {
+    c.beginPath();
+    c.moveTo(-34 * k, 3);
+    c.quadraticCurveTo(0, -15 * k, 34 * k, -2);
+    c.quadraticCurveTo(2, 2 * k, -34 * k, 3);
+    c.closePath();
+  };
+  shape(1);
+  c.fillStyle = C.gold1;
+  c.fill();
+  c.lineWidth = 3;
+  c.lineJoin = 'round';
+  c.strokeStyle = '#7d1016';
+  c.stroke();
+  shape(0.72);
+  c.fillStyle = '#fff6d8';
+  c.fill();
+}
+
+/** A torn scrap of his red cloth. */
+function scrap(c: Ctx): void {
+  poly(c, [-6, -3, 2, -5, 6, 0, 1, 1, 3, 5, -5, 3]);
+  c.fillStyle = C.red2;
   c.fill();
   ink(c, 1.4);
-  c.restore();
+}
+
+/** A chip of pillar stone. */
+function chip(c: Ctx): void {
+  poly(c, [-6, 3, -4, -5, 3, -6, 7, 1, 2, 6]);
+  c.fillStyle = C.stone4;
+  c.fill();
+  ink(c, 1.8);
 }
 
 // ---------------------------------------------------------------- yard
 
-function pillar(cracked: boolean) {
+/** A squat yard pillar. `dmg` 0 whole, 1 split by a charge, 2 broken-headed. It stands (and blocks) in every state. */
+function pillar(dmg: number) {
   return (c: Ctx): void => {
     const w = 40;
-    const top = -168;
+    const top = -118;
     // plinth
-    roundRect(c, -w - 8, -18, (w + 8) * 2, 22, 4);
+    roundRect(c, -w - 8, -18, (w + 8) * 2, 24, 5);
     c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.stone0], [0.4, C.stone3], [1, C.stone1]]);
     c.fill();
-    ink(c, 2.4);
+    ink(c, 2.8);
     // shaft with fluting
     c.beginPath();
     c.moveTo(-w, -16);
     c.lineTo(-w + 4, top + 22);
-    c.lineTo(w - 4, top + 22);
+    if (dmg > 1) for (const [x, y] of [[-24, 8], [-14, 24], [-2, 14], [8, 34], [20, 20], [w - 3, 40]]) c.lineTo(x, top + 14 + y);
+    else c.lineTo(w - 4, top + 22);
     c.lineTo(w, -16);
     c.closePath();
-    c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.stone0], [0.3, C.stone2], [0.5, C.stone4], [0.75, C.stone2], [1, C.stone0]]);
+    c.fillStyle = linear(c, -w, 0, w, 0, [[0, C.stone0], [0.3, C.stone2], [0.45, C.stone4], [0.75, C.stone2], [1, C.stone0]]);
     c.fill();
-    ink(c, 2.4);
+    ink(c, 2.8);
+    c.save();
+    c.clip();
     c.strokeStyle = withAlpha(C.stone0, 0.55);
     c.lineWidth = 1.5;
     for (let i = -3; i <= 3; i++) {
       c.beginPath();
       c.moveTo(i * 10, -18);
-      c.lineTo(i * 9.2, top + 24);
+      c.lineTo(i * 9.2, top + 20);
       c.stroke();
     }
-    // stone courses
     c.strokeStyle = withAlpha(C.mortar, 0.7);
-    for (let y = -46; y > top + 22; y -= 30) {
+    for (let y = -46; y > top + 22; y -= 28) {
       c.beginPath();
-      c.moveTo(-w + 1, y);
-      c.lineTo(w - 1, y);
+      c.moveTo(-w, y);
+      c.lineTo(w, y);
       c.stroke();
     }
-    // a red banner band
-    c.fillStyle = C.red1;
-    c.fillRect(-w + 3, top + 40, w * 2 - 6, 12);
-    c.fillStyle = C.gold1;
-    c.fillRect(-w + 3, top + 40, w * 2 - 6, 2);
-    c.fillRect(-w + 3, top + 50, w * 2 - 6, 2);
-    // capital
-    roundRect(c, -w - 10, top + 6, (w + 10) * 2, 18, 3);
-    c.fillStyle = linear(c, 0, top + 6, 0, top + 24, [[0, C.stone4], [1, C.stone1]]);
-    c.fill();
-    ink(c, 2.4);
-    roundRect(c, -w - 4, top, (w + 4) * 2, 9, 3);
-    c.fillStyle = C.stone3;
-    c.fill();
-    ink(c, 2);
-    // moss at the foot
+    c.restore();
+    if (dmg < 2) {
+      // an iron band, and the capital
+      c.fillStyle = C.steel1;
+      c.fillRect(-w + 3, top + 34, w * 2 - 6, 9);
+      c.fillStyle = C.steel3;
+      c.fillRect(-w + 3, top + 34, w * 2 - 6, 2);
+      roundRect(c, -w - 10, top + 6, (w + 10) * 2, 18, 3);
+      c.fillStyle = linear(c, 0, top + 6, 0, top + 24, [[0, C.stone4], [1, C.stone1]]);
+      c.fill();
+      ink(c, 2.8);
+      roundRect(c, -w - 4, top, (w + 4) * 2, 9, 3);
+      c.fillStyle = C.stone3;
+      c.fill();
+      ink(c, 2);
+    }
     c.fillStyle = withAlpha(C.moss, 0.8);
     for (let i = 0; i < 6; i++) {
       ellipse(c, -w + 6 + i * 13, -16, 7, 3, 0);
       c.fill();
     }
-    if (cracked) {
+    if (dmg) {
+      // the split: dark and wide, a pale lip on one side
+      const zig = [[-4, top + (dmg > 1 ? 34 : 4)], [7, -84], [-9, -66], [5, -46], [-6, -30], [2, -14]];
+      const branch = [[7, -84, 27, -74], [-9, -66, -31, -54], [5, -46, 28, -34], [-6, -30, -26, -20]];
+      for (const [lw, col, off] of [[8, C.ink, 0], [2.2, C.stone4, 4.6]] as [number, string, number][]) {
+        c.beginPath();
+        zig.forEach(([x, y], i) => (i ? c.lineTo(x + off, y) : c.moveTo(x + off, y)));
+        c.lineWidth = lw;
+        c.strokeStyle = col;
+        c.stroke();
+      }
       c.strokeStyle = C.ink;
-      c.lineWidth = 2.2;
-      c.beginPath();
-      c.moveTo(-6, top + 30);
-      c.lineTo(4, top + 60);
-      c.lineTo(-8, top + 86);
-      c.lineTo(6, top + 112);
-      c.lineTo(-2, -30);
-      c.moveTo(4, top + 60);
-      c.lineTo(20, top + 72);
-      c.moveTo(-8, top + 86);
-      c.lineTo(-24, top + 98);
-      c.stroke();
-      c.fillStyle = withAlpha(C.stone0, 0.6);
-      poly(c, [10, top + 70, 22, top + 66, 26, top + 82, 14, top + 84]);
-      c.fill();
+      c.lineWidth = 3.6;
+      for (const [x0, y0, x1, y1] of branch) {
+        c.beginPath();
+        c.moveTo(x0, y0);
+        c.lineTo(x1, y1);
+        c.stroke();
+      }
+      // fallen pieces at its foot
+      for (const [x, y, r] of [[-44, 2, 7], [-30, 6, 5], [36, 5, 8], [48, 0, 5]]) {
+        poly(c, [x - r, y + r * 0.5, x - r * 0.6, y - r * 0.7, x + r * 0.5, y - r * 0.8, x + r, y + r * 0.5]);
+        c.fillStyle = C.stone3;
+        c.fill();
+        ink(c, 1.8);
+      }
     }
   };
 }
@@ -871,6 +987,27 @@ function trophy(c: Ctx): void {
   ink(c, 1.8);
 }
 
+/** Bust for the level select: helm, crest, the shield brought up, the halberd at his shoulder. */
+function portrait(c: Ctx): void {
+  c.save();
+  c.translate(40, 74);
+  c.rotate(0.06);
+  c.scale(1.25, 1.25);
+  halberd(c);
+  c.restore();
+  c.save();
+  c.translate(4, 168);
+  c.scale(1.9, 1.9);
+  drawBody(c, 's', { f: -1 });
+  c.restore();
+  c.save();
+  c.translate(-30, 58);
+  c.rotate(-0.08);
+  c.scale(1.35, 1.35);
+  shieldFront(c);
+  c.restore();
+}
+
 /** A soft ground shadow ellipse. */
 function shadowBlob(c: Ctx): void {
   const g = c.createRadialGradient(0, 0, 0, 0, 0, 40);
@@ -899,18 +1036,22 @@ export function priorSprites(): Record<string, SpriteDef> {
     for (let f = 0; f < 4; f++) out[`prior_${d}_${f}`] = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, d, { f }), true);
     out[`prior_${d}_kick`] = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, d, { f: -1, kick: 1 }), true);
     out[`prior_${d}_lean`] = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, d, { f: 1, lean: 1 }), true);
+    out[`prior_${d}_stun`] = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, d, { f: -1, stun: true }), true);
     out[`prior_${d}_throw`] = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, d, { f: -1, throwArm: 1 }), true);
   }
   out.prior_kneel = S(BODY_W, BODY_H, 0.5, BAY, (c) => drawBody(c, 'se', { f: -1, kneel: true }));
-  out.prior_shield = S(52, 80, 0.5, 0.5, shieldFront, true);
-  out.prior_shield_back = S(52, 80, 0.5, 0.5, shieldBack, true);
-  out.prior_shield_edge = S(16, 80, 0.5, 0.5, shieldEdge, true);
+  out.prior_shield = S(56, 86, 0.5, 0.5, shieldFront, true);
+  out.prior_shield_back = S(56, 86, 0.5, 0.5, shieldBack, true);
+  out.prior_shield_edge = S(38, 84, 0.5, 0.5, shieldEdge, true);
   out.prior_shield_flat = S(70, 50, 0.5, 0.5, shieldFlat);
   out.prior_halberd = S(56, 164, 24 / 56, 132 / 164, (c) => halberd(c), true);
   out.prior_javelin = S(18, 112, 0.5, 58 / 112, javelin);
-  out.prior_javwall = S(150, 34, 0.5, 0.5, javWall);
-  out.prior_pillar = S(116, 196, 0.5, 186 / 196, pillar(false));
-  out.prior_pillar_cr = S(116, 196, 0.5, 186 / 196, pillar(true));
+  for (let i = 0; i < 4; i++) out[`prior_slab_${i}`] = S(40, 46, 0.5, 38 / 46, slab(i));
+  out.prior_glint = S(56, 56, 0.5, 0.5, glint);
+  out.prior_gash = S(76, 28, 0.5, 0.6, gash);
+  out.prior_scrap = S(16, 14, 0.5, 0.5, scrap);
+  out.prior_chip = S(18, 16, 0.5, 0.5, chip);
+  for (let i = 0; i < 3; i++) out[`prior_pillar_${i}`] = S(124, 140, 0.5, 124 / 140, pillar(i));
   out.prior_brazier = S(48, 60, 0.5, 56 / 60, brazier);
   for (let i = 0; i < 3; i++) out[`prior_fire_${i}`] = S(40, 50, 0.5, 46 / 50, fire(i));
   out.prior_banner = S(44, 132, 0.5, 128 / 132, banner);
@@ -919,62 +1060,71 @@ export function priorSprites(): Record<string, SpriteDef> {
   out.prior_portcullis = S(76, 116, 0.5, 98 / 116, portcullis);
   out.prior_star = S(20, 20, 0.5, 0.5, starSprite);
   out.prior_trophy = S(60, 72, 0.5, 0.5, trophy);
+  out.prior_portrait = S(150, 150, 0.5, 0.5, portrait);
   out.prior_shadow = S(84, 44, 0.5, 0.5, shadowBlob);
   return out;
 }
 
 // ---------------------------------------------------------------- floor
 
-/** Flagstones of the Prior's Yard: grey-blue slabs, dark mortar, moss in the joints. */
+/** Flagstones of the Prior's Yard: broad grey-blue slabs seen from above, dark mortar, moss in the joints. Wraps on both axes. */
 export function drawYardTile(c: Ctx, size = 256): void {
-  const rnd = seeded(4004);
-  c.fillStyle = C.mortar;
+  const rnd = seeded(4011);
+  c.fillStyle = '#23272e';
   c.fillRect(0, 0, size, size);
-  // courses of slabs of varied length; rows wrap seamlessly
-  const rows = 6;
-  const rh = size / rows;
-  for (let r = 0; r < rows; r++) {
-    let x = -rnd() * 40;
-    while (x < size) {
-      const w = 34 + rnd() * 40;
-      const x0 = x;
-      const x1 = Math.min(x + w, size + 60);
-      const tone = rnd();
-      const base = tone < 0.3 ? '#3c424c' : tone < 0.7 ? '#454c57' : '#4f5662';
-      for (const off of [0, -size, size]) {
-        const sx = x0 + off + 1.5;
-        const sw = x1 - x0 - 3;
-        if (sx + sw < 0 || sx > size) continue;
-        roundRect(c, sx, r * rh + 1.5, sw, rh - 3, 3);
-        c.fillStyle = linear(c, 0, r * rh, 0, (r + 1) * rh, [[0, base], [1, '#363b44']]);
+  const rows = [58, 72, 54, 72];
+  const cuts = [
+    [0, 88, 146],
+    [36, 104, 196],
+    [14, 100, 168],
+    [58, 122, 216],
+  ];
+  const tones = ['#414853', '#464d59', '#3d444e', '#4a515d'];
+  let y = 0;
+  rows.forEach((h, r) => {
+    const cs = cuts[r];
+    cs.forEach((x0, i) => {
+      const w = (i + 1 < cs.length ? cs[i + 1] : cs[0] + size) - x0;
+      const tone = tones[Math.floor(rnd() * tones.length)];
+      const seeds = Array.from({ length: 16 }, () => rnd());
+      for (const off of [0, -size]) {
+        const x = x0 + off;
+        if (x + w < 0 || x > size) continue;
+        roundRect(c, x + 1.6, y + 1.6, w - 3.2, h - 3.2, 5);
+        c.fillStyle = tone;
         c.fill();
-        // worn highlight on the top edge
-        c.fillStyle = withAlpha('#7d8694', 0.25);
-        c.fillRect(sx + 2, r * rh + 2.5, sw - 4, 1.5);
-      }
-      // speckle, cracks, the odd chipped corner
-      for (let i = 0; i < 6; i++) {
-        c.fillStyle = withAlpha(rnd() < 0.5 ? '#5c6470' : '#2c3138', 0.5);
-        c.fillRect(x0 + rnd() * w, r * rh + 3 + rnd() * (rh - 6), 1.5, 1.5);
-      }
-      if (rnd() < 0.25) {
-        c.strokeStyle = withAlpha('#20242a', 0.8);
-        c.lineWidth = 1;
-        c.beginPath();
-        const cx = x0 + 6 + rnd() * (w - 12);
-        c.moveTo(cx, r * rh + 3);
-        c.lineTo(cx + (rnd() - 0.5) * 12, r * rh + rh * 0.5);
-        c.lineTo(cx + (rnd() - 0.5) * 16, r * rh + rh - 3);
+        // worn hollow in the middle, a soft chamfer all round: flat stone, not a wall
+        c.strokeStyle = withAlpha('#7d8694', 0.16);
+        c.lineWidth = 1.6;
         c.stroke();
-      }
-      if (rnd() < 0.3) {
-        c.fillStyle = withAlpha(C.moss, 0.55);
-        ellipse(c, x1 - 1, r * rh + rh * (0.2 + rnd() * 0.6), 3, 5, 0);
+        ellipse(c, x + w * 0.5, y + h * 0.5, w * 0.34, h * 0.3, 0);
+        c.fillStyle = withAlpha('#5a626f', 0.08);
         c.fill();
+        for (let k = 0; k < 5; k++) {
+          c.fillStyle = withAlpha(k % 2 ? '#5f6875' : '#2b3037', 0.5);
+          c.fillRect(x + 5 + seeds[k * 2] * (w - 10), y + 5 + seeds[k * 2 + 1] * (h - 10), 2, 1.6);
+        }
+        if (seeds[10] < 0.24) {
+          c.strokeStyle = withAlpha('#23272e', 0.85);
+          c.lineWidth = 1.4;
+          c.beginPath();
+          const cx = x + w * (0.25 + seeds[11] * 0.5);
+          c.moveTo(cx, y + 2);
+          c.lineTo(cx + (seeds[12] - 0.5) * 18, y + h * 0.4);
+          c.lineTo(cx + (seeds[13] - 0.5) * 34, y + h - 3);
+          c.stroke();
+        }
+        if (seeds[14] < 0.45) {
+          c.fillStyle = withAlpha(C.moss, 0.42);
+          ellipse(c, x + w * seeds[15], y + h - 2, 9, 2.6, 0);
+          c.fill();
+          ellipse(c, x + w - 1.5, y + h * 0.75, 2.4, 7, 0);
+          c.fill();
+        }
       }
-      x = x1;
-    }
-  }
+    });
+    y += h;
+  });
 }
 
 /** The yard's light: dark at the edges. */

@@ -83,6 +83,11 @@ export interface PriorArena {
   fallen: { x: number; y: number; face: number; shieldBack: boolean; t: number } | null;
   /** The entrance: seconds since the gate opened (-1 after). */
   introT: number;
+  /** What the brain is doing, for the view: 'intro', 'idle' or the attack's id, and for how long. */
+  act: string;
+  actT: number;
+  /** Fight phase (1 or 2). */
+  phase: number;
 }
 
 const ARENAS = new WeakMap<Sim, PriorArena>();
@@ -112,6 +117,9 @@ export function initArena(sim: Sim): PriorArena {
     marks: [],
     fallen: null,
     introT: 0,
+    act: 'intro',
+    actT: 0,
+    phase: 1,
   };
   ARENAS.set(sim, a);
   return a;
@@ -503,6 +511,9 @@ export const PRIOR_SPEC: BossSpec<PS> = {
   always(c, dt) {
     const { sim, e } = c;
     const a = arenaOf(sim);
+    a.act = c.brain.mode === 'attack' && c.brain.current ? c.brain.current.id : c.brain.mode;
+    a.actT = c.brain.t;
+    a.phase = c.brain.phase;
     if (c.brain.mode === 'intro') return;
     a.introT = -1;
     if (a.stun > 0) a.stun = Math.max(0, a.stun - dt);
