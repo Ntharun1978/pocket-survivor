@@ -1111,6 +1111,17 @@ export function late(c: LevelCtx<WyrdState>, dt: number): void {
       a.threads.splice(i, 1);
     }
   }
+  // ward-shards are dropped where the boss is, and the life is parked out of the world:
+  // they fall from the sister who was struck instead
+  const from = a.sis[a.lastHit]?.e;
+  if (from) {
+    for (const g of sim.gems) {
+      // (the arena mirrors the parked anchor, so it may stand on either side)
+      if (Math.abs(g.y) < PARK * 0.75) continue;
+      g.x = from.x + g.x * 1.5;
+      g.y = from.y + (g.y - Math.sign(g.y) * PARK) * 1.5;
+    }
+  }
   // the shared life: whatever the sisters lost comes off the one health pool
   if (!anc || anc.dead || a.defeated) {
     for (const s of a.sis) s.e.hp = s.e.maxHp;
