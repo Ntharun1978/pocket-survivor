@@ -19,7 +19,7 @@ W = {
     5: ('veyra', [('panes', 0.55), ('kaleido', 0.55)], ('prism', 0.55)),
     6: ('grist', [('groove', 0.55), ('split', 1.05)], ('lever', 1.05)),
     7: ('canticle', [('canticle', 1.05), ('held', 1.05), ('march', 1.05)], ('reprise', 1.05)),
-    8: ('sorrel', [('creep', 1.05), ('wheel', 1.05), ('overgrow', 1.05)], ('bloom', 1.05)),
+    8: ('sorrel', [('creep', 1.05), ('wheel', 1.05), ('overgrow', 1.05)], ('drag', 1.05)),
     9: ('wyrd', [('slam', 1.7), ('quake', 1.7), ('together', 1.7)], ('thread', 1.05)),
     10: ('umbra', [('mirror', 0.55), ('grasp', 1.05), ('doors', 1.05), ('lightsout', 1.05)], ('beam', 0.55)),
 }

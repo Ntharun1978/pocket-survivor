@@ -345,6 +345,8 @@ Source of truth: `docs/BOSS_RUSH_DESIGN.md` (this section mirrors it).
 
 ## Attack patterns, warnings and counters
 
+*(The plan as first written. What the second audit changed is listed at the end of this document.)*
+
 Warning times are design targets; the measured values are in the tests and PROGRESS.md.
 
 ### 1 · Mossjaw, the Lantern Toad (HP base 2600)
@@ -485,3 +487,36 @@ Compared against the ten new bosses, Noctua (drift + shard volleys + shot rings 
 | Umbra | the boss mirrors the hero, so the hero places it; light management; doors | mirror position, trail marks, lamp light | steer it, relight lamps, read doors | Coil braziers are shelter from one ultimate; here lamps are relit under attack and are the ultimate's only safety, and the mirror steering is unique | No |
 
 Redesigns made during this audit: the Abbess's candles were first "shield the boss" (too close to the Hushflake's threads) — now they are countdowns with cover; Sexton's first idea was burrowing (the Tarnmother and the Coil burrow) — replaced by sown fuses; Umbra's P3 first replayed earlier bosses' attacks — replaced by the Ten Doors so it keeps its own identity.
+
+## Audit (after implementation)
+
+Repeated on the finished build (v2.5.0) by a reviewer who had not designed or built the bosses, from the code, contact sheets of every attack, and small experiments on the real simulation. All ten met the brief's minimum phases and patterns. What it found, and what was done:
+
+| Finding | Seriousness | What was changed |
+|---|---|---|
+| **Umbra / the Winter Coil (Mode 2):** both had lights you stand by to light, an attack that puts one out, and a whole-floor blow survived only beside a lit light | must change | **Lights Out** now turns on Mirrorstep, which no other boss has: Umbra mirrors Wick through the centre, and the wave breaks only if Wick leads *Umbra* into a lit lamp |
+| **Umbra's Ten Doors** never crossed the middle, so nobody had to read them | must change | every volley now has two lanes through the middle and two on either side of it; standing still is hit everywhere, a walking player always gets out |
+| **Mother Sorrel's second snare** landed while the first still held Wick; bloom seeds were quicker than the root | must change | nothing new is aimed at Wick while he is rooted, nor just after |
+| **Sorrel's drag** hurt after its mark had gone and outside it | must change | the mark is as wide as her body and stays until she has passed |
+| **Umbra's blink** could land on Wick with no warning; the shelter ring was drawn larger than the rule | must change | no contact damage just after a blink; the ring is drawn at the radius that is tested |
+| **Umbra / Sexton:** the same four lamp-posts lit by standing beside them | worth changing | the Sexton's posts catch when Wick runs past, burn 7 s, then smoulder 5 s |
+| **Sexton's toll** changed little | worth changing | it follows every second sowing and halves what is left on each fuse (never under 0.9 s, never without a way out) |
+| **Abbess's drip / Sexton's sowing / Noctua's shards:** circles scattered about Wick | worth changing | the wax now falls drop after drop along a line from her sleeve |
+| **Abbess / Canticle:** two pale, veiled women under a crown of upright candles or pipes | worth changing | the Abbess is stooped, melting and off centre, in tallow yellow and smoke brown |
+| **Veyra's kaleidoscope / Noctua's crossing beams** | worth changing | her lanes bounce off the panes on the rim |
+| **Umbra's beam / Mossjaw's tongue** | worth changing | it fires both ways at once through Umbra, the whole line marked |
+| **Umbra's face** (pointed hat, black face, glowing eyes) recalled a character from another game | worth changing | a guttering flame behind cracked lantern glass takes the place of the face |
+| **The Wyrd Three** stood in one heap in phase 3, too close for a thread, so "three at once" was two | worth changing | they first take three places around Wick; slam, dart and thread all happen |
+| Readability: Umbra covering Wick in phase 2; Brannoch acting from behind the HUD; Grist's live fire darker than his bare furrows; small bell tallies; phase banners over the next attack; lightning over the boss's hands | worth changing | each changed; banners stay two seconds in this mode and leave when a boss falls; the player's lightning is drawn at 45% here |
+
+Judged fine and left alone: Grist's grooves beside the Wyrd's quake (one rides the floor, the other runs out along it); the Sexton's rising graves beside Umbra's ash; Sorrel's thorn beside the Whitestag's pillars (thorn stays and is won back); Pellam's charge beside the Whitestag's; Pellam's armour (by direction) beside the Bergback's and Auld Cairn's (by warmth). Several bosses share "a marked lane towards Wick: step aside"; each uses it differently (a pillar to bait, a bounce, a wall it leaves, a thread to cut), and the lane is the game's basic danger mark.
+
+**One boss, one demand, as built.** Mossjaw: read a shape. Abbess: kill the candles in time. Sexton: read an order of fuses. Pellam: be on the side without plates. Veyra: find the one with a shadow. Grist: walk against the floor. Canticle: remember an order. Sorrel: win space back. The Wyrd Three: know whose turn it is. Umbra: move it by moving yourself.
+
+### Where the build differs from the design above
+
+- **Health** was set by measuring whole descents, not by the figures in the headings: each level's own base times `BOSS_HP_MUL` in `game/src/modes/bossrush/data.ts`. The Wyrd Three pass on only part of the damage each body takes, and Sorrel takes less the more of the floor her thorn holds; both act as health when tuning.
+- **Pellam** changes the side of his plates at *every* turnabout, not once. **The Sexton** has two phases; the rising graves belong to the second. **Mossjaw's** croak is 270 long with 1.35 s of warning. **The Abbess** heals 2% per candle, and her candles sing again, stronger, if left alone.
+- **Later phases** repeat some attacks in a heavier form (a second bounce of the prism, a second sack, a second snare). Sexton, Grist, Sorrel and Umbra hurt on contact.
+- Measured fight times are in PROGRESS.md.
+- The Sexton's posts, the Abbess's drip and look, Veyra's kaleidoscope, the Wyrd Three's shared turn and Umbra's beam, doors, face and Lights Out are as the audit table above says, not as the sections above first planned them.
