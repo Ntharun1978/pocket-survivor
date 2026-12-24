@@ -119,7 +119,10 @@ for (const st of plan) {
   }
 }
 if (!only) {
-  await page.evaluate(() => { const w = window.__ww, sim = w.game.sim, c = sim.ms.fight.ctx; sim.damage(c.boss, c.boss.maxHp * 50, 'storm'); w.adv(0.35, { safe: true }); });
+  await page.evaluate(() => { const w = window.__ww, sim = w.game.sim, c = sim.ms.fight.ctx; const f = sim.ms.fights.length;
+    // (a boss may take its wounds through its bodies only, a share at a time: strike everything until it falls)
+    for (let i = 0; i < 40 && sim.ms.fights.length === f; i++) { sim.damage(c.boss, c.boss.maxHp * 50, 'storm'); for (const e of sim.enemies.slice()) if (!e.dead && e !== c.boss) sim.damage(e, c.boss.maxHp * 50, 'storm'); w.adv(0.02, { safe: true }); }
+    w.adv(0.3, { safe: true }); });
   await shoot('defeat 0.3s');
   await page.evaluate(() => window.__ww.adv(0.9, { safe: true }));
   await shoot('defeat 1.2s');

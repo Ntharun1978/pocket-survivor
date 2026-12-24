@@ -6,12 +6,13 @@
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import path from 'node:path';
 const { chromium } = createRequire(import.meta.url)('playwright');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const sheet = path.resolve(process.argv[2] || '/tmp/claude-0/s/154189667047/scratchpad/audio-sfx.png');
+const sheet = path.resolve(process.argv[2] || path.join(os.tmpdir(), 'audio-sfx.png'));
 const outDir = 'dist-audiocheck-' + process.pid;
 execFileSync('npx', ['vite', 'build', '--config', 'vite.audiocheck.config.ts', '--outDir', outDir, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
 
