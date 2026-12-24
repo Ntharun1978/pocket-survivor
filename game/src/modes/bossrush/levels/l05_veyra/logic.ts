@@ -10,7 +10,8 @@
  *
  * The Mirror Hall: eight panes stand on the rim. Her prism beam bounces off
  * one of them (twice in phase 2); the whole bent path is marked before it
- * fires.
+ * fires. In the kaleidoscope the panes throw the light on: each lane comes in
+ * from one pane and is turned by another, and is marked whole, bend and all.
  */
 import type { BossAttack, BossCtx, BossSpec } from '../../../../sim/bossfw';
 import type { EnemyDef } from '../../../../sim/mode';
@@ -54,6 +55,8 @@ export const V = {
   kalWarn: 0.95,
   kalHalf: 20,
   kalDmg: 16,
+  /** Every second lane is aimed this far beside Wick, to close off one way out. */
+  kalSide: 130,
   // glass rain
   rainWarn: 1.1,
   rainR: 80,
@@ -116,6 +119,8 @@ export interface VeyraArena {
   real: number;
   blink: Blink | null;
   prisms: PrismPath[];
+  /** Kaleidoscope lanes marked or just fired: pane, pane, rim. */
+  lanes: PrismPath[];
   /** Kaleidoscope: images orbit the centre. */
   kal: { on: boolean; ang: number; r: number };
   /** What she is doing, for the view: 'throw' | 'prism' | 'kaleido' | 'rain' | 'shuffle' | '' and seconds in it. */
@@ -153,6 +158,7 @@ export function initArena(sim: Sim): VeyraArena {
     real: 0,
     blink: null,
     prisms: [],
+    lanes: [],
     kal: { on: false, ang: 0, r: V.kalR },
     act: '',
     actT: 0,
@@ -361,6 +367,97 @@ function choosePrism(sim: Sim, a: VeyraArena, e: Enemy, bounces: number): { pts:
   return best ?? prismPath(a, e.x, e.y, 0, bounces);
 }
 
+// ---------------------------------------------------------- kaleidoscope
+
+/**
+ * A kaleidoscope lane: in from pane `from`, turned by pane `by`, and on through
+ * (tx, ty) to the rim. Null when it would not read as a bounce (too straight or
+ * folded back on itself) or would run through the very middle of the hall.
+ */
+export function kalPath(a: VeyraArena, from: number, by: number, tx: number, ty: number): number[] | null {
+  const A = a.panes[from];
+  const B = a.panes[by];
+  let ux = tx - B.x;
+  let uy = ty - B.y;
+  const l = Math.hypot(ux, uy);
+  if (l < 60) return null;
+  ux /= l;
+  uy /= l;
+  // the middle stays out of it: light that crosses there belongs to another fight
+  if (Math.abs(B.x * uy - B.y * ux) < 26) return null;
+  const la = Math.hypot(A.x - B.x, A.y - B.y);
+  const cos = ((A.x - B.x) * ux + (A.y - B.y) * uy) / la;
+  if (cos > 0.93 || cos < -0.35) return null;
+  const [qx, qy] = rimHit(B.x, B.y, ux, uy, V.paneR);
+  if (Math.hypot(qx - B.x, qy - B.y) < 320) return null;
+  return [A.x, A.y, B.x, B.y, qx, qy];
+}
+
+/** Sixteen ways to walk, or none. */
+const WAYS = 16;
+/**
+ * Can Wick, walking straight and a little slower than full speed, end somewhere
+ * clear of every lane now marked and of `extra`, and be clear of each as it fires?
+ */
+export function kalWayOut(sim: Sim, extra: number[] | null): boolean {
+  const h = sim.hero;
+  const speed = h.speed * 0.85;
+  const lim = V.arenaR - HERO_R;
+  const need = HERO_R * 0.6 + 8;
+  const lanes = sim.hazards.filter((z) => z.kind === HZ.kaleido);
+  for (let r = 0; r <= 150; r += 30) {
+    for (let k = 0; k < (r ? WAYS : 1); k++) {
+      const ang = (k / WAYS) * TAU;
+      const dx = Math.cos(ang);
+      const dy = Math.sin(ang);
+      const qx = h.x + dx * r;
+      const qy = h.y + dy * r;
+      if (Math.hypot(qx, qy) > lim) continue;
+      // where Wick ends must be off everything, and where Wick is as each lane fires must be off that lane
+      if (extra && (r > speed * V.kalWarn || pathDist(extra, qx, qy) < V.kalHalf + need)) continue;
+      let ok = true;
+      for (const z of lanes) {
+        const w = Math.min(r, speed * Math.max(0, z.warn - z.t));
+        if (distToSegment(h.x + dx * w, h.y + dy * w, z.x, z.y, z.x2, z.y2) < z.r + need || distToSegment(qx, qy, z.x, z.y, z.x2, z.y2) < z.r + need) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
+
+/** The next lane of the wheel, from the pane behind the image at `ang`: at Wick, or (`side` ±1) beside him to close a way out. */
+function chooseKal(sim: Sim, a: VeyraArena, ang: number, side: number): { pts: number[]; panes: number[] } | null {
+  const h = sim.hero;
+  const n = a.panes.length;
+  const first = ((Math.round(((ang + Math.PI / 2) / TAU) * n) % n) + n) % n;
+  for (const from of [first, (first + 1) % n, (first + n - 1) % n]) {
+    const opts: { by: number; sc: number }[] = [];
+    // (the pane facing it is left out: a lane to it would run through the middle)
+    for (const d of [2, 3, n - 3, n - 2]) {
+      const by = (from + d) % n;
+      // a pane turns one lane at a time, and two lanes never share a leg
+      if (a.lanes.some((ln) => ln.t < ln.warn && (ln.panes[1] === by || (ln.panes[0] === by && ln.panes[1] === from)))) continue;
+      opts.push({ by, sc: Math.hypot(a.panes[by].x - h.x, a.panes[by].y - h.y) + sim.rng.next() * 260 });
+    }
+    opts.sort((p, q) => p.sc - q.sc);
+    for (const { by } of opts) {
+      const B = a.panes[by];
+      const l = Math.hypot(h.x - B.x, h.y - B.y) || 1;
+      // (if that one cannot be, the other side, or Wick)
+      for (const sd of side ? [side, -side, 0] : [0, 1, -1]) {
+        const off = (V.kalSide * sd) / l;
+        const pts = kalPath(a, from, by, h.x - (h.y - B.y) * off, h.y + (h.x - B.x) * off);
+        if (pts && kalWayOut(sim, pts)) return { pts, panes: [from, by] };
+      }
+    }
+  }
+  return null;
+}
+
 // ------------------------------------------------------------ the attacks
 
 interface VS {
@@ -463,7 +560,8 @@ const ATTACKS: BossAttack<VS>[] = [
     },
   },
   {
-    // Five images circle the centre; in turn each fires a line straight across the hall
+    // Five images circle the centre; in turn each lights the pane behind it, and the lane that comes in
+    // from there is turned by a second pane
     id: 'kaleido',
     phases: [2],
     begin(c) {
@@ -496,17 +594,17 @@ const ATTACKS: BossAttack<VS>[] = [
       }
       const t0 = 0.6;
       while (s.shot < V.kalShots && t >= t0 + s.shot * V.kalGap) {
-        // every second image round the ring: the marked diameters turn steadily
+        // every second image round the ring, so the light comes from all sides in turn
         const slot = (s.shot * 2) % n;
         const ang = a.kal.ang + (slot / n) * TAU;
-        const sx = Math.cos(ang) * a.kal.r;
-        const sy = Math.sin(ang) * a.kal.r;
         const shooter = imgs.find((e) => (e === c.e ? a.real : e.u) === slot);
-        // a cracked reflection leaves a gap in the wheel
-        if (shooter) {
-          const [x1, y1, x2, y2] = shardLine(sx, sy, 0, 0);
-          sim.addHazard({ shape: 'line', x: x1, y: y1, x2, y2, r: V.kalHalf, warn: V.kalWarn, dmg: V.kalDmg, kind: HZ.kaleido });
-          vev(sim, 'kalShot', sx, sy, ang);
+        // a cracked reflection leaves a gap in the wheel; so does a lane that would leave Wick no way out
+        const lane = shooter ? chooseKal(sim, a, ang, s.shot % 2 ? (s.shot % 4 === 1 ? 1 : -1) : 0) : null;
+        if (shooter && lane) {
+          const p = lane.pts;
+          for (let i = 0; i < 4; i += 2) sim.addHazard({ shape: 'line', x: p[i], y: p[i + 1], x2: p[i + 2], y2: p[i + 3], r: V.kalHalf, warn: V.kalWarn, dmg: V.kalDmg, kind: HZ.kaleido });
+          a.lanes.push({ pts: p, t: 0, warn: V.kalWarn, panes: lane.panes });
+          vev(sim, 'kalShot', shooter.x, shooter.y, lane.panes[0], lane.panes[1]);
         }
         s.shot++;
       }
@@ -639,6 +737,13 @@ export const VEYRA_SPEC: BossSpec<VS> = {
       pr.t += dt;
       if (pr.t > pr.warn + 0.45) a.prisms.splice(i, 1);
     }
+    for (let i = a.lanes.length - 1; i >= 0; i--) {
+      const ln = a.lanes[i];
+      const was = ln.t < ln.warn;
+      ln.t += dt;
+      if (was && ln.t >= ln.warn) for (const k of ln.panes) a.panes[k].glow = Math.max(a.panes[k].glow, 0.35);
+      if (ln.t > ln.warn + 0.45) a.lanes.splice(i, 1);
+    }
     for (const p of a.panes) if (p.glow > 0) p.glow -= dt;
     if (brain.mode === 'idle' && a.actT > 0.6) a.act = '';
   },
@@ -690,6 +795,7 @@ export function onDefeat(c: LevelCtx<VeyraArena>): void {
   a.kal.on = false;
   a.blink = null;
   a.prisms.length = 0;
+  a.lanes.length = 0;
   vev(c.sim, 'defeat', a.deadX, a.deadY);
 }
 

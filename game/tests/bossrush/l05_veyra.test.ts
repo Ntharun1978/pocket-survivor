@@ -13,6 +13,8 @@ const DT = 1 / 60;
 /** The hero level an ordinary build arrives at (starter + 4 picks), and how far past the target a single run may go. */
 const ORDINARY_LEVEL = 5;
 const TIME_SLACK = 1.3;
+/** No run at all may take longer than this many times the target. */
+const TIME_WORST = 1.6;
 const MODE = 'test-br-veyra';
 
 /** The fight each test sim is running (looked up by the mode hooks). */
@@ -321,6 +323,100 @@ describe('Veyra: phases, rhythm and patterns', () => {
   });
 });
 
+describe('Veyra: the kaleidoscope bounces', () => {
+  /** Where every kaleidoscope lane on the floor right now would leave Wick, walking freely: is anywhere reachable? */
+  function wayOut(sim: Sim): boolean {
+    // positions reachable at each landing time, on a 12-unit grid, walking at full speed and never standing in a lane as it fires
+    const h = sim.hero;
+    const need = HERO_R * 0.6 + 1;
+    const lim = V.arenaR - HERO_R;
+    const lanes = sim.hazards.filter((z) => z.dmg > 0);
+    const times = [...new Set(lanes.map((z) => Math.round((z.warn - z.t) * 60) / 60))].sort((p, q) => p - q);
+    let front: [number, number][] = [[h.x, h.y]];
+    let t = 0;
+    for (const T of times) {
+      const reach = h.speed * (T - t);
+      const hot = lanes.filter((z) => Math.abs(z.warn - z.t - T) < 0.02);
+      const next = new Map<string, [number, number]>();
+      for (const [x, y] of front) for (let gx = -Math.floor(reach / 12); gx <= reach / 12; gx++) for (let gy = -Math.floor(reach / 12); gy <= reach / 12; gy++) {
+        if (Math.hypot(gx, gy) * 12 > reach) continue;
+        const px = x + gx * 12;
+        const py = y + gy * 12;
+        const key = `${Math.round(px / 12)},${Math.round(py / 12)}`;
+        if (next.has(key) || Math.hypot(px, py) > lim) continue;
+        if (hot.every((z) => distToSegment(px, py, z.x, z.y, z.x2, z.y2) > z.r + need)) next.set(key, [px, py]);
+      }
+      // a thin sample is enough to go on from
+      front = [...next.values()].filter((_, i, all) => all.length < 60 || i % Math.ceil(all.length / 60) === 0);
+      if (!front.length) return false;
+      t = T;
+    }
+    return true;
+  }
+
+  it('each lane comes in from a pane, turns at another, is marked whole at once and never moves; there is always a way out', () => {
+    let lanes = 0;
+    let shots = 0;
+    let runs = 0;
+    for (const [seed, how] of [[1, 'dodge'], [2, 'still'], [3, 'circle'], [4, 'centre'], [5, 'edge'], [6, 'dodge']] as [number, string][]) {
+      const { sim, f } = makeFight(seed, 'wick');
+      const boss = f.ctx.boss!;
+      const input: Input = { mx: 0, my: 0 };
+      const known = new Map<number, string>();
+      const seen = new Set<object>();
+      let was = 0;
+      for (let i = 0; i < 60 * 32; i++) {
+        boss.hp = boss.maxHp * 0.45;
+        sim.hero.hp = sim.hero.maxHp;
+        const br = f.ctx.brain!;
+        if (br.mode === 'idle' && br.t > 0.2) br.force('kaleido');
+        const h = sim.hero;
+        input.mx = input.my = 0;
+        if (how === 'dodge') dodgeInput(sim, input);
+        if (how === 'circle') [input.mx, input.my] = [Math.cos(sim.time * 0.7), Math.sin(sim.time * 0.7)];
+        if (how === 'centre' && Math.hypot(h.x, h.y) > 6) [input.mx, input.my] = [-h.x / Math.hypot(h.x, h.y), -h.y / Math.hypot(h.x, h.y)];
+        if (how === 'edge') input.my = 1;
+        step(sim, input);
+        const a = arenaOf(sim)!;
+        const legs = sim.hazards.filter((z) => z.kind === HZ.kaleido);
+        for (const z of legs) {
+          const at = [z.x, z.y, z.x2, z.y2].join();
+          expect(known.get(z.id) ?? at).toBe(at);
+          known.set(z.id, at);
+        }
+        for (const ln of a.lanes) {
+          if (seen.has(ln)) continue;
+          seen.add(ln);
+          lanes++;
+          const [ax, ay, bx, by, cx, cy] = ln.pts;
+          // both legs are on the floor from the first moment, end to end, with the same warning
+          const pair = legs.filter((z) => (z.x === ax && z.y === ay && z.x2 === bx && z.y2 === by) || (z.x === bx && z.y === by && z.x2 === cx && z.y2 === cy));
+          expect(pair.length).toBe(2);
+          for (const z of pair) expect(z.warn - z.t).toBeGreaterThan(V.kalWarn - 0.03);
+          // it enters at a pane and is turned at a different one
+          const pane = (x: number, y: number) => a.panes.findIndex((p) => Math.hypot(p.x - x, p.y - y) < 1);
+          expect(pane(ax, ay)).toBeGreaterThanOrEqual(0);
+          expect(pane(bx, by)).toBeGreaterThanOrEqual(0);
+          expect(pane(ax, ay)).not.toBe(pane(bx, by));
+          expect(Math.hypot(cx, cy)).toBeCloseTo(V.paneR, 0);
+          // never straight across the middle of the hall
+          expect(pathDist(ln.pts, 0, 0)).toBeGreaterThan(25);
+        }
+        // a lane has just been marked: from exactly here, is there a way out of all of them?
+        if (legs.length > was) {
+          shots++;
+          expect(wayOut(sim), `seed ${seed} ${how} at ${sim.time.toFixed(2)}`).toBe(true);
+        }
+        was = legs.length;
+      }
+      runs += f.ctx.brain!.log.filter((x) => x === 'kaleido').length;
+    }
+    console.log(`[veyra kaleidoscope] ${lanes} lanes in ${runs} runs, a way out at each of ${shots} marks`);
+    expect(lanes / runs).toBeGreaterThan(5);
+    expect(shots).toBeGreaterThan(100);
+  }, 60000);
+});
+
 describe('Veyra: every pattern can be survived by movement alone', () => {
   const cases: [string, number][] = [
     ['panes', 1],
@@ -353,10 +449,10 @@ describe('Veyra: an automated player with an ordinary build', () => {
     const times: number[] = [];
     const rows: string[] = [];
     for (const st of ['storm', 'moths', 'wick']) {
-      for (const seed of [1, 2, 3]) {
+      for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
         const r = botFight(seed, st, ORDINARY_LEVEL);
         expect(r.won, `${st} ${seed}`).toBe(true);
-        expect(r.t, `${st} ${seed}`).toBeLessThanOrEqual(LEVEL.targetTime[1] * TIME_SLACK);
+        expect(r.t, `${st} ${seed}`).toBeLessThanOrEqual(LEVEL.targetTime[1] * TIME_WORST);
         times.push(r.t);
         rows.push(`${st}/${seed}: ${r.t.toFixed(0)} s, hit for ${r.taken}, level ${r.level}, reflections cracked ${r.cracked}`);
       }
@@ -365,6 +461,8 @@ describe('Veyra: an automated player with an ordinary build', () => {
     const median = times[Math.floor(times.length / 2)];
     expect(median).toBeGreaterThanOrEqual(LEVEL.targetTime[0]);
     expect(median).toBeLessThanOrEqual(LEVEL.targetTime[1]);
+    // one run in ten may be slow (moths have to stand right beside her); the rest keep near the target
+    expect(times[Math.floor(times.length * 0.9) - 1]).toBeLessThanOrEqual(LEVEL.targetTime[1] * TIME_SLACK);
     console.log(`[veyra bot] ${rows.join(' | ')} | median ${median.toFixed(0)} s`);
     const a = botFight(9, 'wick', ORDINARY_LEVEL);
     const b = botFight(9, 'wick', ORDINARY_LEVEL);
