@@ -11,8 +11,9 @@ import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
 import type { Cull, ViewCtx } from '../../../types';
 import type { LevelView, LevelViewDef } from '../../contract';
+import { arcPath } from '../../arc';
 import { arenaLayout, drawVignette, drawWaterTile, MP, mossjawSprites } from './art';
-import { HZ, MJ, dryAt, padsFor, stateOf, type MossState } from './data';
+import { HZ, MJ, coneDepth, dryAt, mouth, padsFor, stateOf, type MossState } from './data';
 
 const hex = (s: string): number => parseInt(s.slice(1), 16);
 const C_DANGER = hex(MP.danger);
@@ -22,6 +23,14 @@ const C_LAMP2 = hex(MP.lamp2);
 const C_WATER = hex(MP.water3);
 const C_FOAM = 0xcfeee0;
 const C_FIRE = hex(MP.fire);
+const C_INK = hex(MP.bg);
+
+/** The tongue starts out a breath before its line lands, so it is at full stretch on the very step that hurts. */
+const LASH_LEAD = 0.09;
+/** ... and stays stretched this long before it reels in. */
+const LASH_HOLD = 0.13;
+/** The first marks of each shape also show Wick the way out. */
+const LESSONS = 2;
 
 /** Toad sprite scale. */
 const S = 1.12;
@@ -38,6 +47,14 @@ interface Ripple {
 }
 
 interface Blast {
+  x: number;
+  y: number;
+  a: number;
+  t: number;
+}
+
+/** The tongue's track, just after it struck: a wet streak the width of the mark. */
+interface Streak {
   x: number;
   y: number;
   a: number;
@@ -75,6 +92,12 @@ class MossView implements LevelView<MossState> {
   private flies: Fly[] = [];
   private ripples: Ripple[] = [];
   private blasts: Blast[] = [];
+  private streaks: Streak[] = [];
+  /** Where Wick stands, for the arrows that teach the shapes. */
+  private hx = 0;
+  private hy = 0;
+  /** Ids of the marks seen so far, by shape (line, circle, cone): the first few carry the lesson. */
+  private taught: number[][] = [[], [], []];
   private drawn = false;
   private ripT = 0;
   private wadeT = 0;
@@ -167,6 +190,8 @@ class MossView implements LevelView<MossState> {
   reset(_sim: Sim): void {
     this.ripples.length = 0;
     this.blasts.length = 0;
+    this.streaks.length = 0;
+    this.taught = [[], [], []];
     this.deadT = -1;
     this.lampOut = false;
     this.lamp.visible = false;
@@ -191,6 +216,8 @@ class MossView implements LevelView<MossState> {
 
   update(sim: Sim, a: MossState, dt: number, _cull: Cull, low: boolean, time: number): void {
     const h = sim.hero;
+    this.hx = h.x;
+    this.hy = h.y;
     // ambient ripples, and Wick's own wake while he wades
     this.ripT -= dt;
     if (this.ripT <= 0) {
@@ -218,7 +245,7 @@ class MossView implements LevelView<MossState> {
       this.padGlow.scale.set(0.96 + 0.05 * pulse);
       if (!low && Math.random() < dt * 22) {
         const ang = Math.random() * Math.PI * 2;
-        this.ctx.fx.part(this.ctx.atlas.get('spark'), p.x + Math.cos(ang) * 60, p.y + Math.sin(ang) * 60, 0, -60 - Math.random() * 50, 0.6, C_LAMP2, 1, 0.2, 1, 0, true);
+        this.ctx.fx.part(this.ctx.atlas.get('spark'), p.x + Math.cos(ang) * 60, p.y + Math.sin(ang) * 60, 0, -60 - Math.random() * 50, 0.6, C_HOT, 1, 0.2, 1, 0, true);
       }
     } else this.padGlow.visible = false;
     // pads bob; a landing pushes one under for a moment
@@ -274,7 +301,14 @@ class MossView implements LevelView<MossState> {
         this.blasts.splice(i, 1);
         continue;
       }
-      // the croak: rings of sound rolling out through the cone
+      // the croak: the whole cone rings for an instant, then rings of sound rolling out through the cone
+      if (u < 0.4) {
+        g.moveTo(b.x, b.y);
+        g.lineTo(b.x + Math.cos(b.a - MJ.croakHalf) * MJ.croakLen, b.y + Math.sin(b.a - MJ.croakHalf) * MJ.croakLen);
+        g.arc(b.x, b.y, MJ.croakLen, b.a - MJ.croakHalf, b.a + MJ.croakHalf);
+        g.lineTo(b.x, b.y);
+        g.fill({ color: C_LAMP, alpha: 0.22 * (1 - u / 0.4) });
+      }
       for (let k = 0; k < 3; k++) {
         const rr = MJ.croakLen * Math.min(1, u * 1.3 + k * 0.12);
         if (rr <= 10) continue;
@@ -282,6 +316,19 @@ class MossView implements LevelView<MossState> {
         g.arc(b.x, b.y, rr, b.a - MJ.croakHalf, b.a + MJ.croakHalf);
         g.stroke({ width: 9 - k * 2.5, color: k === 0 ? C_LAMP2 : C_LAMP, alpha: (1 - u) * (0.75 - k * 0.2) });
       }
+    }
+    for (let i = this.streaks.length - 1; i >= 0; i--) {
+      const s = this.streaks[i];
+      s.t += dt;
+      const u = s.t / 0.32;
+      if (u >= 1) {
+        this.streaks.splice(i, 1);
+        continue;
+      }
+      const ex = s.x + Math.cos(s.a) * MJ.tongueLen;
+      const ey = s.y + Math.sin(s.a) * MJ.tongueLen;
+      g.moveTo(s.x, s.y).lineTo(ex, ey).stroke({ width: MJ.tongueHalf * 2 * (1 - u * 0.7), color: C_DANGER, alpha: 0.4 * (1 - u) });
+      g.moveTo(s.x, s.y).lineTo(ex, ey).stroke({ width: MJ.tongueHalf * (1 - u), color: C_HOT, alpha: 0.35 * (1 - u) });
     }
   }
 
@@ -475,29 +522,79 @@ class MossView implements LevelView<MossState> {
     this.waterGlow.position.set(fx, fy + 6);
     this.waterGlow.alpha = Math.min(0.85, (0.3 + 0.06 * Math.sin(time * 2.3)) * lampK) * (1 - Math.min(1, lift / 200));
     this.waterGlow.scale.set(1 + 0.25 * (lampK - 1));
-    // the tongue
+    this.drawTongue(e, a, fx, fy - lift - 38 * S * sy, back ? fy - 1 : fy + 2, time);
+    return true;
+  }
+
+  /** How far out the tongue is: 0..1 (full stretch exactly as its line lands). */
+  private lash(a: MossState): number {
+    if (a.act !== 'tongue') return 0;
+    const t = a.actT - MJ.tongueWarn;
+    if (t < -LASH_LEAD) return 0;
+    if (t < 0) return (t + LASH_LEAD) / LASH_LEAD;
+    if (t < LASH_HOLD) return 1;
+    return 1 - ease((t - LASH_HOLD) / (MJ.tongueOut - LASH_HOLD));
+  }
+
+  /** From the mouth down onto the middle of the marked line, then along it to its very end. */
+  private drawTongue(e: Enemy, a: MossState, mx: number, my: number, z: number, time: number): void {
     const g = this.tongueG;
     g.clear();
-    if (a.tongue > 0.01) {
-      const ca = Math.cos(a.aim);
-      const sa = Math.sin(a.aim);
-      const mx = fx + ca * 24 * S;
-      const my = fy - lift - 44 * S + sa * 10;
-      const len = Math.hypot(a.tongueX - (e.x + ca * 30), a.tongueY - (e.y + sa * 30 - 6)) * a.tongue;
-      const tx = mx + ca * len;
-      const ty = my + sa * len;
-      const nx = -sa;
-      const ny = ca;
-      const quad = (w0: number, w1: number) => [mx + nx * w0, my + ny * w0, tx + nx * w1, ty + ny * w1, tx - nx * w1, ty - ny * w1, mx - nx * w0, my - ny * w0];
-      g.poly(quad(9, 6)).fill({ color: hex(MP.out), alpha: 1 });
-      g.poly(quad(6.5, 4)).fill({ color: hex(MP.tongue), alpha: 1 });
-      g.moveTo(mx - nx * 2, my - ny * 2).lineTo(tx - nx * 1.5, ty - ny * 1.5).stroke({ width: 2, color: hex(MP.tongueHi), alpha: 0.8 });
-      g.circle(tx, ty, 12).fill({ color: hex(MP.out) });
-      g.circle(tx, ty, 9.5).fill({ color: hex(MP.tongue) });
-      g.circle(tx - 3, ty - 3, 3).fill({ color: 0xffffff, alpha: 0.6 });
-      g.zIndex = back ? fy - 1 : fy + 2;
+    const out = this.lash(a);
+    if (out <= 0.02) return;
+    const ux = Math.cos(a.aim);
+    const uy = Math.sin(a.aim);
+    const [lx, ly] = mouth(e.x, e.y, a.aim);
+    const reel = a.actT > MJ.tongueWarn + LASH_HOLD ? 1 - out : 0;
+    const N = 14;
+    const L: number[] = [];
+    const R: number[] = [];
+    const mid: number[] = [];
+    let tx = mx;
+    let ty = my;
+    for (let i = 0; i <= N; i++) {
+      const u = i / N;
+      const d = MJ.tongueLen * out * u;
+      // leaves the mouth, joins the line within its first 70 px
+      const j = ease(d / 70);
+      // slack ripples down it as it reels in
+      const w = Math.sin(u * 11 - time * 34) * 9 * reel * u;
+      const x = mx + (lx - mx) * j + ux * d - uy * w;
+      const y = my + (ly - my) * j + uy * d + ux * w;
+      const half = 10 - 3.5 * Math.sin(Math.PI * Math.min(1, u * 1.05));
+      L.push(x - uy * half, y + ux * half);
+      R.push(x + uy * half, y - ux * half);
+      mid.push(x - uy * 2.5, y + ux * 2.5);
+      tx = x;
+      ty = y;
     }
-    return true;
+    const poly = L.slice();
+    for (let i = N; i >= 0; i--) poly.push(R[i * 2], R[i * 2 + 1]);
+    // the sticky pad at its end splats wide while it is at full stretch
+    const splat = out >= 1 ? 1.3 : 1;
+    const ang = a.aim;
+    const pad = (k: number): number[] => {
+      const p: number[] = [];
+      for (let i = 0; i < 14; i++) {
+        const th = (i / 14) * Math.PI * 2;
+        const px = Math.cos(th) * 13 * k * (2 - splat);
+        const py = Math.sin(th) * 15 * k * splat;
+        p.push(tx + px * Math.cos(ang) - py * Math.sin(ang), ty + px * Math.sin(ang) + py * Math.cos(ang));
+      }
+      return p;
+    };
+    const ink = hex(MP.out);
+    const flesh = hex(MP.tongue);
+    g.poly(poly).stroke({ width: 5, color: ink, join: 'round' });
+    g.poly(pad(1)).stroke({ width: 5, color: ink, join: 'round' });
+    g.poly(poly).fill({ color: flesh });
+    g.poly(pad(1)).fill({ color: flesh });
+    g.moveTo(mid[0], mid[1]);
+    for (let i = 1; i <= N; i++) g.lineTo(mid[i * 2], mid[i * 2 + 1]);
+    g.stroke({ width: 3, color: hex(MP.tongueHi), alpha: 0.9, cap: 'round' });
+    g.poly(pad(0.55)).fill({ color: hex(MP.tongueHi), alpha: 0.75 });
+    g.circle(tx - 4, ty - 5, 3).fill({ color: 0xffffff, alpha: 0.8 });
+    g.zIndex = z;
   }
 
   endSpecial(): void {
@@ -505,33 +602,119 @@ class MossView implements LevelView<MossState> {
     this.drawn = false;
   }
 
+  /**
+   * The three shapes of the lesson, all drawn the same way: the whole shape is
+   * outlined at once, a brighter fill grows through it, and when the fill
+   * reaches the edge it lands.
+   */
   drawHazard(g: Graphics, z: Hazard, p: number, time: number): boolean {
-    if (z.kind !== HZ.croak) return false;
-    const a = Math.atan2(z.y2 - z.y, z.x2 - z.x);
-    const h = MJ.croakHalf;
-    const L = MJ.croakLen;
     const late = p > 0.7;
     const pulse = 0.75 + Math.sin(time * 16) * 0.25;
-    const wedge = (r: number) => {
-      g.moveTo(z.x, z.y);
-      g.lineTo(z.x + Math.cos(a - h) * r, z.y + Math.sin(a - h) * r);
-      g.arc(z.x, z.y, r, a - h, a + h);
-      g.lineTo(z.x, z.y);
+    const kind = z.kind === HZ.tongue ? 0 : z.kind === HZ.flop ? 1 : z.kind === HZ.croak ? 2 : -1;
+    if (kind < 0) return false;
+    const a = Math.atan2(z.y2 - z.y, z.x2 - z.x);
+    const ux = Math.cos(a);
+    const uy = Math.sin(a);
+    const shape = (f: number): void => {
+      if (kind === 0) {
+        const nx = -uy * z.r;
+        const ny = ux * z.r;
+        const ex = z.x + (z.x2 - z.x) * f;
+        const ey = z.y + (z.y2 - z.y) * f;
+        g.poly([z.x + nx, z.y + ny, ex + nx, ey + ny, ex - nx, ey - ny, z.x - nx, z.y - ny]);
+      } else if (kind === 1) g.circle(z.x, z.y, Math.max(1, z.r * f));
+      else {
+        const r = Math.max(2, MJ.croakLen * f);
+        g.moveTo(z.x, z.y);
+        g.lineTo(z.x + Math.cos(a - MJ.croakHalf) * r, z.y + Math.sin(a - MJ.croakHalf) * r);
+        g.arc(z.x, z.y, r, a - MJ.croakHalf, a + MJ.croakHalf);
+        g.lineTo(z.x, z.y);
+      }
     };
-    wedge(L);
-    g.fill({ color: C_DANGER, alpha: 0.1 + p * 0.06 });
-    wedge(Math.max(2, L * p));
-    g.fill({ color: C_DANGER, alpha: 0.12 + (late ? 0.08 * pulse : 0) });
-    wedge(L);
-    g.stroke({ width: late ? 3.5 : 2.5, color: late ? C_HOT : C_DANGER, alpha: 0.75 + 0.25 * pulse });
-    // sound waves rolling outward: this one is a croak
-    for (let k = 0; k < 3; k++) {
-      const rr = ((time * 170 + k * 90) % (L - 30)) + 30;
-      g.moveTo(z.x + Math.cos(a - h * 0.85) * rr, z.y + Math.sin(a - h * 0.85) * rr);
-      g.arc(z.x, z.y, rr, a - h * 0.85, a + h * 0.85);
-      g.stroke({ width: 2.5, color: C_HOT, alpha: 0.55 * (1 - rr / L) * (0.4 + p) });
+    shape(1);
+    g.fill({ color: C_DANGER, alpha: 0.16 });
+    shape(p);
+    g.fill({ color: C_DANGER, alpha: 0.2 + (late ? 0.1 * pulse : 0) });
+    // the growing edge
+    if (kind === 0) {
+      const ex = z.x + (z.x2 - z.x) * p;
+      const ey = z.y + (z.y2 - z.y) * p;
+      g.moveTo(ex - uy * z.r, ey + ux * z.r).lineTo(ex + uy * z.r, ey - ux * z.r);
+    } else if (kind === 1) g.circle(z.x, z.y, Math.max(1, z.r * p));
+    else arcPath(g, z.x, z.y, Math.max(2, MJ.croakLen * p), a - MJ.croakHalf, a + MJ.croakHalf);
+    g.stroke({ width: 2.5, color: C_HOT, alpha: 0.65 });
+    if (kind === 0) {
+      // arrows running the way the tongue will go
+      const len = MJ.tongueLen;
+      for (let d = 30 + ((time * 140) % 46); d < len - 10; d += 46) {
+        const cx = z.x + ux * d;
+        const cy = z.y + uy * d;
+        g.moveTo(cx - ux * 8 - uy * 12, cy - uy * 8 + ux * 12)
+          .lineTo(cx + ux * 5, cy + uy * 5)
+          .lineTo(cx - ux * 8 + uy * 12, cy - uy * 8 - ux * 12);
+      }
+      g.stroke({ width: 3, color: C_HOT, alpha: 0.6 });
+    } else if (kind === 1) {
+      // the toad's own shadow, growing where it will come down
+      const k = 0.25 + 0.75 * p;
+      g.ellipse(z.x, z.y + 6, 58 * k, 30 * k).fill({ color: C_INK, alpha: 0.2 + 0.35 * p });
+    } else {
+      // sound rolling outward: this one is a croak
+      for (let k = 0; k < 3; k++) {
+        const rr = ((time * 170 + k * 90) % (MJ.croakLen - 40)) + 40;
+        arcPath(g, z.x, z.y, rr, a - MJ.croakHalf * 0.85, a + MJ.croakHalf * 0.85);
+        g.stroke({ width: 3, color: C_HOT, alpha: 0.7 * (1 - rr / MJ.croakLen) * (0.4 + p) });
+      }
     }
+    // the outline, on a dark seam so it holds over water, pads and stone alike
+    shape(1);
+    g.stroke({ width: late ? 7 : 6, color: C_INK, alpha: 0.55, join: 'round' });
+    shape(1);
+    g.stroke({ width: late ? 4 : 3, color: late ? C_HOT : C_DANGER, alpha: 0.8 + 0.2 * pulse, join: 'round' });
+    this.teach(g, z, kind, a, time);
     return true;
+  }
+
+  /** While Wick stands in one of the first marks of a shape, arrows at his feet run the shortest way out. */
+  private teach(g: Graphics, z: Hazard, kind: number, a: number, time: number): void {
+    const seen = this.taught[kind];
+    if (!seen.includes(z.id)) seen.push(z.id);
+    if (seen.indexOf(z.id) >= LESSONS) return;
+    const dx = this.hx - z.x;
+    const dy = this.hy - z.y;
+    const d = Math.hypot(dx, dy) || 1;
+    let ox = dx / d;
+    let oy = dy / d;
+    if (kind === 1) {
+      if (d > z.r + 8) return;
+    } else {
+      // out of a line or a cone: sideways, to the nearer side
+      const side = -Math.sin(a) * dx + Math.cos(a) * dy >= 0 ? 1 : -1;
+      if (kind === 0) {
+        const along = Math.cos(a) * dx + Math.sin(a) * dy;
+        if (along > MJ.tongueLen + 20 || Math.abs(-Math.sin(a) * dx + Math.cos(a) * dy) > z.r + 8) return;
+        ox = -Math.sin(a) * side;
+        oy = Math.cos(a) * side;
+      } else {
+        if (coneDepth(z.x, z.y, a, this.hx, this.hy) < -8) return;
+        const edge = a + (MJ.croakHalf + Math.PI / 2) * side;
+        ox = Math.cos(edge);
+        oy = Math.sin(edge);
+      }
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let k = 0; k < 3; k++) {
+        const u = (time * 1.7 + k / 3) % 1;
+        const r = 22 + u * 40;
+        const x = this.hx + ox * r;
+        const y = this.hy + oy * r;
+        const w = 11;
+        g.moveTo(x - ox * 8 - oy * w, y - oy * 8 + ox * w)
+          .lineTo(x + ox * 5, y + oy * 5)
+          .lineTo(x - ox * 8 + oy * w, y - oy * 8 - ox * w)
+          .stroke({ width: pass ? 4.5 : 9, color: pass ? 0xffffff : C_INK, alpha: Math.sin(Math.PI * u) * (pass ? 1 : 0.7), cap: 'round', join: 'round' });
+      }
+    }
   }
 
   event(ev: SimEvent, sim: Sim, low: boolean, calm: boolean): boolean {
@@ -563,8 +746,14 @@ class MossView implements LevelView<MossState> {
     }
     if (ev.t === 'hazardHit' && (ev.kind === HZ.croak || ev.kind === HZ.flop)) return true;
     if (ev.t === 'hazardHit' && ev.kind === HZ.tongue) {
-      this.ripple(ev.x2, ev.y2, 40, 0.6, 0.6);
-      return false;
+      // the lash: a streak down the line, spray along it and a slap of water at its end
+      this.streaks.push({ x: ev.x, y: ev.y, a: Math.atan2(ev.y2 - ev.y, ev.x2 - ev.x), t: 0 });
+      this.ripple(ev.x2, ev.y2, 46, 0.7, 0.8);
+      this.ripple(ev.x2, ev.y2, 24, 0.5, 0.7);
+      this.splash(ev.x2, ev.y2, 12, 170, low);
+      if (!low) for (let k = 1; k < 5; k++) this.ripple(ev.x + ((ev.x2 - ev.x) * k) / 5, ev.y + ((ev.y2 - ev.y) * k) / 5, 22, 0.5, 0.45);
+      R.shake(3, 0.12);
+      return true;
     }
     if (ev.t === 'death' && ev.kind === 'mossjaw') return true;
     return false;

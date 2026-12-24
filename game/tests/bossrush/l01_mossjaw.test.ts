@@ -129,13 +129,7 @@ function run(sim: Sim, f: Fight, seconds: number, drive: (sim: Sim, f: Fight, ou
     if (sim.phase === 'levelup') sim.chooseCard(0);
     if (sim.phase !== 'playing') break;
     drive(sim, f, input);
-    const hp0 = sim.stats.damageTaken;
-    const hx = sim.hero.x, hy = sim.hero.y;
     sim.step(DT, input);
-    if (process.env.L01DBG && sim.stats.damageTaken > hp0) {
-      const a = state(f);
-      console.log('HIT', f.t.toFixed(2), 'before', hx.toFixed(1), hy.toFixed(1), 'after', sim.hero.x.toFixed(1), sim.hero.y.toFixed(1), 'boss', f.ctx.boss?.x.toFixed(1), f.ctx.boss?.y.toFixed(1), 'aim', a.aim.toFixed(2), 'in', input.mx.toFixed(2), input.my.toFixed(2), JSON.stringify(sim.events.filter((e) => e.t === 'm')));
-    }
     sim.events.length = 0;
     each?.();
     if (f.won) return true;
