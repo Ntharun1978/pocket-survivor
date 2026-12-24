@@ -141,6 +141,8 @@ interface Fall {
 }
 
 class WyrdView implements LevelView<WyrdState> {
+  // three bodies and Wick: whoever acts has to be in the frame
+  readonly zoomFar = 0.6;
   enemyArt: Record<string, EnemyArt> = {};
   private decor: Sprite[] = [];
   private floor = new Graphics();

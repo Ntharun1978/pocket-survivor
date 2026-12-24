@@ -14,12 +14,12 @@
 | 1 analysis, Mode 2 baselines, design + audit | done | none |
 | 2 shell + levels 1–2 | **done** | v2.2.0 (13), 742242 bytes, sha256 `8776ad59f46eb08911c602a7b1a35337da0341f1100c1392d5b8c4711e69463c` |
 | 3 levels 3–6 | **done** | v2.3.0 (14), 795490 bytes, sha256 `abfba33e8319c1ab618577a1c16229ca0616551e685d31af06bc3e4f69ff92f8` |
-| 4 levels 7–9 | all three finished and reviewed, merging | |
+| 4 levels 7–9 | **done** | v2.4.0 (15), 820066 bytes, sha256 `04e25e872fe41a2649be199245d237e886422d2efc7ec67f014e9642d85b2441` |
 | 5 level 10 | view done, sound being written | |
 | 6 balance, second audit, proof | whole-run balance done once (below) | |
 | 7 final v3.0.0 | | |
 
-`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (6 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
+`READY` in `game/src/modes/bossrush/levels.ts` is how many wards a build opens (9 now). Every ward's code is in the bundle; a ward above `READY` shows as sealed.
 
 ### Milestone 2 log (v2.2.0)
 
@@ -40,6 +40,12 @@
 - Checks: 436 unit and simulation tests passed, 10 report tools skipped (*Node, cloud*); 98 of 98 browser checks and the touch-only smoke test (*headless Chromium, cloud*).
 - The v2.2.0 commit's Actions run failed (two Canticle tests wrote debug files to a path that exists only on this machine; ward 7 was sealed in that build). Fixed in the next commit, whose run passed.
 - Whole-run times after the merges (15 bot descents): 18 to 33 minutes, median about 25; every ward's median within 15 s of its target window or inside it.
+
+### Milestone 4 log (v2.4.0)
+
+- Wards 7–9 open: Canticle, Mother Sorrel, the Wyrd Three (camera draws back to 0.6 there so the acting sister stays in the frame).
+- Sorrel's bot walks back within its powers' reach of her: an automated-player fix, not a balance change.
+- Checks: 436 passed, 10 report tools skipped (*Node, cloud*); 98 of 98 browser checks and the touch-only smoke (*headless Chromium, cloud*).
 
 ### How to resume
 
