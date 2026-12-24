@@ -154,7 +154,7 @@ class Game {
           const sim = this.sim;
           const dt = 1 / 60;
           for (let i = 0; i < Math.round(seconds * 60); i++) {
-            if (sim.phase === 'levelup') sim.chooseCard(greedyPolicy(sim.cards, sim));
+            while (sim.phase === 'levelup') sim.chooseCard(greedyPolicy(sim.cards, sim));
             if (sim.phase !== 'playing') return false;
             if (opts.bot === false) this.input.mx = this.input.my = 0;
             else if (i % 4 === 0) botInput(sim, this.input);

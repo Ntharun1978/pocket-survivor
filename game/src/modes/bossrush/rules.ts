@@ -4,12 +4,12 @@
 // the run saved. Growth inside a fight comes from ward-shards the boss sheds.
 import { registerRules, type ModeRuntime, type Pacer } from '../../sim/mode';
 import { distToSegment, HERO_R, Sim } from '../../sim/sim';
-import { ENEMIES } from '../../sim/data';
+import { ENEMIES, xpForLevel } from '../../sim/data';
 import type { Card, Enemy, Hazard } from '../../sim/types';
-import { rollCards } from '../../sim/upgrades';
+import { applyCard as applyShared, rollCards } from '../../sim/upgrades';
 import type { BossLevel } from './contract';
 import {
-  BOSS_HP_MUL, BOSSRUSH, BR_ACTIVES, BR_PASSIVES, BR_STARTERS, DAMAGE_MUL, levelXp, RUN, SENSE, SHARD_STEP, SHARDS, STEADY, TROPHIES, TROPHY,
+  BOSS_HP_MUL, BOSSRUSH, BR_ACTIVES, BR_BOONS, BR_PASSIVES, BR_STARTERS, DAMAGE_MUL, draftFor, levelXp, RUN, SENSE, SHARD_STEP, SHARDS, STEADY, TROPHIES, TROPHY, WARDSTONE_HP,
 } from './data';
 import { fightBehave, fightDamageMod, fightDeath, fightLate, fightMoveHero, startFight, walkInArena } from './fight';
 import { LEVELS } from './levels';
@@ -177,6 +177,24 @@ function beginWait(sim: Sim): void {
   mev(sim, 'interlude', sim.hero.x, sim.hero.y, st.order[st.idx + 1]?.level ?? 0);
 }
 
+/** Level select: deepens what the player drafted, evenly, until it matches a run that came all the way down. */
+export function hone(sim: Sim, picks: number): void {
+  for (let k = 0; k < picks; k++) {
+    let best: Card | null = null;
+    let bs = Infinity;
+    // two rolls, so an upgrade of something owned is nearly always on offer
+    for (const c of [...rollCards(sim), ...rollCards(sim)]) {
+      const s = c.kind === 'evolve' ? -10 : c.kind === 'boon' ? 20 : c.from === 0 ? 10 : c.from;
+      if (s < bs) {
+        bs = s;
+        best = c;
+      }
+    }
+    if (best) applyShared(sim, best);
+  }
+  sim.hero.hp = sim.hero.maxHp;
+}
+
 class WardPacer implements Pacer {
   constructor(private sim: Sim) {}
   hpMul(): number {
@@ -191,27 +209,26 @@ class WardPacer implements Pacer {
         if (st.order.length === 0) {
           st.stage = 'won';
           sim.winT = 0.1;
-        } else if (st.draftPicks > 0 || st.draftTrophies > 0) st.stage = 'draft';
+        } else if (st.draftPicks > 0) {
+          // a descent begun deeper: the level and trophies a full run would bring here
+          sim.hero.level = draftFor(st.idx).level;
+          sim.hero.xpNeed = xpForLevel(sim.hero.level);
+          sim.recomputeMods();
+          st.stage = 'draft';
+        }
         else beginFight(sim, st.idx);
         break;
-      case 'draft': {
-        if (sim.phase !== 'playing') return;
-        const total = 2 * st.idx;
+      case 'draft':
         if (st.draftPicks > 0) {
+          const n = st.draftTotal - st.draftPicks + 1;
           st.draftPicks--;
-          sim.offerCards(rollCards(sim), 'Quick draft', `Power ${total - st.draftPicks} of ${total}: arm yourself for ward ${st.order[st.idx].level}`);
+          sim.offerCards(rollCards(sim), 'Quick draft', `Power ${n} of ${st.draftTotal}: arm yourself for ward ${st.order[st.idx].level}`);
           return;
         }
-        const pool = st.draftPool.filter((t) => !st.trophies.includes(t));
-        if (st.draftTrophies > 0 && pool.length > 0) {
-          st.draftTrophies--;
-          sim.offerCards(pool.slice(0, 3).map(trophyCard), 'Trophies of the broken wards', 'Choose one');
-          return;
-        }
-        st.draftTrophies = 0;
+        hone(sim, st.draftHoned);
+        st.draftHoned = 0;
         beginFight(sim, st.idx);
         break;
-      }
       case 'spoils':
         if (st.stageT >= RUN.spoils) beginRest(sim);
         break;
@@ -356,11 +373,18 @@ function damageMod(sim: Sim, e: Enemy, amount: number, src: string): number {
 
 function recompute(sim: Sim): void {
   const h = sim.hero;
+  h.maxHp += WARDSTONE_HP * br(sim).p.stones;
   if (has(sim, 'padhopper')) h.speed *= TROPHY.padSpeed;
   if (has(sim, 'millwheel')) h.areaMul *= TROPHY.millArea;
 }
 
 function applyCard(sim: Sim, card: Card): boolean {
+  if (card.kind === 'boon' && card.id === 'wardstone') {
+    br(sim).p.stones++;
+    sim.recomputeMods();
+    sim.heal(WARDSTONE_HP);
+    return true;
+  }
   if (card.kind !== 'gift' || !TROPHIES[card.id]) return false;
   const st = br(sim);
   if (!st.trophies.includes(card.id)) st.trophies.push(card.id);
@@ -441,7 +465,7 @@ function newState(sim: Sim, start: BrStart): BrState {
     i = all.findIndex((l) => l.level >= start.start!);
     if (i < 0) i = Math.max(0, all.length - 1);
   }
-  const before = all.slice(0, i);
+  const owed = draftFor(i);
   return {
     order: all,
     startLevel: all[i]?.level ?? 1,
@@ -452,16 +476,17 @@ function newState(sim: Sim, start: BrStart): BrState {
     fight: null,
     level: null,
     lastCtx: null,
-    trophies: [],
+    // the wards above count as broken: their trophies come along
+    trophies: all.slice(0, i).map(trophyOf).filter((t): t is string => !!t),
     shed: 0,
     shardValue: 0,
     fightHits: 0,
     fights: [],
     folded: 0,
     met: [],
-    draftPicks: 2 * i,
-    draftTrophies: before.filter((l) => trophyOf(l)).length,
-    draftPool: before.map(trophyOf).filter((t): t is string => !!t),
+    draftPicks: owed.chosen,
+    draftTotal: owed.chosen,
+    draftHoned: owed.honed,
     p: newPowerState(),
     brittle: new Map(),
     chains: [],
@@ -503,8 +528,7 @@ function restore(sim: Sim, st: BrState, cp: Checkpoint): boolean {
   st.met = cp.met.slice();
   st.p = { ...newPowerState(), ...cp.p };
   st.draftPicks = 0;
-  st.draftTrophies = 0;
-  st.draftPool = [];
+  st.draftHoned = 0;
   st.stage = 'wait';
   sim.phase = 'playing';
   sim.resumeGrace = 1;
@@ -516,6 +540,7 @@ registerRules({
   actives: BR_ACTIVES,
   starters: BR_STARTERS,
   passives: BR_PASSIVES,
+  boons: BR_BOONS,
   init(sim: Sim): ModeRuntime {
     const start = (sim.modeData ?? {}) as BrStart;
     let st = newState(sim, start);

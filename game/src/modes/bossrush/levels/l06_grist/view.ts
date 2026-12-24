@@ -2,6 +2,7 @@
 // canvases, the outer ring and the inner disc, rotated every frame by the
 // simulation's angles), the hopper and its chute on the north rim, the mill's
 // timber walls and gears, drifting ash, and Grist as a rig of animated parts.
+import { arcPath } from '../../arc';
 import { CanvasSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
@@ -295,7 +296,7 @@ class GristView implements LevelView<GristArena> {
         if (warn && i % 2) continue;
         const a0 = (i / segs) * TAU + (warn ? time * 0.4 : 0);
         const a1 = a0 + TAU / segs;
-        mg.arc(0, 0, G.SEAM, a0, a1).stroke({ width: warn ? 4 : 5, color: warn ? C.hot : C.danger, alpha: warn ? 0.5 + 0.5 * pulse : 0.85 * k });
+        arcPath(mg, 0, 0, G.SEAM, a0, a1).stroke({ width: warn ? 4 : 5, color: warn ? C.hot : C.danger, alpha: warn ? 0.5 + 0.5 * pulse : 0.85 * k });
       }
       gg.circle(0, 0, G.SEAM).stroke({ width: 22, color: C.ember2, alpha: (warn ? 0.15 * k : 0.3 * k) * pulse });
       const dOut = warn ? a.dir : Math.sign(a.wOut) || a.dir;
@@ -351,7 +352,7 @@ class GristView implements LevelView<GristArena> {
       const n = 18;
       for (let i = 0; i < n; i += 1) {
         const a0 = (i / n) * TAU + time * 0.8;
-        mg.arc(cl.x, cl.y, cl.r, a0, a0 + TAU / n / 1.8).stroke({ width: 3, color: C.danger, alpha: 0.8 * fade });
+        arcPath(mg, cl.x, cl.y, cl.r, a0, a0 + TAU / n / 1.8).stroke({ width: 3, color: C.danger, alpha: 0.8 * fade });
       }
     }
     for (const [id, cv] of this.clouds) {
@@ -399,8 +400,8 @@ class GristView implements LevelView<GristArena> {
       const base = (i / n) * TAU + dir * ((time * 0.5) % (TAU / n));
       const a0 = base;
       const a1 = base + dir * span;
-      g.arc(0, 0, r, Math.min(a0, a1), Math.max(a0, a1)).stroke({ width: 7, color: C.char0, alpha: alpha * 0.5 });
-      g.arc(0, 0, r, Math.min(a0, a1), Math.max(a0, a1)).stroke({ width: 4, color, alpha });
+      arcPath(g, 0, 0, r, Math.min(a0, a1), Math.max(a0, a1)).stroke({ width: 7, color: C.char0, alpha: alpha * 0.5 });
+      arcPath(g, 0, 0, r, Math.min(a0, a1), Math.max(a0, a1)).stroke({ width: 4, color, alpha });
       // the head
       const hx = Math.cos(a1) * r;
       const hy = Math.sin(a1) * r;

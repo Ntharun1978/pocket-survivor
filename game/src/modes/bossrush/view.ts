@@ -67,6 +67,8 @@ class BossRushView implements ModeView {
   private ground: Graphics;
   private top: Graphics;
   private flashes: Flash[] = [];
+  /** When each foe last blinked white. */
+  private flashAt = new Map<number, number>();
   private time = 0;
 
   constructor(private ctx: ViewCtx) {
@@ -123,6 +125,7 @@ class BossRushView implements ModeView {
 
   reset(sim: Sim): void {
     this.flashes.length = 0;
+    this.flashAt.clear();
     this.follow(sim);
     this.lvView?.reset(sim);
   }
@@ -137,7 +140,17 @@ class BossRushView implements ModeView {
 
   drawSpecial(e: Enemy, sim: Sim, dt: number, time: number): boolean {
     const a = this.arena(sim);
-    return !!this.lvView?.drawSpecial && a !== undefined && this.lvView.drawSpecial(e, sim, a, dt, time);
+    if (!this.lvView?.drawSpecial || a === undefined) return false;
+    // a late build lands a hit nearly every frame: the white hit-flash is a blink now and then, never a bleached boss
+    const flash = e.flash;
+    if (flash > 0) {
+      const last = this.flashAt.get(e.id) ?? -1;
+      if (time - last > 0.45 || time < last) this.flashAt.set(e.id, time);
+      if (time - (this.flashAt.get(e.id) ?? 0) > 0.06) e.flash = 0;
+    }
+    const drawn = this.lvView.drawSpecial(e, sim, a, dt, time);
+    e.flash = flash;
+    return drawn;
   }
 
   endSpecial(): void {
@@ -191,12 +204,11 @@ class BossRushView implements ModeView {
     // the middle of the frame, given that the camera point sits above the screen's middle
     let x = (x0 + x1) / 2;
     let y = (y0 + y1) / 2 - (bot - top) / 2 - 40 / zoom;
-    const off = Math.hypot(x, y);
+    // (above the arena the HUD covers the dark anyway, so a boss on the north rim may pull the view up)
     const lim = st.arenaR * 0.62;
-    if (off > lim) {
-      x *= lim / off;
-      y *= lim / off;
-    }
+    const lx = Math.sqrt(Math.max(0, 1 - Math.min(1, Math.abs(y) / (st.arenaR * 1.1)) ** 2)) * lim;
+    x = Math.max(-lx, Math.min(lx, x));
+    y = Math.max(-st.arenaR * 0.95, Math.min(st.arenaR * 0.5, y));
     const mx = hw - 74;
     x = Math.max(h.x - mx, Math.min(h.x + mx, x));
     y = Math.max(h.y - (bot - 150), Math.min(h.y + (top - 210), y));

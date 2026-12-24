@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BossLevel } from '../src/modes/bossrush/contract';
-import { BR_ACTIVES, BR_EXCLUSIVE, BR_PASSIVES, BR_STARTERS, DAMAGE_MUL, levelXp, LEVEL_AFTER, RUN, SHARDS, TROPHIES, xpToReach } from '../src/modes/bossrush/data';
+import { BR_ACTIVES, BR_BOONS, BR_EXCLUSIVE, BR_PASSIVES, BR_STARTERS, DAMAGE_MUL, draftFor, levelXp, LEVEL_AFTER, RUN, SHARDS, TROPHIES, xpToReach } from '../src/modes/bossrush/data';
 import { LEVELS } from '../src/modes/bossrush/levels';
 import { brRecord, foldRun, makeCheckpoint, storeCheckpoint, validCheckpoint } from '../src/modes/bossrush/record';
 import { brGo, brWaiting, pickCards, trophyCard } from '../src/modes/bossrush/rules';
@@ -16,6 +16,7 @@ import { KEY, KEY_V1, defaultModeSave, loadSave, modeSave, storeSave } from '../
 import { botInput, greedyPolicy } from '../src/sim/bot';
 import type { BossSpec } from '../src/sim/bossfw';
 import { SKILLS } from '../src/sim/data';
+import { applyCard } from '../src/sim/upgrades';
 import { Sim } from '../src/sim/sim';
 import type { Card, Input } from '../src/sim/types';
 import { scriptedTrace, type Trace } from './baseline/mode1';
@@ -502,26 +503,46 @@ describe('Boss Rush trophies', () => {
 });
 
 describe('Boss Rush level select', () => {
-  it('starting at level N drafts 2(N-1) picks and the trophies of the bosses before it', () => {
+  it('starting at level N gives what a full run would carry there: hero level, trophies, and as many picks', () => {
     const sim = newRun(17, 3);
     const st = br(sim);
     expect(st.full).toBe(false);
     expect(st.startLevel).toBe(3);
+    const owed = draftFor(2);
+    // one pick per hero level gained, two per intermission
+    expect(owed.chosen + owed.honed).toBe(LEVEL_AFTER[1] - 1 + 4);
     let picks = 0;
-    const trophies: string[] = [];
     let guard = 0;
     while (st.stage !== 'fight' && guard++ < 100) {
       sim.step(1 / 60, still);
       while (sim.phase === 'levelup') {
         if (sim.cardCtx.title === 'Quick draft') picks++;
-        else if (sim.cardCtx.title.startsWith('Trophies')) trophies.push(sim.cards[0].id);
         sim.chooseCard(0);
       }
     }
-    expect(picks).toBe(4);
-    expect(trophies.sort()).toEqual(['padhopper', 'snuffersmercy']);
+    expect(picks).toBe(owed.chosen);
+    expect(st.trophies.slice().sort()).toEqual(['padhopper', 'snuffersmercy']);
+    const power = sim.hero.skills.reduce((n, s) => n + s.tier + (s.evolved ? 1 : 0), -1) + Object.values(sim.hero.passives).reduce((n, v) => n + (v ?? 0), 0);
+    expect(power).toBe(owed.chosen + owed.honed);
+    expect(sim.hero.level).toBe(LEVEL_AFTER[1]);
+    expect(sim.hero.hp).toBe(sim.hero.maxHp);
     expect(st.order[st.idx].id).toBe('dummy3');
     expect(sim.boss?.kind).toBe('br_test_dummy3');
+  });
+
+  it('the draft never asks for more than a dozen taps, however deep it starts', () => {
+    for (let i = 1; i < 10; i++) expect(draftFor(i).chosen).toBeLessThanOrEqual(12);
+    expect(draftFor(0)).toEqual({ level: 1, chosen: 0, honed: 0 });
+  });
+
+  it('a Ward-Stone adds maximum health for good', () => {
+    const sim = newRun(5);
+    const before = sim.hero.maxHp;
+    applyCard(sim, BR_BOONS.find((c) => c.id === 'wardstone')!);
+    applyCard(sim, BR_BOONS.find((c) => c.id === 'wardstone')!);
+    expect(sim.hero.maxHp).toBe(before + 16);
+    sim.recomputeMods();
+    expect(sim.hero.maxHp).toBe(before + 16);
   });
 
   it('level-select attempts are recorded apart from full runs', () => {

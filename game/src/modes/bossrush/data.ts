@@ -3,7 +3,7 @@
 // sim/data.ts are never changed here: single-target rebalancing is done by
 // `DAMAGE_MUL` through the mode's damageMod.
 import { PASSIVES, SKILLS, type PassiveDef, type SkillDef, xpForLevel } from '../../sim/data';
-import type { PassiveId, SkillId } from '../../sim/types';
+import type { Card, PassiveId, SkillId } from '../../sim/types';
 
 export const BOSSRUSH = 'bossrush';
 
@@ -209,6 +209,28 @@ export function levelXp(n: number): number {
   const from = i === 0 ? 1 : LEVEL_AFTER[i - 1];
   return xpToReach(LEVEL_AFTER[i]) - xpToReach(from);
 }
+
+/**
+ * Level select: what a descent begun at the level with index `i` is owed, so
+ * its power is what a full run would carry there: the hero level, one pick per
+ * level gained and two per intermission. The player makes the first `chosen`
+ * picks; the rest hone what was chosen.
+ */
+export function draftFor(i: number): { level: number; chosen: number; honed: number } {
+  if (i <= 0) return { level: 1, chosen: 0, honed: 0 };
+  const level = LEVEL_AFTER[Math.min(i, LEVEL_AFTER.length) - 1];
+  const total = level - 1 + 2 * i;
+  const chosen = Math.min(total, 5 + Math.ceil(i * 0.6));
+  return { level, chosen, honed: total - chosen };
+}
+
+/** What fills a pick when nothing is left to upgrade (the shared boons speak of nights and crystal fields). */
+export const BR_BOONS: Card[] = [
+  { kind: 'boon', id: 'mend', title: 'Hearth Ember', tag: 'Boon', from: 0, to: 0, text: 'Restore 40% of your health.', hint: '' },
+  { kind: 'boon', id: 'kindle', title: 'Kindle', tag: 'Boon · repeatable', from: 0, to: 0, text: '+4% damage for the rest of this descent. Stacks without limit.', hint: '' },
+  { kind: 'boon', id: 'wardstone', title: 'Ward-Stone', tag: 'Boon · repeatable', from: 0, to: 0, text: '+8 maximum health for the rest of this descent. Stacks without limit.', hint: '' },
+];
+export const WARDSTONE_HP = 8;
 
 /** A shard falls every time the boss loses this share of its health. */
 export const SHARD_STEP = 0.04;

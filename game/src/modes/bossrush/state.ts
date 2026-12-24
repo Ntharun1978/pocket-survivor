@@ -44,6 +44,8 @@ export interface PowerState {
   bellT: number;
   /** Skill casts counted toward Last Hymn. */
   hymn: number;
+  /** Ward-Stones taken (each adds maximum health). */
+  stones: number;
 }
 
 export interface BrState {
@@ -72,10 +74,10 @@ export interface BrState {
   folded: number;
   /** Boss ids met this run (for the level-select silhouettes). */
   met: string[];
+  /** Level select: picks the player still makes, then upgrades given on top (data.ts draftFor). */
   draftPicks: number;
-  draftTrophies: number;
-  /** Bosses whose trophies the draft may offer. */
-  draftPool: string[];
+  draftTotal: number;
+  draftHoned: number;
   p: PowerState;
   /** Enemy id -> seconds of brittleness left (Wardbreaker T5). */
   brittle: Map<number, number>;
@@ -100,7 +102,7 @@ export interface BrState {
 }
 
 export function newPowerState(): PowerState {
-  return { hitT: 99, wardTarget: 0, wardStacks: 0, wardGuard: 0, wardT: 0, vigil: 0, hookStun: 0, bellT: 0, hymn: 0 };
+  return { hitT: 99, wardTarget: 0, wardStacks: 0, wardGuard: 0, wardT: 0, vigil: 0, hookStun: 0, bellT: 0, hymn: 0, stones: 0 };
 }
 
 export function br(sim: Sim): BrState {

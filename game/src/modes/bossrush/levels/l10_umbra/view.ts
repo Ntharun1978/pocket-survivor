@@ -2,6 +2,7 @@
 // Wick's own (render/hero.ts) but three times his height, a floor that
 // transforms each phase, and darkness that never covers a warning (the
 // renderer draws marks above the `top` layer; the darkness sits at its bottom).
+import { arcPath } from '../../arc';
 import { AlphaFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
@@ -410,7 +411,7 @@ class UmbraView implements LevelView<UmbraArena> {
     for (const l of a.lamps) {
       if (!l.lit && l.prog > 0) {
         og.circle(l.x, l.y, LAMP.reach).stroke({ width: 2, color: C.amber, alpha: 0.35 });
-        og.arc(l.x, l.y, LAMP.reach, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * l.prog).stroke({ width: 5, color: C.amber2, alpha: 0.95 });
+        arcPath(og, l.x, l.y, LAMP.reach, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * l.prog).stroke({ width: 5, color: C.amber2, alpha: 0.95 });
       } else if (!l.lit && a.phase >= 2 && a.defeat < 0) {
         // an unlit lamp shows faintly through the dark so it can be found
         og.circle(l.x, l.y, 18).stroke({ width: 1.5, color: C.amber, alpha: 0.25 + 0.15 * Math.sin(time * 3) });

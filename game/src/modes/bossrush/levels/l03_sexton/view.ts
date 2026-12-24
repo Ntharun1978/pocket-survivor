@@ -1,4 +1,5 @@
 // Level 3 view: the Belled Yard and Sexton Marrowbell.
+import { arcPath } from '../../arc';
 import { Container, Graphics, Sprite } from 'pixi.js';
 import type { Sim } from '../../../../sim/sim';
 import type { Enemy, Hazard, SimEvent } from '../../../../sim/types';
@@ -172,11 +173,11 @@ class SextonView implements LevelView<SextonArena> {
         const left = p.lit / SX.postLit;
         g.circle(p.x, p.y, SX.hushR).fill({ color: SCN.warm, alpha: 0.06 });
         g.circle(p.x, p.y, SX.hushR).stroke({ width: 2, color: SCN.warm, alpha: 0.35 });
-        g.arc(p.x, p.y, SX.hushR - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left).stroke({ width: 3, color: SCN.warm, alpha: left < 0.2 ? 0.4 + Math.sin(time * 14) * 0.3 : 0.6 });
+        arcPath(g, p.x, p.y, SX.hushR - 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * left).stroke({ width: 3, color: SCN.warm, alpha: left < 0.2 ? 0.4 + Math.sin(time * 14) * 0.3 : 0.6 });
       } else {
         // a dark post invites: a faint ring at its foot, filling while Wick stands there
         g.circle(p.x, p.y + 2, SX.postReach).stroke({ width: 1.5, color: SCN.warm, alpha: 0.18 + Math.sin(time * 3 + i) * 0.06 });
-        if (p.charge > 0) g.arc(p.x, p.y + 2, SX.postReach, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, p.charge / SX.postCharge)).stroke({ width: 4, color: SCN.warm, alpha: 0.85 });
+        if (p.charge > 0) arcPath(g, p.x, p.y + 2, SX.postReach, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, p.charge / SX.postCharge)).stroke({ width: 4, color: SCN.warm, alpha: 0.85 });
       }
     });
     // silenced bells: a muffled grey mark
@@ -386,7 +387,7 @@ class SextonView implements LevelView<SextonArena> {
     const rr = 13 + sz * 8;
     const cy = z.y - 9 * sz;
     g.circle(z.x, cy, rr).stroke({ width: 6, color: 0x0a0c12, alpha: 0.65 });
-    if (f > 0.002) g.arc(z.x, cy, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f).stroke({ width: 3.6, color: hot ? SCN.dangerHot : SCN.cold, alpha: 0.95 });
+    if (f > 0.002) arcPath(g, z.x, cy, rr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f).stroke({ width: 3.6, color: hot ? SCN.dangerHot : SCN.cold, alpha: 0.95 });
     // the spark at the burning end of the fuse
     const ea = -Math.PI / 2 + Math.PI * 2 * f;
     g.circle(z.x + Math.cos(ea) * rr, cy + Math.sin(ea) * rr, hot ? 3.4 : 2.4).fill({ color: 0xffffff, alpha: 0.9 });
