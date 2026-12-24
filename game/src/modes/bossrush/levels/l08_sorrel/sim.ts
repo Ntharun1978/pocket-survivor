@@ -498,6 +498,13 @@ export function botScore(c: SC, px: number, py: number): number {
   let bd = Infinity;
   for (const e of c.sim.enemies) if (!e.dead && e.kind === BLOOM_KIND) bd = Math.min(bd, Math.hypot(e.x - px, e.y - py));
   if (bd < Infinity && bd > 170) s -= (bd - 170) * 0.05;
+  // and walk up to her: the shared pull toward the boss is too weak to get past a wall of thorn,
+  // and one automated player spent three minutes just out of reach
+  const b = c.boss;
+  if (b) {
+    const d = Math.hypot(b.x - px, b.y - py);
+    if (d > 300) s -= (d - 300) * 0.12;
+  }
   return s;
 }
 
