@@ -14,6 +14,8 @@ export const LEVEL: BossLevel<CantArena> = {
   arenaName: 'The Choir Rotunda',
   idea: 'Remember the order, then follow it',
   arenaR: R,
+  // near enough that the whole saint is in the frame while it wakes
+  heroStart: [0, 60],
   targetTime: [140, 230],
   enemy: CANTICLE_DEF,
   spec: CANTICLE_SPEC,
