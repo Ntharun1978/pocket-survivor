@@ -193,6 +193,10 @@ function beginWait(sim: Sim): void {
   st.chains.length = 0;
   st.bells.length = 0;
   st.echoes.length = 0;
+  // foes are numbered afresh when a saved descent is resumed: nothing may still point at one from this ward
+  st.lastHit = {};
+  st.p.wardTarget = 0;
+  for (const w of sim.wisps) w.targetId = 0;
   st.brittle.clear();
   st.pullT = 0;
   mev(sim, 'interlude', sim.hero.x, sim.hero.y, st.order[st.idx + 1]?.level ?? 0);

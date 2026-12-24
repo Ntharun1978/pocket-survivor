@@ -100,12 +100,18 @@ describe('The Ten Wards, all ten', () => {
       expect(Object.values(rec.bosses).every((b) => b.attempts === 1 && b.victories === 1 && b.bestTime > 0)).toBe(true);
     });
 
-  it('saved and resumed at every intermission, a descent is the same run as one played straight through', () => {
-    const opts = { mode: 'bossrush', seed: 5 } as const;
+  // (several builds: wisps, moths and the mode's own powers each carry something from ward to ward)
+  it.each([
+    [5, 'storm'],
+    [21, 'wick'],
+    [22, 'storm'],
+    [23, 'moths'],
+  ] as [number, SkillId][])('saved and resumed at every intermission, a descent is the same run as one played straight through (seed %i, %s)', (seed, starter) => {
+    const opts = { mode: 'bossrush', seed } as const;
     const a = new Sim(opts);
-    a.chooseStarter('storm');
+    a.chooseStarter(starter);
     let b = new Sim(opts);
-    b.chooseStarter('storm');
+    b.chooseStarter(starter);
     for (let ward = 1; ward <= 10; ward++) {
       const ea = playOn(a);
       const eb = playOn(b);
