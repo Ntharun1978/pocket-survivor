@@ -431,26 +431,14 @@ describe('Level 8: Mother Sorrel, the Briar Queen', () => {
   it('an automated player with an ordinary level-8 build beats her within the target time', () => {
     const times: string[] = [];
     for (const build of ['storm', 'wick'])
-      for (const seed of process.env.L08_ALL ? [1, 2, 3, 4, 5, 6, 7, 8] : [1, 2, 3, 4, 5]) {
+      for (const seed of [1, 2, 3, 4, 5]) {
         const { sim, f } = makeBuiltFight(seed, build);
         let minLargest = Infinity;
-        let lastP = 0;
         runBot(sim, f, 400, () => {
           const a = arenaOf(f);
-          if (process.env.L08_DIAG && build === 'storm' && seed === 1) {
-            const k = cellAt(sim.hero.x, sim.hero.y);
-            if (a.thorn[k] && f.t - lastP > 0.5) {
-              lastP = f.t;
-              console.log('IN', f.t.toFixed(1), a.att, sim.hero.x.toFixed(0), sim.hero.y.toFixed(0), 'esc', a.escape[k], 'root', a.rootT.toFixed(2), 'push', a.pushT.toFixed(2), 'hp', sim.hero.hp.toFixed(0), 'r', Math.hypot(sim.hero.x, sim.hero.y).toFixed(0));
-            }
-          }
           if (!a.dead) minLargest = Math.min(minLargest, largestOpen(a));
         });
         times.push(`${build}/${seed}: ${f.t.toFixed(0)} s, hp ${sim.hero.hp.toFixed(0)}/${sim.hero.maxHp}`);
-        if (process.env.L08_ALL) {
-          console.log('R', times[times.length - 1], f.won, JSON.stringify(sim.stats.takenBy), f.ctx.boss ? (f.ctx.boss.hp / f.ctx.boss.maxHp).toFixed(2) : '');
-          continue;
-        }
         expect(f.won, `${build} ${seed}`).toBe(true);
         expect(f.t, `${build} ${seed}`).toBeGreaterThanOrEqual(LEVEL.targetTime[0]);
         expect(f.t, `${build} ${seed}`).toBeLessThanOrEqual(LEVEL.targetTime[1]);

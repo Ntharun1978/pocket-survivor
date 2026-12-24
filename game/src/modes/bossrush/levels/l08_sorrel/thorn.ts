@@ -58,6 +58,11 @@ export class ThornField {
   constructor(private ctx: ViewCtx) {
     this.tangles.sortableChildren = true;
     this.root.addChild(this.wonG, this.pendG, this.sprouts, this.baseG, this.tangles, this.winG);
+    // the overgrowth marks and then plants some 350 cells at once: have the sprites ready before the fight
+    for (let i = 0; i < 380; i++) {
+      this.drop(this.tangles.addChild(new Sprite()));
+      this.dropSprout(this.sprouts.addChild(new Sprite()));
+    }
     this.winG.blendMode = 'add';
     this.wonG.blendMode = 'add';
     ctx.layers.decals.addChild(this.root);
